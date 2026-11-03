@@ -65,7 +65,7 @@ import {
   time,
   duration,
   playbackError,
-  playTrack,
+  playTrack as startPlayback,
   togglePlay,
   next,
   previous,
@@ -244,6 +244,15 @@ const playable = (track: Track) =>
 const playableVisibleTracks = computed(() =>
   visibleTracks.value.filter(playable),
 );
+async function playTrack(track: Track, queue?: Track[], options: Parameters<typeof startPlayback>[2] = {}) {
+  const originPage = page.value;
+  const navigationTicket = browseGeneration;
+  const started = await startPlayback(track, queue, options);
+  // Only this completed selection may navigate; browsing elsewhere cancels the redirect.
+  if (started && playing.value && current.value && trackKey(current.value) === trackKey(track) &&
+      page.value === originPage && browseGeneration === navigationTicket)
+    navigate("now-playing");
+}
 async function activateTrack(track: Track, queue?: Track[]) {
   if (playable(track)) {
     await playTrack(track, queue?.filter(playable));
@@ -1180,7 +1189,6 @@ watch(
   () => current.value && trackKey(current.value),
   () => {
     if (!current.value) return;
-    navigate("now-playing");
     comments.value = [];
     commentsError.value = "";
     if (
@@ -1957,8 +1965,11 @@ watch(playbackError, (value) => {
                       <span class="track-number">{{
                         String(index + 1).padStart(2, "0")
                       }}</span
-                      ><Play
-                        v-if="playable(track)"
+                      ><LoaderCircle
+                        v-if="loading && current && trackKey(current) === trackKey(track)"
+                        class="spin" :size="15"
+                      /><Play
+                        v-else-if="playable(track)"
                         class="row-play-icon"
                         :size="15"
                         fill="currentColor"

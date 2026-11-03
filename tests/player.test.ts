@@ -266,3 +266,47 @@ test("仅本次使用不写入会话缓存，返回歌曲时恢复原源歌词",
     assert.equal(calls, 1);
   } finally { player.stop(); globalThis.fetch = original; }
 });
+
+test("播放成功标记必须等待音频启动，解析成功但播放失败不能视为成功", async () => {
+  const originalFetch = fetch;
+  const originalPlay = player.audio.play;
+  let release!: () => void;
+  let entered = false;
+  globalThis.fetch = async () => Response.json({ url: "https://example.com/audio.mp3" });
+  player.audio.play = async () => {
+    entered = true;
+    await new Promise<void>((resolve) => { release = resolve; });
+    await originalPlay.call(player.audio);
+  };
+  try {
+    let finished = false;
+    const pending = player.playTrack(first).then((result) => { finished = true; return result; });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(entered, true);
+    assert.equal(finished, false);
+    assert.equal(player.loading.value, true);
+    release();
+    assert.equal(await pending, true);
+    assert.equal(player.playing.value, true);
+    player.audio.play = async () => { throw new DOMException("bad audio", "NotSupportedError"); };
+    assert.equal(await player.playTrack(second), false);
+    assert.equal(player.current.value?.id, second.id);
+    assert.match(player.playbackError.value, /无法解码/);
+  } finally { player.audio.play = originalPlay; globalThis.fetch = originalFetch; player.stop(); }
+});
+
+test("迟到的旧解析不能返回播放成功触发页面跳转", async () => {
+  const original = fetch;
+  let resolveOld!: (response: Response) => void;
+  let calls = 0;
+  globalThis.fetch = async () => ++calls === 1
+    ? new Promise((resolve) => { resolveOld = resolve; })
+    : Response.json({ url: "https://example.com/second.mp3" });
+  try {
+    const old = player.playTrack(first);
+    assert.equal(await player.playTrack(second), true);
+    resolveOld(Response.json({ url: "https://example.com/first.mp3" }));
+    assert.notEqual(await old, true);
+    assert.equal(player.current.value?.id, second.id);
+  } finally { globalThis.fetch = original; player.stop(); }
+});

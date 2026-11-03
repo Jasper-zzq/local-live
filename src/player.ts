@@ -307,7 +307,7 @@ onMedia("error", () => {
 export async function playTrack(track: Track, queue?: Track[], options: { skipOnFailure?: boolean } = {}) {
   if (disposed) return;
   failedTracks.clear();
-  await attemptTrack(track, queue, options.skipOnFailure === true);
+  return attemptTrack(track, queue, options.skipOnFailure === true);
 }
 async function attemptTrack(track: Track, queue?: Track[], autoSkip = false) {
   if (disposed) return;
@@ -396,8 +396,10 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false) {
         album: track.album || "",
       });
     }
+    return true;
   } catch (error) {
     handlePlaybackFailure(ticket, error);
+    return false;
   } finally {
     if (isPlaybackCurrent(ticket) && !recoveryTimer) loading.value = false;
   }
