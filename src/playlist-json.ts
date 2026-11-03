@@ -1,5 +1,47 @@
-import { uniqueTracks, validateLibrary } from "./library";
-import type { Playlist } from "./types";
+import { trackKey, uniqueTracks, validateLibrary } from "./library";
+import type { Library, Playlist } from "./types";
+import type { LyricBinding } from "./lyric-preferences";
+import { normalizeLyric } from "./lyric-matching";
+
+export function validateLyricBindings(input: unknown): Record<string, LyricBinding> | undefined {
+  if (input === undefined) return undefined; // Legacy files leave existing associations untouched.
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Error("歌词关联格式不正确");
+  const entries = Object.entries(input);
+  if (entries.length > 300) throw new Error("歌词关联不能超过 300 首");
+  const bindings: Record<string, LyricBinding> = Object.create(null);
+  for (const [key, value] of entries) {
+    const b = value as LyricBinding;
+    if (!key.includes(":") || key.length > 2000 || !b ||
+        typeof b.source !== "string" || !b.source || b.source.length > 100 ||
+        typeof b.title !== "string" || b.title.length > 200 ||
+        typeof b.offset !== "number" || !Number.isFinite(b.offset) || Math.abs(b.offset) > 30 ||
+        !normalizeLyric(b.raw)) throw new Error("歌词关联包含无效正文、来源或时间偏移");
+    bindings[key] = { raw: normalizeLyric(b.raw), source: b.source, title: b.title, offset: b.offset };
+  }
+  return bindings;
+}
+
+function selectBindings(playlists: Playlist[], bindings: Record<string, LyricBinding>) {
+  const keys = new Set(playlists.flatMap((list) => list.tracks.map(trackKey)));
+  return Object.fromEntries(Object.entries(bindings).filter(([key]) => keys.has(key)));
+}
+
+export function parsePlaylistBundle(text: string) {
+  const playlists = parsePlaylistJson(text);
+  const value = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const bindings = validateLyricBindings(value.lyricBindings);
+  return { playlists, lyricBindings: bindings === undefined ? undefined : selectBindings(playlists, bindings) };
+}
+
+export function parseLibraryBackup(text: string) {
+  const value = JSON.parse(text.replace(/^\uFEFF/, ""));
+  return { library: validateLibrary(value), lyricBindings: validateLyricBindings(value.lyricBindings) };
+}
+
+export function serializeLibraryBackup(library: Library, bindings: Record<string, LyricBinding>) {
+  return JSON.stringify({ ...library, lyricBindings: validateLyricBindings(bindings) }, null, 2);
+}
 
 // Accept our playlist exports, previous full backups, and a single plain playlist.
 export function parsePlaylistJson(text: string): Playlist[] {
@@ -27,8 +69,8 @@ export function parsePlaylistJson(text: string): Playlist[] {
   );
 }
 
-export function serializePlaylists(playlists: Playlist[]): string {
-  return JSON.stringify({ version: 1, playlists }, null, 2);
+export function serializePlaylists(playlists: Playlist[], bindings: Record<string, LyricBinding> = {}): string {
+  return JSON.stringify({ version: 1, playlists, lyricBindings: validateLyricBindings(selectBindings(playlists, bindings)) }, null, 2);
 }
 
 // Same IDs merge without deleting songs or changing the existing playlist name.

@@ -5,7 +5,9 @@ import {
   trackKey,
   uniqueTracks,
 } from "./library";
-import type { Track } from "./types";
+import type { Track, Library } from "./types";
+import { lyricBindings, lyricPreferencesKey, selectedLyricSources, type LyricBinding } from "./lyric-preferences";
+import { validateLyricBindings } from "./playlist-json";
 import { api } from "./api";
 import { readAudio } from "./local-audio";
 import { sourceIds } from "../shared/sources";
@@ -41,6 +43,31 @@ try {
   /* Storage failures are handled by the existing save feedback. */
 }
 export const library = reactive(initial);
+// Save both parts before updating reactive state; roll back the first write if the second fails.
+export function applyImportedLibrary(nextLibrary: Library, bindings?: Record<string, LyricBinding>) {
+  const next = validateLibrary(nextLibrary);
+  const nextBindings = validateLyricBindings(bindings);
+  let previous: string | null = null;
+  let libraryWritten = false;
+  try {
+    previous = localStorage.getItem(storageKey);
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    libraryWritten = true;
+    if (nextBindings !== undefined) localStorage.setItem(lyricPreferencesKey, JSON.stringify({
+      version: 1, sources: selectedLyricSources.value, bindings: nextBindings,
+    }));
+  } catch {
+    if (libraryWritten) {
+      try {
+        if (previous === null) localStorage.removeItem(storageKey);
+        else localStorage.setItem(storageKey, previous);
+      } catch { throw new Error("导入保存失败且无法还原本地存储，请保留当前页面并导出备份"); }
+    }
+    throw new Error("导入保存失败，浏览器空间不足或存储不可用；当前数据未替换");
+  }
+  Object.assign(library, next);
+  if (nextBindings !== undefined) lyricBindings.value = nextBindings;
+}
 watch(
   library,
   () => {

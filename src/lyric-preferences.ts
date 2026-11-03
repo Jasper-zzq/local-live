@@ -5,7 +5,8 @@ import { normalizeLyric } from "./lyric-matching";
 import { lyricSources, defaultLyricSources } from "../shared/lyric-sources";
 
 export interface LyricBinding { raw: string; source: string; title: string; offset: number }
-const key = "music-web:lyric-preferences:v1";
+export const lyricPreferencesKey = "music-web:lyric-preferences:v1";
+const key = lyricPreferencesKey;
 const allowed = new Set<string>(lyricSources.map((source) => source.id));
 export function readLyricPreferences(raw: string | null) {
   const fallback = { sources: [...defaultLyricSources], bindings: {} as Record<string, LyricBinding> };

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyLibrary } from "../src/library";
-import { mergePlaylists, parsePlaylistJson, serializePlaylists } from "../src/playlist-json";
+import { mergePlaylists, parsePlaylistJson, serializePlaylists, parsePlaylistBundle,
+  parseLibraryBackup, serializeLibraryBackup, validateLyricBindings } from "../src/playlist-json";
 
 const song = { id: "1", source: "tx", title: "歌曲", songmid: "mid-1" };
 test("单歌单与收藏 JSON 可往返，保留来源与插件字段", () => {
@@ -37,4 +38,37 @@ test("损坏数据、未知版本、未知来源及重复歌单 ID 拒绝导入"
     { playlists: [{ id: "same", name: "a", tracks: [] }, { id: "same", name: "b", tracks: [] }] },
   ]) assert.throws(() => parsePlaylistJson(JSON.stringify(value)));
   assert.throws(() => parsePlaylistJson("{broken"), /JSON 文件无法解析/);
+});
+
+const binding = { raw: "[00:01.20]关联歌词\n[00:05.00]下一行", title: "手动版", source: "geciwang", offset: -1.5 };
+test("单歌单与收藏导出仅带所属歌曲的关联，songmid及偏移可往返", () => {
+  for (const id of ["favorites", "custom"]) {
+    const playlists = [{ id, name: id === "favorites" ? "我爱听的" : "歌单", tracks: [song] }];
+    const json = serializePlaylists(playlists, { "tx:mid-1": binding, "bilibili:other": binding });
+    const parsed = parsePlaylistBundle(json);
+    assert.deepEqual(Object.keys(parsed.lyricBindings!), ["tx:mid-1"]);
+    assert.deepEqual(parsed.lyricBindings!["tx:mid-1"], binding);
+    assert.deepEqual(parsed.playlists, playlists);
+    assert.deepEqual(parsePlaylistJson(json), playlists, "旧版歌单读取兼容新增字段");
+  }
+});
+test("整库备份带全部关联，旧备份缺字段与明确空关联可区分", () => {
+  const library = emptyLibrary(); library.queue = [song];
+  const all = { "tx:mid-1": binding, "bilibili:orphan": binding };
+  const restored = parseLibraryBackup(serializeLibraryBackup(library, all));
+  assert.deepEqual(restored.library, library);
+  assert.deepEqual({ ...restored.lyricBindings }, all);
+  assert.equal(parseLibraryBackup(JSON.stringify(library)).lyricBindings, undefined);
+  assert.equal(Object.keys(parseLibraryBackup(serializeLibraryBackup(library, {})).lyricBindings!).length, 0);
+  assert.equal(parsePlaylistBundle(JSON.stringify({ name: "旧歌单", tracks: [song] })).lyricBindings, undefined);
+});
+test("导入歌单过滤不属于该文件歌曲的关联，损坏关联拒绝导入", () => {
+  const input = { version: 1, playlists: [{ id: "p", name: "歌单", tracks: [song] }],
+    lyricBindings: { "tx:mid-1": binding, "bilibili:unrelated": binding } };
+  assert.deepEqual(Object.keys(parsePlaylistBundle(JSON.stringify(input)).lyricBindings!), ["tx:mid-1"]);
+  for (const invalid of [null, [], { key: binding }, { "tx:mid-1": { ...binding, offset: 31 } },
+    { "tx:mid-1": { ...binding, raw: "暂无歌词" } }]) {
+    assert.throws(() => parsePlaylistBundle(JSON.stringify({ ...input, lyricBindings: invalid })), /歌词关联/);
+  }
+  assert.throws(() => validateLyricBindings(Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`local:${i}`, binding]))), /300/);
 });

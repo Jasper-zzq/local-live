@@ -50,11 +50,13 @@ import {
   notification,
   liked,
   toggleLike,
+  applyImportedLibrary,
   checkingLike,
   addTracks,
 } from "./store";
-import { trackKey, validateLibrary, uniqueTracks } from "./library";
-import { parsePlaylistJson, serializePlaylists, mergePlaylists } from "./playlist-json";
+import { trackKey, uniqueTracks } from "./library";
+import { parsePlaylistBundle, parseLibraryBackup, serializeLibraryBackup, serializePlaylists, mergePlaylists } from "./playlist-json";
+import { lyricBindings } from "./lyric-preferences";
 import { storeAudio } from "./local-audio";
 import {
   current,
@@ -1006,8 +1008,9 @@ async function submitDialog() {
       dialogBusy.value = false;
     }
   } else if (dialogType.value === "restore" && backup.value) {
+    try { applyImportedLibrary(backup.value.library, backup.value.lyricBindings); }
+    catch (err) { dialogError.value = (err as Error).message; return; }
     stop();
-    Object.assign(library, backup.value);
     backup.value = null;
     navigate("playlist", "favorites");
     notify("备份已恢复");
@@ -1021,11 +1024,13 @@ function removeTrack(track: Track) {
     );
 }
 function exportBackup() {
-  downloadJson(JSON.stringify(library, null, 2), "music-web-backup");
+  try { downloadJson(serializeLibraryBackup(library, lyricBindings.value), "music-web-backup"); }
+  catch (err) { notify((err as Error).message); }
 }
 function exportPlaylist() {
   if (!activePlaylist.value) return;
-  downloadJson(serializePlaylists([activePlaylist.value]), activePlaylist.value.name);
+  try { downloadJson(serializePlaylists([activePlaylist.value], lyricBindings.value), activePlaylist.value.name); }
+  catch (err) { notify((err as Error).message); }
 }
 function downloadJson(json: string, name: string) {
   const blob = new Blob([json], {
@@ -1045,11 +1050,13 @@ async function importPlaylistJson(event: Event) {
   playlistImportBusy.value = true;
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error("歌单文件不能超过 10 MB");
-    const playlists = parsePlaylistJson(await file.text());
-    library.playlists = mergePlaylists(library.playlists, playlists);
+    const incoming = parsePlaylistBundle(await file.text());
+    const playlists = incoming.playlists;
+    applyImportedLibrary({ ...library, playlists: mergePlaylists(library.playlists, playlists) },
+      incoming.lyricBindings === undefined ? undefined : { ...lyricBindings.value, ...incoming.lyricBindings });
     navigate("playlist", playlists[0].id);
     const hasLocal = playlists.some((list) => list.tracks.some((track) => track.source === "local"));
-    notify(`已导入 ${playlists.length} 个歌单，保留已有歌曲${hasLocal ? "；JSON 不含本地音频文件" : ""}`);
+    notify(`已导入 ${playlists.length} 个歌单及 ${Object.keys(incoming.lyricBindings || {}).length} 首歌词关联，保留已有歌曲${hasLocal ? "；JSON 不含本地音频文件" : ""}`);
   } catch (err) {
     notify((err as Error).message);
   } finally {
@@ -1057,14 +1064,14 @@ async function importPlaylistJson(event: Event) {
     input.value = "";
   }
 }
-const backup = ref<ReturnType<typeof validateLibrary> | null>(null);
+const backup = ref<ReturnType<typeof parseLibraryBackup> | null>(null);
 async function readBackup(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   try {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) throw new Error("备份文件不能超过 10 MB");
-    backup.value = validateLibrary(JSON.parse(await file.text()));
+    backup.value = parseLibraryBackup(await file.text());
     openDialog("restore");
   } catch (err) {
     notify((err as Error).message);
@@ -1674,7 +1681,7 @@ watch(playbackError, (value) => {
               </button>
             </div>
             <p class="muted">
-              备份包含歌单、收藏和队列，不包含本地音频文件。请固定使用当前浏览器与地址。
+              备份包含歌单、收藏、队列和关联歌词（含时间偏移），不包含本地音频文件。
             </p>
           </section>
           <section class="settings-section">
@@ -2462,8 +2469,8 @@ watch(playbackError, (value) => {
         </p>
         <p v-if="dialogType === 'restore'">
           用备份中的
-          {{ backup?.playlists.length }}
-          个歌单替换当前数据？建议先导出当前歌单。本地音频文件不会随备份恢复。
+          {{ backup?.library.playlists.length }}
+          个歌单替换当前数据？{{ backup?.lyricBindings === undefined ? '旧备份未含歌词关联，保留当前关联。' : `同时替换为备份中的 ${Object.keys(backup.lyricBindings).length} 首歌词关联。` }}建议先导出当前备份。本地音频文件不会随备份恢复。
         </p>
         <p v-if="dialogError" class="form-error" role="alert">
           {{ dialogError }}
