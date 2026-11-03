@@ -425,9 +425,24 @@ main {
 }
 .list-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 22px;
+}
+.playback-mode-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.playback-mode-control select,
+.queue-playback-mode {
+  width: auto;
+  min-width: 104px;
+  padding: 8px 10px;
+  font-size: 12px;
 }
 .list-toolbar input {
   margin-left: auto;

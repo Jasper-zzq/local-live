@@ -558,7 +558,7 @@ const heading = computed(() =>
 const modes = ["sequence", "list", "single", "random"];
 const modeLabels: Record<string, string> = {
   sequence: "顺序播放",
-  list: "列表循环",
+  list: "歌单循环",
   single: "单曲循环",
   random: "随机播放",
 };
@@ -1900,8 +1900,14 @@ watch(playbackError, (value) => {
             >
               <Play :size="15" fill="currentColor" />播放全部</button
             ><button @click="openDialog('add', visibleTracks)">
-              <FolderPlus :size="17" />加入歌单</button
-            ><input
+              <FolderPlus :size="17" />加入歌单</button>
+            <label v-if="playableVisibleTracks.length" class="playback-mode-control">
+              播放模式
+              <select v-model="library.mode" aria-label="列表播放模式">
+                <option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option>
+              </select>
+            </label>
+            <input
               v-if="page === 'playlist' || page === 'local'"
               v-model="filter"
               aria-label="筛选歌单"
@@ -2184,8 +2190,10 @@ watch(playbackError, (value) => {
       </div>
       <template v-if="detailPanel === 'queue'"
         ><div v-if="library.queue.length" class="queue-heading">
-          <span>接下来播放</span
-          ><button
+          <select v-model="library.mode" class="queue-playback-mode" aria-label="队列播放模式">
+            <option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option>
+          </select>
+          <button
             class="text-button"
             @click="library.queue = current ? [current] : []"
           >

@@ -73,6 +73,34 @@ async function until(condition: () => boolean) {
   }
 }
 
+test("列表点播支持单曲循环，切换歌单循环不打断当前歌曲且末尾回到首曲", async () => {
+  const original = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    const id = JSON.parse(String(init?.body)).item.id;
+    requests.push(id);
+    return Response.json({ url: `https://example.com/${id}.mp3` });
+  };
+  try {
+    library.mode = "single";
+    await player.playTrack(b, [a, b, c]);
+    (player.audio as unknown as FakeAudio).finish();
+    await until(() => requests.length === 2 && !player.loading.value);
+    assert.deepEqual(requests, ["b", "b"]);
+    assert.equal(player.current.value?.id, "b");
+    player.audio.currentTime = 4;
+    library.mode = "list";
+    assert.equal(player.audio.currentTime, 4);
+    assert.equal(requests.length, 2);
+    (player.audio as unknown as FakeAudio).finish();
+    await until(() => player.current.value?.id === "c" && !player.loading.value);
+    (player.audio as unknown as FakeAudio).finish();
+    await until(() => player.current.value?.id === "a" && !player.loading.value);
+    assert.deepEqual(requests, ["b", "b", "c", "a"]);
+    assert.deepEqual(library.queue.map((track) => track.id), ["a", "b", "c"]);
+  } finally { player.stop(); globalThis.fetch = original; }
+});
+
 test("歌曲结束后自动跳过不可播放的下一首，并循环剩余可播放歌曲", async () => {
   const original = globalThis.fetch;
   const requests: string[] = [];
