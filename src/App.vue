@@ -2276,7 +2276,14 @@ watch(playbackError, (value) => {
         </button>
       </div>
       <div class="player-track" @dblclick="current && navigate('now-playing')">
-        <div class="mini-cover large">
+        <button
+          type="button"
+          class="mini-cover large player-cover-button"
+          :disabled="!current"
+          aria-label="打开当前歌曲播放页"
+          title="打开播放页"
+          @click="navigate('now-playing')"
+        >
           <Disc3 :size="27" /><img
             v-if="current && artwork(current)"
             :src="artwork(current)"
@@ -2284,7 +2291,7 @@ watch(playbackError, (value) => {
             referrerpolicy="no-referrer"
             @error="coverFailed"
           />
-        </div>
+        </button>
         <div>
           <strong>{{ current?.title || "选择一首音乐" }}</strong
           ><span>{{ current?.artist || "—" }}</span>

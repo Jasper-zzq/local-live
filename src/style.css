@@ -1021,6 +1021,10 @@ main {
   align-items: center;
   min-width: 0;
 }
+.player-cover-button {
+  padding: 0;
+  border: 0;
+}
 .player-track > div:nth-child(2) {
   display: flex;
   flex-direction: column;
