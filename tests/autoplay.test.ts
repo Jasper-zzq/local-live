@@ -157,7 +157,7 @@ test("整轮均失败时停止，不无限重试；手动选择后允许重试",
   };
   try {
     library.mode = "list";
-    await player.playTrack(a, [a, b, c]);
+    await player.playTrack(a, [a, b, c], { skipOnFailure: true });
     await until(
       () => !player.loading.value && /一轮/.test(player.playbackError.value),
     );
@@ -211,7 +211,7 @@ test("跳过失败曲目的等待期间按暂停，不会稍后自行恢复", as
   };
   try {
     library.mode = "list";
-    await player.playTrack(a, [a, b]);
+    await player.playTrack(a, [a, b], { skipOnFailure: true });
     assert.equal(player.loading.value, true);
     await player.togglePlay();
     await new Promise((resolve) => setTimeout(resolve, 450));
@@ -235,7 +235,7 @@ test("等待自动跳过时手动选歌，旧续播任务不会覆盖新选择",
   };
   try {
     library.mode = "list";
-    await player.playTrack(a, [a, b, c]);
+    await player.playTrack(a, [a, b, c], { skipOnFailure: true });
     await player.playTrack(c);
     await new Promise((resolve) => setTimeout(resolve, 450));
     assert.deepEqual(requests, ["a", "c"]);
@@ -257,7 +257,7 @@ test("浏览器拒绝自动播放时等待用户操作，不轮询整个歌单",
   try {
     audio.rejectMode = "permission";
     library.mode = "list";
-    await player.playTrack(a, [a, b, c]);
+    await player.playTrack(a, [a, b, c], { skipOnFailure: true });
     await new Promise((resolve) => setTimeout(resolve, 400));
     assert.equal(requests, 1);
     assert.match(player.playbackError.value, /点击播放/);
@@ -280,11 +280,75 @@ test("来源明确限流时跳过同源歌曲，继续尝试其他来源", async
   };
   try {
     library.mode = "list";
-    await player.playTrack(a, [a, b, alternate]);
+    await player.playTrack(a, [a, b, alternate], { skipOnFailure: true });
     await until(() => player.current.value?.id === "c" && player.playing.value);
     assert.deepEqual(requests, ["a", "c"]);
   } finally {
     player.stop();
     globalThis.fetch = original;
   }
+});
+
+
+test("手动选择失败歌曲保留当前选择，不自动请求队列其他歌曲，允许手动重试", async () => {
+  const original = fetch;
+  const requests: string[] = [];
+  let available = false;
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)).item.id);
+    return available ? Response.json({ url: "https://example.com/b.mp3" })
+      : Response.json({ error: "资源失效" }, { status: 502 });
+  };
+  try {
+    library.mode = "list";
+    await player.playTrack(b, [a, b, c]);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert.deepEqual(requests, ["b"]);
+    assert.equal(player.current.value?.id, "b");
+    assert.equal(player.loading.value, false);
+    assert.equal(player.playing.value, false);
+    assert.match(player.playbackError.value, /资源失效/);
+    assert.doesNotMatch(player.playbackError.value, /正在跳过/);
+    available = true;
+    await player.togglePlay();
+    assert.deepEqual(requests, ["b", "b"]);
+    assert.equal(player.playing.value, true);
+  } finally { player.stop(); globalThis.fetch = original; }
+});
+
+test("手动选择解码失败不自动换歌", async () => {
+  const original = fetch;
+  const requests: string[] = [];
+  const audio = player.audio as unknown as FakeAudio;
+  globalThis.fetch = async (_url, init) => {
+    const id = JSON.parse(String(init?.body)).item.id;
+    requests.push(id); return Response.json({ url: `https://example.com/${id}.mp3` });
+  };
+  try {
+    audio.rejectMode = "decode";
+    await player.playTrack(b, [a, b, c]);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert.deepEqual(requests, ["b"]);
+    assert.equal(player.current.value?.id, "b");
+    assert.equal(player.playing.value, false);
+    assert.equal(player.loading.value, false);
+  } finally { audio.rejectMode = ""; audio.rejected = 0; player.stop(); globalThis.fetch = original; }
+});
+
+test("自动跳过等待期间手动选中另一首失败歌曲，取消旧续播且停留在手动选择", async () => {
+  const original = fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)).item.id);
+    return Response.json({ error: "无法播放" }, { status: 502 });
+  };
+  try {
+    await player.playTrack(a, [a, b, c], { skipOnFailure: true });
+    assert.equal(player.loading.value, true);
+    await player.playTrack(c);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert.deepEqual(requests, ["a", "c"]);
+    assert.equal(player.current.value?.id, "c");
+    assert.equal(player.loading.value, false);
+  } finally { player.stop(); globalThis.fetch = original; }
 });

@@ -1895,7 +1895,7 @@ watch(playbackError, (value) => {
               v-if="playableVisibleTracks.length"
               class="primary"
               @click="
-                playTrack(playableVisibleTracks[0], playableVisibleTracks)
+                playTrack(playableVisibleTracks[0], playableVisibleTracks, { skipOnFailure: true })
               "
             >
               <Play :size="15" fill="currentColor" />播放全部</button

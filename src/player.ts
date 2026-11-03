@@ -129,6 +129,7 @@ let generation = 0;
 const failedTracks = new Set<string>();
 let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
 let handledFailure = -1;
+let skipOnFailure = false;
 function cancelRecovery() {
   clearTimeout(recoveryTimer);
   recoveryTimer = undefined;
@@ -174,6 +175,12 @@ function handlePlaybackFailure(ticket: number, error: unknown) {
     playbackError.value = message;
     return;
   }
+  // A manual choice expresses intent to hear this song, not a different queue entry.
+  if (!skipOnFailure) {
+    releaseMedia();
+    playbackError.value = `「${current.value?.title || "当前歌曲"}」无法播放：${message}。可点击重试或手动选择其他歌曲。`;
+    return;
+  }
   if (current.value) failedTracks.add(trackKey(current.value));
   if (current.value && /请求过于频繁|429|IP.*限制|block ip/i.test(message)) {
     for (const track of library.queue)
@@ -198,7 +205,7 @@ function handlePlaybackFailure(ticket: number, error: unknown) {
       playbackError.value = "当前队列没有可播放歌曲，点击播放可重试。";
       return;
     }
-    void attemptTrack(library.queue[index]);
+    void attemptTrack(library.queue[index], undefined, true);
   }, 300);
 }
 async function startAudio() {
@@ -297,15 +304,16 @@ onMedia("error", () => {
     return;
   handlePlaybackFailure(generation, new Error("音频地址失效或无法解码"));
 });
-export async function playTrack(track: Track, queue?: Track[]) {
+export async function playTrack(track: Track, queue?: Track[], options: { skipOnFailure?: boolean } = {}) {
   if (disposed) return;
   failedTracks.clear();
-  await attemptTrack(track, queue);
+  await attemptTrack(track, queue, options.skipOnFailure === true);
 }
-async function attemptTrack(track: Track, queue?: Track[]) {
+async function attemptTrack(track: Track, queue?: Track[], autoSkip = false) {
   if (disposed) return;
   const ticket = ++generation;
   releaseMedia();
+  skipOnFailure = autoSkip;
   const claim = focus.claim();
   const request = new AbortController();
   playbackRequest = request;
@@ -429,7 +437,7 @@ export async function togglePlay() {
 export async function next(ended = false) {
   if (disposed) return;
   const index = availableNextIndex(ended);
-  if (index >= 0) await attemptTrack(library.queue[index]);
+  if (index >= 0) await attemptTrack(library.queue[index], undefined, ended);
   else pausePlayback();
 }
 export function previous() {
