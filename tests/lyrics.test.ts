@@ -30,7 +30,7 @@ test("原音源有歌词时不请求外部歌词源", async () => {
   assert.equal(result.raw, raw);
   assert.equal(result.source, "bilibili");
 });
-test("原音源失败后并行搜索两个歌词源，单源失败不阻塞自动匹配", async () => {
+test("原音源失败后并行搜索默认三个歌词源，单源失败不阻塞自动匹配", async () => {
   const started: string[] = [];
   const releases = new Map<string, () => void>();
   const pending = resolveLyrics(track, async (source, method) => {
@@ -44,7 +44,7 @@ test("原音源失败后并行搜索两个歌词源，单源失败不阻塞自�
     return { rawLrc: raw };
   });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(started.sort(), ["geciqianxun", "geciwang"]);
+  assert.deepEqual(started.sort(), ["geciqianxun", "geciwang", "lrclib"]);
   releases.forEach((release) => release());
   const result = await pending;
   assert.equal(result.source, "geciqianxun");
@@ -95,7 +95,7 @@ test("空歌词进入补全，但同名不同歌手、翻唱和现场版不自�
   });
   assert.equal(gets, 0);
   assert.equal(result.raw, "");
-  assert.equal(result.candidates.length, 2);
+  assert.equal(result.candidates.length, 3);
 });
 test("手动搜索只列出候选，不自动替换现有歌词", async () => {
   let gets = 0;
@@ -109,7 +109,7 @@ test("手动搜索只列出候选，不自动替换现有歌词", async () => {
     { native: false, autoChoose: false, query: "示例歌曲" },
   );
   assert.equal(gets, 0);
-  assert.equal(result.candidates.length, 2);
+  assert.equal(result.candidates.length, 3);
   assert.equal(result.raw, "");
 });
 test("处理无换行LRC、多时间戳和纯文本，不制造不存在的时间轴", () => {
@@ -137,4 +137,18 @@ test("视频标题中的书名号可用于检索，现场版仍不自动误配�
     scoreCandidate(video, { ...candidate, source: "geciwang" }).exactMatch,
     false,
   );
+});
+
+
+test("手动勾选只搜索指定源，音乐源使用歌曲搜索，清空选择不发出补全请求", async () => {
+  const calls: any[] = [];
+  const call = async (source: string, method: string, args: any[]) => {
+    calls.push([source, method, args]); return { data: [candidate] };
+  };
+  await resolveLyrics(track, call, { native: false, autoChoose: false, sources: ["tx", "lrclib", "invalid"] });
+  assert.equal(calls.length, 2);
+  assert.equal(calls.find((c) => c[0] === "tx")[2][2], "music");
+  calls.length = 0;
+  await resolveLyrics(track, call, { native: false, sources: [] });
+  assert.equal(calls.length, 0);
 });

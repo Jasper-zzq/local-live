@@ -131,13 +131,12 @@ test("手动应用歌词后，较晚完成的自动匹配不会覆盖选择", as
         data: [{ id: "candidate", title: "示例歌曲", artist: "示例歌手" }],
       },
     };
-    replies[0](Response.json(result));
-    replies[1](Response.json(result));
+    replies.forEach((reply) => reply(Response.json(result)));
     await pending;
     assert.equal(player.lyric.value, "[00:01]手动选择");
     assert.equal(player.lyricSource.value, "geciwang");
     assert.equal(player.lyricLoading.value, false);
-    assert.equal(replies.length, 2);
+    assert.equal(replies.length, 3);
   } finally {
     globalThis.fetch = original;
     player.stop();
@@ -209,4 +208,61 @@ test("选择下一首时立即停止正在播放的歌曲并撤销旧解析请�
     globalThis.fetch = original;
     player.stop();
   }
+});
+
+
+test("关联歌词保存正文与偏移，重新载入后优先于原源和会话缓存", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("关联命中不应发出网络请求"); };
+  const track = { ...first, id: "persisted-lyric" };
+  try {
+    player.current.value = track;
+    player.applyMatchedLyric("[00:01]关联版本", "lrclib", "关联歌曲");
+    player.lyricOffset.value = 1.5;
+    player.associateCurrentLyric();
+    const { readLyricPreferences } = await import("../src/lyric-preferences.js");
+    const restored = readLyricPreferences(storage.get("music-web:lyric-preferences:v1")!);
+    assert.equal(restored.bindings["tx:persisted-lyric"].offset, 1.5);
+    player.applyMatchedLyric("[00:02]仅本次版本", "geciwang", "临时版");
+    await player.fetchLyric();
+    assert.equal(player.lyric.value, "[00:01]关联版本");
+    assert.equal(player.lyricOffset.value, 1.5);
+    player.removeLyricAssociation();
+    assert.equal(player.currentLyricBinding.value, undefined);
+    assert.equal(Object.keys(readLyricPreferences(storage.get("music-web:lyric-preferences:v1")!).bindings).length, 0);
+  } finally { player.stop(); globalThis.fetch = original; }
+});
+
+test("切歌时迟到的关联请求不得绑定到新歌曲", async () => {
+  const original = globalThis.fetch;
+  let finish!: (response: Response) => void;
+  globalThis.fetch = () => new Promise((resolve) => { finish = resolve; });
+  try {
+    player.current.value = first;
+    const pending = player.chooseLyricCandidate({ ...first, source: "geciwang", score: 1, exactMatch: false }, true);
+    player.current.value = second;
+    finish(Response.json({ data: { rawLrc: "[00:01]旧结果" } }));
+    await pending;
+    assert.equal(player.currentLyricBinding.value, undefined);
+  } finally { player.stop(); globalThis.fetch = original; }
+});
+
+
+test("仅本次使用不写入会话缓存，返回歌曲时恢复原源歌词", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return Response.json({ data: { rawLrc: "[00:01]原源歌词" } }); };
+  const track = { ...first, id: "temporary-only" };
+  try {
+    player.current.value = track;
+    await player.chooseLyricCandidate({ ...track, source: "geciwang", score: 0, exactMatch: false }, false, "[00:01]临时歌词");
+    assert.equal(player.lyric.value, "[00:01]临时歌词");
+    player.stop();
+    player.current.value = second;
+    player.stop();
+    player.current.value = track;
+    await player.fetchLyric();
+    assert.equal(player.lyric.value, "[00:01]原源歌词");
+    assert.equal(calls, 1);
+  } finally { player.stop(); globalThis.fetch = original; }
 });

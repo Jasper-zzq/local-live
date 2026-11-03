@@ -1,8 +1,6 @@
 import type { Track } from "./types";
-export const lyricSourceNames: Record<string, string> = {
-  geciwang: "歌词网",
-  geciqianxun: "歌词千寻",
-};
+import { lyricSources, defaultLyricSources } from "../shared/lyric-sources";
+export const lyricSourceNames: Record<string, string> = Object.fromEntries(lyricSources.map((s) => [s.id, s.name]));
 export interface LyricCandidate extends Track {
   score: number;
   exactMatch: boolean;
@@ -101,6 +99,7 @@ export async function resolveLyrics(
   track: Track,
   call: LyricCall,
   options: {
+    sources?: string[];
     native?: boolean;
     query?: string;
     autoChoose?: boolean;
@@ -132,11 +131,12 @@ export async function resolveLyrics(
   if (!isCurrent()) return result;
   const query = (options.query ?? lyricQuery(track)).trim().slice(0, 200);
   if (!query) return result;
-  options.onPhase?.("正在匹配歌词网、歌词千寻");
+  const sources = lyricSources.filter((source) => (options.sources ?? defaultLyricSources).includes(source.id));
+  options.onPhase?.("正在搜索所选歌词源");
   const batches = await Promise.all(
-    Object.keys(lyricSourceNames).map(async (source) => {
+    sources.map(async ({ id: source, searchType }) => {
       try {
-        const response = await call(source, "search", [query, 1, "lyric"]);
+        const response = await call(source, "search", [query, 1, searchType]);
         if (!Array.isArray(response.data)) throw new Error("返回格式不兼容");
         return response.data
           .slice(0, 30)
@@ -167,7 +167,7 @@ export async function resolveLyrics(
     ).values(),
   ]
     .sort((a, b) => b.score - a.score)
-    .slice(0, 12);
+    .slice(0, 100);
   options.onCandidates?.(result.candidates);
   if (options.autoChoose !== false) {
     for (const candidate of result.candidates

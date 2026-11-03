@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { callLrclib } from "./lrclib.js";
 import { menuLyricsState } from "./menu-lyrics-state.js";
 import { streamSSE } from "hono/streaming";
 import { getProviderConfig, saveProviderConfig } from "./provider-config.js";
@@ -51,6 +52,10 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 app.onError((error, c) => c.json({ error: publicError(error) }, 502));
+app.post("/api/lyrics/lrclib", async (c) => {
+  const { method, input } = await c.req.json();
+  return c.json({ data: await callLrclib(method, input) });
+});
 app.get("/api/menu-lyrics", (c) => c.json(menuLyricsState.read()));
 app.get("/api/menu-lyrics/connection", (c) => {
   const owner = c.req.query("owner");

@@ -5,6 +5,7 @@ import { trackKey, nextIndex, uniqueTracks } from "./library";
 import { readAudio } from "./local-audio";
 import type { Track } from "./types";
 import { createPlaybackFocus } from "./playback-focus";
+import { lyricBindings, selectedLyricSources, saveLyricBinding } from "./lyric-preferences";
 import { connectMenuLyrics } from "./menu-lyrics";
 import {
   resolveLyrics,
@@ -47,6 +48,33 @@ export const lyricMatchedTitle = ref("");
 export const lyricCandidates = ref<LyricCandidate[]>([]);
 export const lyricFailures = ref<string[]>([]);
 export const lyricOffset = ref(0);
+export const currentLyricBinding = computed(() => current.value ? lyricBindings.value[trackKey(current.value)] : undefined);
+export function associateCurrentLyric() {
+  if (!current.value || !normalizeLyric(lyric.value)) return;
+  try {
+    saveLyricBinding(current.value, { raw: lyric.value, source: lyricSource.value,
+      title: lyricMatchedTitle.value, offset: lyricOffset.value });
+    lyricError.value = "";
+    notify("歌词已关联，下次优先使用");
+  } catch (error) { lyricError.value = (error as Error).message; }
+}
+export function removeLyricAssociation() {
+  if (!current.value) return;
+  try { saveLyricBinding(current.value, null); lyricCache.delete(lyricCacheKey(current.value)); lyricError.value = ""; }
+  catch (error) { lyricError.value = (error as Error).message; }
+}
+export async function lyricCall(source: string, method: string, args: any[]) {
+  if (source === "lrclib") return (await api("lyrics/lrclib", {
+    method, input: method === "search" ? args[0] : args[0].id,
+  })).data;
+  return call(source, method, args);
+}
+export async function previewLyricCandidate(candidate: LyricCandidate) {
+  const response = await lyricCall(candidate.source, "getLyric", [candidate]);
+  const raw = normalizeLyric(response.rawLrc);
+  if (!raw) throw new Error("此结果没有有效歌词，请选择其他版本");
+  return raw;
+}
 let lyricRevision = 0;
 const lyricCache = new Map<
   string,
@@ -72,14 +100,17 @@ function commitLyrics(
   source: string,
   title: string,
   track: Track,
+  cache = true,
 ) {
   lyric.value = raw;
   lyricSource.value = source;
   lyricMatchedTitle.value = title;
   lyricError.value = "";
   lyricOffset.value = 0;
-  if (lyricCache.size >= 50) lyricCache.delete(lyricCache.keys().next().value!);
-  lyricCache.set(lyricCacheKey(track), { raw, source, title });
+  if (cache) {
+    if (lyricCache.size >= 50) lyricCache.delete(lyricCache.keys().next().value!);
+    lyricCache.set(lyricCacheKey(track), { raw, source, title });
+  }
 }
 export function applyMatchedLyric(raw: string, source: string, title: string) {
   if (!current.value) return;
@@ -432,6 +463,14 @@ export async function fetchLyric(
   lyricFailures.value = [];
   lyricCandidates.value = [];
   if (!options.forceFallback && options.query === undefined) {
+    const binding = currentLyricBinding.value;
+    if (binding) {
+      commitLyrics(binding.raw, binding.source, binding.title, track);
+      lyricOffset.value = binding.offset;
+      lyricLoading.value = false;
+      lyricPhase.value = "";
+      return;
+    }
     const cached = lyricCache.get(lyricCacheKey(track));
     if (cached) {
       commitLyrics(cached.raw, cached.source, cached.title, track);
@@ -441,7 +480,8 @@ export async function fetchLyric(
   }
   lyricLoading.value = true;
   try {
-    const result = await resolveLyrics(track, call, {
+    const result = await resolveLyrics(track, lyricCall, {
+      sources: selectedLyricSources.value,
       native: options.forceFallback ? false : options.native,
       query: options.query,
       autoChoose: options.query === undefined,
@@ -472,7 +512,7 @@ export async function fetchLyric(
     }
   }
 }
-export async function chooseLyricCandidate(candidate: LyricCandidate) {
+export async function chooseLyricCandidate(candidate: LyricCandidate, associate = false, previewRaw?: string) {
   const track = current.value;
   if (!track) return;
   const ticket = ++lyricRevision;
@@ -483,11 +523,11 @@ export async function chooseLyricCandidate(candidate: LyricCandidate) {
   lyricError.value = "";
   lyricPhase.value = `正在读取${lyricSourceNames[candidate.source] || "歌词"}`;
   try {
-    const response = await call(candidate.source, "getLyric", [candidate]);
+    const raw = previewRaw ? normalizeLyric(previewRaw) : await previewLyricCandidate(candidate);
     if (!isCurrent()) return;
-    const raw = normalizeLyric(response.rawLrc);
     if (!raw) throw new Error("此结果没有有效歌词，请选择其他版本");
-    commitLyrics(raw, candidate.source, candidate.title, track);
+    commitLyrics(raw, candidate.source, candidate.title, track, false);
+    if (associate) associateCurrentLyric();
   } catch (error) {
     if (isCurrent()) lyricError.value = (error as Error).message;
   } finally {

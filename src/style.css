@@ -2332,3 +2332,17 @@ main.immersive-main {
   font-size: 10px;
   color: #a4a6a8;
 }
+
+/* Lyric matching uses the existing graphite controls and source selection colors. */
+.now-playing-view > .lyric-tools.expanded { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 12px; }
+.now-playing-view:has(> .lyric-tools.expanded) > .scrolling-lyrics { display: none; }
+.lyric-source-options { border: 0; padding: 0; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.lyric-source-options legend { font-size: 12px; color: #c5c5c0; margin-bottom: 8px; }
+.lyric-source-options label { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 28px; cursor: pointer; }
+.lyric-source-options input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: #f05a46; }
+.lyric-binding-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lyric-binding-actions span { flex-basis: 100%; font-size: 12px; color: #c5c5c0; overflow-wrap: anywhere; }
+.lyric-binding-actions button { font-size: 12px; padding: 8px 10px; }
+.lyric-preview { margin-top: 14px; text-align: left; min-width: 0; }
+.lyric-preview > strong { font-size: 13px; overflow-wrap: anywhere; }
+.lyric-preview pre { max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.7; padding: 10px; background: #202224; }
