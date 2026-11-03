@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import axios from "axios";
 import {
   emptyLibrary,
   validateLibrary,
@@ -52,20 +51,11 @@ test("顺序结束、列表循环、单曲循环和随机播放的边界", () =>
   );
   assert.equal(nextIndex(0, 0, "list", true), -1);
 });
-test("十三个插件能力和音频 ID 与仓库列表一致", () => {
-  assert.equal(catalog().length, 13);
+test("八个插件能力和音频 ID 与仓库列表一致", () => {
+  assert.equal(catalog().length, 8);
   assert.equal(catalog().filter((p) => p.loadError).length, 0);
   assert.equal(catalog().find((p) => p.id === "geciwang")?.playable, false);
-  assert.equal(
-    catalog().find((p) => p.id === "bilibili")?.playbackService,
-    "插件独立解析",
-  );
-  assert.equal(
-    catalog()
-      .find((p) => p.id === "kg")!
-      .capabilities.includes("getArtistWorks"),
-    false,
-  );
+  assert.equal(catalog().some((p) => ["tx", "wy", "kw", "kg", "mg"].includes(p.id)), false);
   assert.equal(audioId("tx", song), "mid-1");
   assert.equal(audioId("wy", song), "1");
   assert.throws(() => audioId("tx", { id: "1" }));
@@ -87,34 +77,11 @@ test("本地 API 拒绝跨站调用、无效音源及任意方法", async () => 
   });
   assert.equal(response.status, 400);
 });
-test("播放接口构造正确地址、转发密钥并拒绝非音频协议与上游限流", async () => {
-  const original = axios.defaults.adapter;
-  try {
-    let answer: any = { code: 0, url: "https://example.com/audio.mp3" };
-    axios.defaults.adapter = async (config) => {
-      assert.ok(config.url?.endsWith("/url/tx/mid-1/320k"));
-      assert.ok(config.headers["X-Request-Key"]);
-      return {
-        data: answer,
-        status: 200,
-        statusText: "OK",
-        headers: {},
-        config,
-      };
-    };
-    const send = () =>
-      app.request("http://localhost/api/play-url", {
-        method: "POST",
-        body: JSON.stringify({ source: "tx", item: song, quality: "320k" }),
-      });
-    assert.equal((await send()).status, 200);
-    answer = { code: 5 };
-    let response = await send();
-    assert.equal(response.status, 502);
-    assert.match((await response.json()).error, /频繁/);
-    answer = { code: 0, url: "javascript:alert(1)" };
-    assert.equal((await send()).status, 502);
-  } finally {
-    axios.defaults.adapter = original;
+test("移除的五个音源不能再解析播放地址", async () => {
+  for (const source of ["tx", "wy", "kw", "kg", "mg"]) {
+    const response = await app.request("http://localhost/api/play-url", {
+      method: "POST", body: JSON.stringify({ source, item: song, quality: "320k" }),
+    });
+    assert.equal(response.status, 400);
   }
 });

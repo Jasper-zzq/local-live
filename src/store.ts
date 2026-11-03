@@ -6,6 +6,9 @@ import {
   uniqueTracks,
 } from "./library";
 import type { Track } from "./types";
+import { api } from "./api";
+import { readAudio } from "./local-audio";
+import { sourceIds } from "../shared/sources";
 export const storageKey = "music-web:library:v1";
 export const notification = ref("");
 let timer: ReturnType<typeof setTimeout>;
@@ -54,15 +57,53 @@ export function liked(track: Track) {
     (t) => trackKey(t) === trackKey(track),
   );
 }
-export function toggleLike(track: Track) {
+const checkingFavorites = reactive(new Set<string>());
+export function checkingLike(track: Track) { return checkingFavorites.has(trackKey(track)); }
+export async function toggleLike(track: Track, signal?: AbortSignal) {
+  if (signal?.aborted) return;
+  const key = trackKey(track);
+  if (checkingFavorites.has(key)) return;
   const playlist = library.playlists[0];
-  if (liked(track))
+  if (liked(track)) {
     playlist.tracks = playlist.tracks.filter(
-      (t) => trackKey(t) !== trackKey(track),
+      (t) => trackKey(t) !== key,
     );
-  else playlist.tracks.push(track);
+    return;
+  }
+  checkingFavorites.add(key);
+  notify(`正在检查「${track.title}」的播放资源…`);
+  try {
+    if (track.source === "local") {
+      const audio = await readAudio(String(track.id));
+      if (!audio.size) throw new Error("本地音频文件为空，请重新导入");
+    } else {
+      if (!sourceIds.includes(track.source)) throw new Error("此音源已移除，请选择其他来源");
+      const result = await api("check-track", { source: track.source, item: track, quality: library.quality }, signal);
+      if (result.ok !== true) throw new Error("播放资源未通过检查");
+    }
+    if (signal?.aborted) return;
+    // Resolve the live playlist again: importing a backup may replace it while checking.
+    if (!liked(track)) library.playlists[0].tracks.push(track);
+    notify(`已加入「我爱听的」：${track.title}`);
+  } catch (error) {
+    if (!signal?.aborted) notify(`未收藏「${track.title}」：${error instanceof Error ? error.message : "播放资源检查失败"}`);
+  } finally { checkingFavorites.delete(key); }
 }
-export function addTracks(id: string, tracks: Track[]) {
+export async function addTracks(id: string, tracks: Track[], options: {
+  signal?: AbortSignal; progress?: (done: number, total: number) => void;
+} = {}) {
+  if (id === "favorites") {
+    const pending = uniqueTracks(tracks).filter((track) => !liked(track));
+    let done = 0;
+    options.progress?.(done, pending.length);
+    for (const track of pending) {
+      if (options.signal?.aborted) break;
+      if (!liked(track)) await toggleLike(track, options.signal);
+      if (options.signal?.aborted) break;
+      options.progress?.(++done, pending.length);
+    }
+    return;
+  }
   const playlist = library.playlists.find((p) => p.id === id);
   if (!playlist) return;
   playlist.tracks = uniqueTracks([...playlist.tracks, ...tracks]);

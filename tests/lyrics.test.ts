@@ -140,14 +140,14 @@ test("视频标题中的书名号可用于检索，现场版仍不自动误配�
 });
 
 
-test("手动勾选只搜索指定源，音乐源使用歌曲搜索，清空选择不发出补全请求", async () => {
+test("手动勾选只搜索指定源，已移除源不发请求，清空选择不发出补全请求", async () => {
   const calls: any[] = [];
   const call = async (source: string, method: string, args: any[]) => {
     calls.push([source, method, args]); return { data: [candidate] };
   };
-  await resolveLyrics(track, call, { native: false, autoChoose: false, sources: ["tx", "lrclib", "invalid"] });
+  await resolveLyrics(track, call, { native: false, autoChoose: false, sources: ["geciwang", "lrclib", "tx", "invalid"] });
   assert.equal(calls.length, 2);
-  assert.equal(calls.find((c) => c[0] === "tx")[2][2], "music");
+  assert.equal(calls.find((c) => c[0] === "geciwang")[2][2], "lyric");
   calls.length = 0;
   await resolveLyrics(track, call, { native: false, sources: [] });
   assert.equal(calls.length, 0);

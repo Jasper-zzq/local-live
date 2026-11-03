@@ -1,9 +1,4 @@
 export const sourceDefinitions = [
-  { id: "tx", name: "QQ 音乐", file: "xiaoqiu", kind: "huibq" },
-  { id: "wy", name: "网易云音乐", file: "xiaoyun", kind: "huibq" },
-  { id: "kw", name: "酷我音乐", file: "xiaowo", kind: "huibq" },
-  { id: "kg", name: "酷狗音乐", file: "xiaogou", kind: "huibq" },
-  { id: "mg", name: "咪咕音乐", file: "xiaomi", kind: "huibq" },
   {
     id: "audiomack",
     name: "Audiomack",
@@ -21,4 +16,4 @@ export const sourceDefinitions = [
 export const sourceIds: string[] = sourceDefinitions.map((p) => p.id);
 
 // Accept legacy records without re-enabling retired providers or discarding whole libraries.
-export const librarySourceIds = [...sourceIds, "navidrome", "webdav"];
+export const librarySourceIds = [...sourceIds, "tx", "wy", "kw", "kg", "mg", "navidrome", "webdav"];

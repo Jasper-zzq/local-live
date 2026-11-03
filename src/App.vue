@@ -41,6 +41,7 @@ import {
 import type { Provider, Track } from "./types";
 import { sourceIds, sourceDefinitions } from "../shared/sources";
 import LyricTools from "./LyricTools.vue";
+import { verifyRanking } from "./playable-ranking";
 import { api, call } from "./api";
 import { searchBatch, type SearchTask } from "./parallel-search";
 import {
@@ -49,6 +50,7 @@ import {
   notification,
   liked,
   toggleLike,
+  checkingLike,
   addTracks,
 } from "./store";
 import { trackKey, validateLibrary, uniqueTracks } from "./library";
@@ -82,7 +84,7 @@ import {
 const providers = ref<Provider[]>([]);
 const activeProviders = (items: Provider[]) =>
   items.filter((p) => sourceIds.includes(p.id));
-const source = ref("tx");
+const source = ref("bilibili");
 const provider = computed(() =>
   providers.value.find((p) => p.id === source.value),
 );
@@ -386,6 +388,7 @@ async function parallelBatch(tasks: SearchTask[], ticket: number) {
     busy.value = searchStates.value.some((s) => s.loading);
 }
 function parallelStart() {
+  clearRankChecks();
   const ticket = ++browseGeneration;
   resultSourceFilter.value = null;
   const sources = providers.value.filter(
@@ -454,7 +457,7 @@ const displayedResultsLoading = computed(() =>
     ? Boolean(
         searchStates.value.find((state) => state.source === resultSourceFilter.value)?.loading,
       )
-    : busy.value,
+    : busy.value || rankChecking.value,
 );
 const hasMoreResults = computed(() => {
   if (parallelActive.value && resultSourceFilter.value) {
@@ -463,7 +466,7 @@ const hasMoreResults = computed(() => {
     );
     return Boolean(state && !state.isEnd && !state.error);
   }
-  return !isEnd.value;
+  return !isEnd.value && !rankPending.value.length && !rankChecking.value;
 });
 const resultType = ref("music");
 const resultTitle = ref("搜索音乐");
@@ -592,7 +595,62 @@ const coverFailed = (event: Event) => {
   (event.target as HTMLImageElement).style.visibility = "hidden";
 };
 
+const rankPending = ref<Track[]>([]);
+const rankChecking = ref(false);
+const rankChecked = ref(0);
+const rankFailed = ref(0);
+const rankNotice = ref("");
+let rankAbort: AbortController | null = null;
+function clearRankChecks() {
+  rankAbort?.abort(); rankAbort = null;
+  rankChecking.value = false; rankPending.value = [];
+  rankChecked.value = 0; rankFailed.value = 0; rankNotice.value = "";
+}
+async function showRankings() {
+  error.value = "";
+  const ticket = ++browseGeneration;
+  results.value = []; resultType.value = "rank"; resultTitle.value = "可听排行榜";
+  busy.value = true;
+  const failures: string[] = [];
+  const sources = providers.value.filter((p) => p.playable && p.capabilities.includes("getTopLists"))
+    .sort((a, b) => Number(b.id === "bilibili") - Number(a.id === "bilibili"));
+  const groups = await Promise.all(sources.map(async (p) => {
+    try {
+      const data = await call(p.id, "getTopLists", []);
+      const items = (Array.isArray(data) ? data : data.data || []).flatMap((group: any) => group.data || [group]);
+      const musicBoards = p.id === "bilibili" ? items.filter((item: any) => item.title === "音乐")
+        : p.id === "audiomack" ? items.filter((item: any) => item.type === "trending" && item.url_slug !== "podcast") : items;
+      return normalize(musicBoards, p.id);
+    } catch (err) { failures.push(`${p.name}：${(err as Error).message}`); return []; }
+  }));
+  if (ticket !== browseGeneration) return;
+  results.value = groups.flat(); busy.value = false;
+  rankNotice.value = failures.join("；") || "进入榜单后检查播放资源，只展示通过检查的歌曲。";
+  if (!results.value.length) error.value = "当前没有可读取的榜单，请稍后重试或搜索其他来源。";
+}
+async function checkNextRankBatch() {
+  if (rankChecking.value || !rankPending.value.length) return;
+  const ticket = browseGeneration;
+  const controller = new AbortController(); rankAbort = controller;
+  const batch = rankPending.value.splice(0, 20);
+  const previous = [...results.value];
+  const checkedBefore = rankChecked.value, failedBefore = rankFailed.value;
+  rankChecking.value = true;
+  const valid = () => ticket === browseGeneration && !controller.signal.aborted;
+  try {
+    await verifyRanking(batch, (track) => api("check-track", {
+      source: track.source, item: track, quality: library.quality,
+    }, controller.signal), valid, (passed, checked, failed) => {
+      results.value = uniqueTracks([...previous, ...passed]);
+      rankChecked.value = checkedBefore + checked; rankFailed.value = failedBefore + failed;
+    });
+    if (valid()) rankNotice.value = results.value.length
+      ? "列表仅含本次资源检查通过的歌曲；播放时仍可能受网络和上游限制。"
+      : "本批歌曲未通过播放检查，可继续检查后续歌曲或更换榜单。";
+  } finally { if (valid()) rankChecking.value = false; }
+}
 function navigate(target: string, playlistId?: string) {
+  clearRankChecks();
   clearTimeout(sourceSelectionTimer);
   resultSourceFilter.value = null;
   browseGeneration++;
@@ -612,7 +670,7 @@ function navigate(target: string, playlistId?: string) {
     resultType.value = searchType.value;
     request.value = null;
   }
-  if (target === "rank") void browse("getTopLists", [], "rank", "排行榜");
+  if (target === "rank") void showRankings();
   if (target === "recommend") void recommendations();
 }
 function normalize(items: any[], src: string) {
@@ -631,6 +689,8 @@ async function browse(
   append = false,
   explicitSource = source.value,
 ) {
+  rankAbort?.abort(); rankChecking.value = false; rankPending.value = [];
+  if (!append) { rankChecked.value = 0; rankFailed.value = 0; }
   const ticket = ++browseGeneration;
   parallelActive.value = false;
   resultSourceFilter.value = null;
@@ -656,6 +716,14 @@ async function browse(
           : [group],
       );
     const normalized = normalize(items, explicitSource);
+    if (method === "getTopListDetail") {
+      rankPending.value = normalized;
+      if (!append) results.value = [];
+      isEnd.value = result.isEnd !== false;
+      busy.value = false;
+      await checkNextRankBatch();
+      return;
+    }
     results.value = append ? [...results.value, ...normalized] : normalized;
     isEnd.value =
       typeof result.isEnd === "boolean"
@@ -691,6 +759,7 @@ function search() {
   );
 }
 function retry() {
+  if (page.value === "rank" && resultType.value === "rank") { void showRankings(); return; }
   if (request.value) {
     const r = request.value;
     const args = [...r.args];
@@ -708,7 +777,8 @@ function retry() {
   }
 }
 async function more() {
-  if (busy.value) return;
+  if (busy.value || rankChecking.value) return;
+  if (rankPending.value.length) { await checkNextRankBatch(); return; }
   if (parallelActive.value) {
     const tasks = searchStates.value
       .filter(
@@ -834,6 +904,18 @@ const formName = ref("");
 const importValue = ref("");
 const formTarget = ref("favorites");
 const dialogBusy = ref(false);
+const favoriteBatchController = ref<AbortController | null>(null);
+const favoriteBatchProgress = ref("");
+function closeDialog() {
+  if (dialogBusy.value && !favoriteBatchController.value) return;
+  if (favoriteBatchController.value) {
+    favoriteBatchController.value.abort();
+    favoriteBatchController.value = null;
+    dialogBusy.value = false;
+    notify("收藏检查已取消，已加入的歌曲保留");
+  }
+  dialog.value?.close();
+}
 const dialogError = ref("");
 const pendingTracks = ref<Track[]>([]);
 function openDialog(type: string, tracks: Track[] = []) {
@@ -875,9 +957,22 @@ async function submitDialog() {
     activePlaylist.value.id !== "favorites"
   )
     activePlaylist.value.name = name;
-  else if (dialogType.value === "add")
-    addTracks(formTarget.value, pendingTracks.value);
-  else if (
+  else if (dialogType.value === "add") {
+    const controller = new AbortController();
+    favoriteBatchController.value = controller;
+    dialogBusy.value = true;
+    try {
+      await addTracks(formTarget.value, [...pendingTracks.value], {
+        signal: controller.signal,
+        progress: (done, total) => { favoriteBatchProgress.value = `检查收藏 ${done} / ${total}`; },
+      });
+    } finally {
+      if (favoriteBatchController.value === controller) {
+        dialogBusy.value = false; favoriteBatchController.value = null;
+      }
+    }
+    if (controller.signal.aborted) return;
+  } else if (
     dialogType.value === "delete" &&
     activePlaylist.value?.id !== "favorites"
   ) {
@@ -1016,34 +1111,6 @@ async function importLocal(event: Event) {
     input.value = "";
   }
 }
-const baseUrl = ref("");
-const apiKey = ref("");
-const status = ref<{ ok: boolean; message: string } | null>(null);
-const checking = ref(false);
-const saving = ref(false);
-async function checkStatus() {
-  checking.value = true;
-  try {
-    status.value = await api("status", {});
-  } catch (err) {
-    status.value = { ok: false, message: (err as Error).message };
-  } finally {
-    checking.value = false;
-  }
-}
-async function saveSettings() {
-  saving.value = true;
-  try {
-    await api("settings", { baseUrl: baseUrl.value, apiKey: apiKey.value });
-    apiKey.value = "";
-    notify("音源配置已保存");
-    status.value = null;
-  } catch (err) {
-    notify((err as Error).message);
-  } finally {
-    saving.value = false;
-  }
-}
 async function refreshInfo() {
   if (!current.value || current.value.source === "local") return;
   const track = current.value;
@@ -1167,13 +1234,13 @@ onMounted(async () => {
     providerEvents.onerror = () => {
       eventsConnected.value = false;
     };
-    const config = await api("settings");
-    baseUrl.value = config.baseUrl;
   } catch (err) {
     error.value = `本地服务连接失败：${(err as Error).message}`;
   }
 });
 onUnmounted(() => {
+  rankAbort?.abort();
+  favoriteBatchController.value?.abort();
   window.removeEventListener("keydown", keyboard);
   document.removeEventListener("click", dismissTrackMenus);
   providerEvents?.close();
@@ -1356,9 +1423,12 @@ watch(playbackError, (value) => {
               :class="{ loved: liked(current) }"
               :aria-label="liked(current) ? '取消喜欢当前歌曲' : '喜欢当前歌曲'"
               :aria-pressed="liked(current)"
+              :disabled="checkingLike(current)"
+              :aria-busy="checkingLike(current)"
               @click="toggleLike(current)"
             >
-              <Heart
+              <LoaderCircle v-if="checkingLike(current)" class="spin" :size="22" />
+              <Heart v-else
                 :size="22"
                 :fill="liked(current) ? 'currentColor' : 'none'"
               />
@@ -1595,54 +1665,6 @@ watch(playbackError, (value) => {
             <p class="muted">音质变更在下一次播放时生效。</p>
           </section>
           <section class="settings-section">
-            <h2>解析服务</h2>
-            <form class="settings-form" @submit.prevent="saveSettings">
-              <label
-                >服务地址<input
-                  v-model="baseUrl"
-                  type="url"
-                  required
-                  placeholder="https://lxmusicapi.onrender.com" /></label
-              ><label
-                >请求密钥<input
-                  v-model="apiKey"
-                  type="password"
-                  autocomplete="off"
-                  placeholder="留空保留当前密钥"
-              /></label>
-              <div class="button-row">
-                <button class="primary" :disabled="saving">
-                  {{ saving ? "保存中…" : "保存配置" }}</button
-                ><button
-                  type="button"
-                  :disabled="checking"
-                  @click="checkStatus"
-                >
-                  <LoaderCircle
-                    v-if="checking"
-                    class="spin"
-                    :size="16"
-                  />检查连接
-                </button>
-              </div>
-            </form>
-            <div
-              v-if="status"
-              class="notice"
-              :class="{ success: status.ok }"
-              role="status"
-            >
-              <Check v-if="status.ok" :size="18" /><AlertCircle
-                v-else
-                :size="18"
-              />{{ status.message }}
-            </div>
-            <p class="muted">
-              兼容 keep-alive 的 /url/平台/歌曲ID/音质 接口。最高
-              320k，不支持数字专辑。解析失败后暂停，不自动重试。
-            </p>
-          </section>
-          <section class="settings-section">
             <h2>备份</h2>
             <div class="button-row">
               <button @click="exportBackup">
@@ -1680,7 +1702,7 @@ watch(playbackError, (value) => {
                       ? resultSourceFilter
                         ? `${providerName(resultSourceFilter)} · ${displayedResults.length} 个结果`
                         : `${searchStates.length} 个音源 · ${results.length} 个结果`
-                      : provider?.name
+                      : page === "rank" ? (resultType === "rank" ? "独立音源音乐榜单" : providerName(request?.source || "")) : provider?.name
                 }}</span
                 ><span
                   v-if="page === 'playlist' && activePlaylistId === 'favorites'"
@@ -1716,6 +1738,12 @@ watch(playbackError, (value) => {
                   <Trash2 :size="18" /></button
               ></template>
             </div>
+          </div>
+          <div v-if="page === 'rank'" class="notice" role="status" style="flex-wrap: wrap">
+            <LoaderCircle v-if="rankChecking" class="spin" :size="16" />
+            <span>{{ rankChecking ? `正在检查：${rankChecked} 首，跳过 ${rankFailed} 首` : rankNotice }}<small v-if="!rankChecking && rankChecked"> · 已检查 {{ rankChecked }} 首，跳过 {{ rankFailed }} 首</small></span>
+            <button v-if="resultType === 'music'" @click="navigate('rank')">选择其他榜单</button>
+            <button v-if="rankPending.length" :disabled="rankChecking" @click="checkNextRankBatch">检查接下来 {{ Math.min(20, rankPending.length) }} 首</button>
           </div>
           <div v-if="page === 'search' && !artist" class="search-controls">
             <button
@@ -1961,9 +1989,12 @@ watch(playbackError, (value) => {
                           : `喜欢 ${track.title}`
                       "
                       :aria-pressed="liked(track)"
+                      :disabled="checkingLike(track)"
+                      :aria-busy="checkingLike(track)"
                       @click="toggleLike(track)"
                     >
-                      <Heart
+                      <LoaderCircle v-if="checkingLike(track)" class="spin" :size="17" />
+                      <Heart v-else
                         :size="17"
                         :fill="liked(track) ? 'currentColor' : 'none'"
                       />
@@ -2245,13 +2276,15 @@ watch(playbackError, (value) => {
         </div>
         <button
           class="icon-button"
-          :disabled="!current"
+          :disabled="!current || checkingLike(current)"
+          :aria-busy="Boolean(current && checkingLike(current))"
           :class="{ loved: current && liked(current) }"
           aria-label="收藏当前歌曲"
           :aria-pressed="Boolean(current && liked(current))"
           @click="current && toggleLike(current)"
         >
-          <Heart
+          <LoaderCircle v-if="current && checkingLike(current)" class="spin" :size="19" />
+          <Heart v-else
             :size="19"
             :fill="current && liked(current) ? 'currentColor' : 'none'"
           />
@@ -2371,16 +2404,16 @@ watch(playbackError, (value) => {
       accept="application/json,.json"
       @change="importPlaylistJson"
     />
-    <dialog ref="dialog" @cancel="dialogBusy && $event.preventDefault()">
+    <dialog ref="dialog" @cancel.prevent="closeDialog">
       <form @submit.prevent="submitDialog">
         <div class="dialog-heading">
           <h2>{{ dialogTitle }}</h2>
           <button
             type="button"
             class="icon-button"
-            :disabled="dialogBusy"
+            :disabled="dialogBusy && !favoriteBatchController"
             aria-label="关闭对话框"
-            @click="dialog?.close()"
+            @click="closeDialog"
           >
             <X :size="20" />
           </button>
@@ -2436,12 +2469,12 @@ watch(playbackError, (value) => {
           {{ dialogError }}
         </p>
         <div class="dialog-actions">
-          <button type="button" :disabled="dialogBusy" @click="dialog?.close()">
+          <button type="button" :disabled="dialogBusy && !favoriteBatchController" @click="closeDialog">
             取消</button
           ><button class="primary" :disabled="dialogBusy">
             <LoaderCircle v-if="dialogBusy" class="spin" :size="16" />{{
               dialogBusy
-                ? "导入中…"
+                ? (favoriteBatchController ? favoriteBatchProgress : "导入中…")
                 : dialogType === "delete"
                   ? "删除"
                   : dialogType === "restore"

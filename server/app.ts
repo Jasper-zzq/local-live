@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { callLrclib } from "./lrclib.js";
+import { checkMedia } from "./check-media.js";
 import { menuLyricsState } from "./menu-lyrics-state.js";
 import { streamSSE } from "hono/streaming";
 import { getProviderConfig, saveProviderConfig } from "./provider-config.js";
@@ -332,6 +333,28 @@ app.post("/api/play-url", async (c) => {
       state: missingConfig(source).length ? "unconfigured" : "error",
       message: publicError(error),
     });
+    return c.json({ error: publicError(error) }, 502);
+  }
+});
+app.post("/api/check-track", async (c) => {
+  const input = await c.req.json();
+  if (!input || !providers[input.source]) return c.json({ error: "此音源已移除或不存在" }, 400);
+  const finish = startOperation(input.source, "check");
+  const response = await app.request("http://localhost/api/play-url", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const result = await response.json() as { url?: string; error?: string };
+  if (!response.ok || !result.url) {
+    finish({ state: "error", message: result.error || "无法取得播放地址" });
+    return c.json({ error: result.error || "无法取得播放地址" }, 502);
+  }
+  try {
+    await checkMedia(result.url, AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(8000)]));
+    finish({ state: "ok", message: "播放资源检查通过" });
+    return c.json({ ok: true });
+  } catch (error) {
+    finish({ state: "error", message: publicError(error) });
     return c.json({ error: publicError(error) }, 502);
   }
 });

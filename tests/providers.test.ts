@@ -13,8 +13,8 @@ import {
 import { validateLibrary, emptyLibrary } from "../src/library.js";
 import { sourceIds } from "../shared/sources.js";
 
-test("已移除待配置音源，保留十三项公开插件和两个歌词源", () => {
-  assert.equal(catalog().length, 13);
+test("已移除待配置音源，保留八项公开插件和两个歌词源", () => {
+  assert.equal(catalog().length, 8);
   assert.equal(catalog().filter((p) => p.kind === "lyrics").length, 2);
   assert.equal(catalog().filter((p) => p.kind === "private").length, 0);
   assert.equal(providers.navidrome, undefined);
@@ -32,7 +32,7 @@ test("所有新增音源的收藏都能备份和恢复", () => {
     id: "1",
     title: "测试",
   }));
-  assert.equal(validateLibrary(input).playlists[0].tracks.length, 13);
+  assert.equal(validateLibrary(input).playlists[0].tracks.length, 8);
 });
 test("独立插件使用自身解析而非Huibq，歌词源不会伪装成可播放源", async () => {
   const original = providers.bilibili.plugin.getMediaSource;
