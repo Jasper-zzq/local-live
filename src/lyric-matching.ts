@@ -1,6 +1,9 @@
 import type { Track } from "./types";
 import { lyricSources, defaultLyricSources } from "../shared/lyric-sources";
-export const lyricSourceNames: Record<string, string> = Object.fromEntries(lyricSources.map((s) => [s.id, s.name]));
+export const lyricSourceNames: Record<string, string> = {
+  ...Object.fromEntries(lyricSources.map((s) => [s.id, s.name])),
+  manual: "手动导入",
+};
 export interface LyricCandidate extends Track {
   score: number;
   exactMatch: boolean;

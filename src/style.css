@@ -2212,6 +2212,13 @@ main.immersive-main {
   padding-top: 12px;
   border-top: 1px solid #50575a;
 }
+.lyric-paste-form { display: grid; gap: 8px; margin-top: 12px; }
+.lyric-paste-form textarea {
+  width: 100%; resize: vertical; padding: 10px; color: inherit; font: inherit;
+  line-height: 1.6; background: #202224; border: 1px solid #44474a; border-radius: 3px;
+}
+.lyric-paste-form textarea:focus-visible { outline: 2px solid var(--accent); }
+.lyric-paste-form button { justify-self: start; }
 .lyric-match-panel form {
   display: flex;
   gap: 8px;

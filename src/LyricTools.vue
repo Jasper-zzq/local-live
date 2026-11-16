@@ -19,6 +19,7 @@ import {
   currentLyricBinding,
   associateCurrentLyric,
   removeLyricAssociation,
+  savePastedLyrics,
 } from "./player";
 import { lyricQuery, lyricSourceNames } from "./lyric-matching";
 import type { LyricCandidate } from "./lyric-matching";
@@ -26,7 +27,18 @@ import { lyricSources } from "../shared/lyric-sources";
 import { selectedLyricSources, setLyricSources } from "./lyric-preferences";
 import { trackKey } from "./library";
 defineProps<{ compact?: boolean }>();
-const expanded = ref(false);
+const panel = ref<"search" | "paste" | null>(null);
+const draft = ref("");
+const pasteError = ref("");
+function saveDraft() {
+  try {
+    savePastedLyrics(draft.value);
+    resetPreview();
+    draft.value = "";
+    pasteError.value = "";
+    panel.value = null;
+  } catch (error) { pasteError.value = (error as Error).message; }
+}
 const query = ref("");
 const preview = ref<{ candidate: LyricCandidate; raw: string } | null>(null);
 const previewLoading = ref(false);
@@ -55,14 +67,16 @@ watch(
   () => {
     resetPreview();
     query.value = current.value ? lyricQuery(current.value) : "";
-    expanded.value = false;
+    panel.value = null;
+    draft.value = "";
+    pasteError.value = "";
   },
   { immediate: true },
 );
 watch(
   () => lyricCandidates.value.length,
   (count) => {
-    if (count && !lyric.value) expanded.value = true;
+    if (count && !lyric.value && !panel.value) panel.value = "search";
   },
 );
 
@@ -78,7 +92,7 @@ function adjust(value: number) {
 }
 </script>
 <template>
-  <div v-if="current" class="lyric-tools" :class="{ compact, expanded }">
+  <div v-if="current" class="lyric-tools" :class="{ compact, expanded: panel !== null }">
     <div class="lyric-tools-summary">
       <span v-if="lyricLoading" role="status"
         ><LoaderCircle :size="13" class="spin" />{{
@@ -92,13 +106,16 @@ function adjust(value: number) {
         }}</small></span
       >
       <span v-else>尚未匹配歌词</span>
+      <div class="lyric-binding-actions">
+      <button class="text-button" :aria-expanded="panel === 'paste'" @click="panel = panel === 'paste' ? null : 'paste'">{{ panel === 'paste' ? '收起输入框' : '粘贴歌词' }}</button>
       <button
         class="text-button"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
+        :aria-expanded="panel === 'search'"
+        @click="panel = panel === 'search' ? null : 'search'"
       >
-        {{ expanded ? "收起" : lyric ? "更换歌词" : "匹配歌词" }}
+        {{ panel === 'search' ? "收起" : lyric ? "更换歌词" : "匹配歌词" }}
       </button>
+      </div>
     </div>
     <div v-if="lyric && lyricTimed" class="lyric-offset-controls">
       <span
@@ -130,7 +147,12 @@ function adjust(value: number) {
         <RotateCcw :size="12" />
       </button>
     </div>
-    <div v-if="expanded" class="lyric-match-panel">
+    <form v-if="panel === 'paste'" class="lyric-paste-form" @submit.prevent="saveDraft">
+      <textarea v-model="draft" rows="6" aria-label="歌词正文" placeholder="粘贴歌词，支持纯文本或带时间戳的 LRC" @input="pasteError = ''"></textarea>
+      <p v-if="pasteError" class="lyric-match-note" role="alert">{{ pasteError }}</p>
+      <button :disabled="!draft.trim()" type="submit">保存到当前歌曲</button>
+    </form>
+    <div v-if="panel === 'search'" class="lyric-match-panel">
       <div class="lyric-binding-actions">
         <span v-if="currentLyricBinding">已关联：{{ currentLyricBinding.title }} · {{ lyricSourceNames[currentLyricBinding.source] || "原音源" }}（下次优先）</span>
         <button v-if="lyric" type="button" :disabled="lyricLoading" @click="associateCurrentLyric">{{ currentLyricBinding ? "更新关联与偏移" : "关联当前歌词" }}</button>

@@ -124,6 +124,17 @@ export function applyMatchedLyric(raw: string, source: string, title: string) {
   lyricPhase.value = "";
   commitLyrics(normalized, source, title, current.value);
 }
+export function savePastedLyrics(text: string) {
+  const track = current.value;
+  if (!track) throw new Error("请先选择歌曲");
+  const raw = normalizeLyric(text);
+  if (text.length > 200000 || raw.length > 200000) throw new Error("歌词超过 20 万字，请缩短后再保存");
+  if (!raw) throw new Error("请输入歌词正文");
+  const title = track.title.slice(0, 200);
+  saveLyricBinding(track, { raw, source: "manual", title, offset: 0 });
+  applyMatchedLyric(raw, "manual", title);
+  notify(`已保存「${title}」的歌词`);
+}
 let generation = 0;
 // Failed entries are skipped for this playback session; an explicit selection retries them.
 const failedTracks = new Set<string>();

@@ -310,3 +310,32 @@ test("迟到的旧解析不能返回播放成功触发页面跳转", async () =>
     assert.equal(player.current.value?.id, second.id);
   } finally { globalThis.fetch = original; player.stop(); }
 });
+
+test("粘贴歌词按歌曲持久化，迟到的原源请求不会覆盖，校验失败保留上一版", async () => {
+  const track = { ...first, id: "paste-test" };
+  const { readLyricPreferences, lyricPreferencesKey } = await import("../src/lyric-preferences");
+  const { trackKey } = await import("../src/library");
+  const original = fetch;
+  let reply!: (response: Response) => void;
+  globalThis.fetch = () => new Promise((resolve) => { reply = resolve; });
+  try {
+    player.current.value = track;
+    const pending = player.fetchLyric();
+    player.savePastedLyrics("第一行\r\n第二行");
+    reply(Response.json({ data: { rawLrc: "[00:01]旧歌词" } }));
+    await pending;
+    assert.equal(player.lyric.value, "第一行\n第二行");
+    assert.equal(player.lyricTimed.value, false);
+    assert.throws(() => player.savePastedLyrics("  "), /正文/);
+    const saved = readLyricPreferences(storage.get(lyricPreferencesKey)!);
+    assert.equal(saved.bindings[trackKey(track)].raw, "第一行\n第二行");
+    player.savePastedLyrics("[00:01.00]第一行\n[00:03.00]第二行");
+    player.stop();
+    player.current.value = track;
+    await player.fetchLyric();
+    assert.equal(player.lyricSourceLabel.value, "手动导入");
+    assert.equal(player.lyricTimed.value, true);
+    player.time.value = 3;
+    assert.equal(player.activeLyric.value, 1);
+  } finally { globalThis.fetch = original; player.stop(); }
+});
