@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { SkipForward } from "lucide-vue-next";
 import type { GiftMessage } from "../shared/room";
 import { findGift, comboWindow } from "../shared/gifts";
 import { decodeGiftImages, releaseGiftImages } from "./gift-images";
@@ -34,10 +33,10 @@ watch(() => props.message.gift.count, () => {
   if (!reduce.matches) {
     count.value?.animate?.([{ transform: "scale(1.28) rotate(-6deg)" }, { transform: "none" }],
       { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
-  } else schedule(comboWindow + 150);
+  }
 });
 onMounted(async () => {
-  if (reduce.matches) return schedule(comboWindow + 150);
+  // A stalled download must not block the rest of the room indefinitely.
   schedule(12000);
   try {
     // The SVGA decoder and individual files load only when a gift reaches the front.
@@ -54,7 +53,7 @@ onMounted(async () => {
     player = new Player({ container: canvas.value, loop: 1 });
     await player.mount(video);
     if (finished) return;
-    const duration = 1000 * video.frames / video.fps;
+    clearTimeout(timer);
     // start() clears the canvas. onProcess runs after a complete frame is drawn.
     player.onProcess = () => {
       if (finished) return;
@@ -63,8 +62,6 @@ onMounted(async () => {
     };
     const start = () => {
       if (finished) return;
-      // Only a watchdog. The player advances the queue on the actual last frame.
-      schedule(duration + 1400);
       player!.start();
     };
     player.onEnd = () => {
@@ -101,9 +98,7 @@ onUnmounted(() => {
         <strong>{{ item.name }}</strong>
         <b ref="count">×{{ message.gift.count }}</b>
       </div>
-      <button type="button" aria-label="跳过当前礼物" @click="next">
-        <SkipForward :size="15" />{{ waiting ? '排队 ' + waiting : '跳过' }}
-      </button>
+      <small v-if="waiting">排队 {{ waiting }} 组</small>
     </div>
   </aside>
 </template>
@@ -111,19 +106,16 @@ onUnmounted(() => {
 <style scoped>
 .gift-stage {
   position: fixed;
-  --room-width: calc(100vw - var(--inspector));
-  --stage-width: min(1060px, 118dvh, var(--room-width) + 120px);
-  top: calc((100dvh - 88px) / 2);
-  left: calc(var(--room-width) / 2);
+  /* Center the actual movie in the viewport, independent of panels and caption. */
+  top: 50dvh;
+  left: 50%;
   transform: translate(-50%, -50%);
-  width: var(--stage-width);
+  width: min(100vw, 138dvh);
   z-index: 12;
   pointer-events: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
+  user-select: none;
 }
-.scene { --stage-width: min(1392px, 130dvh, var(--room-width) + 44px); }
+.scene { width: min(100vw, 147.2dvh); }
 .pending { visibility: hidden; }
 .effect { position: relative; width: 100%; aspect-ratio: 3/2; display: grid; place-items: center;
   background: radial-gradient(ellipse closest-side, #0a0b19d9, #0c0d1b80 60%, transparent); }
@@ -137,9 +129,10 @@ onUnmounted(() => {
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 img { width: 27%; }
 .caption {
-  position: relative; max-width: min(94%, 100vw - 24px);
-  display: flex; align-items: center; gap: 20px; margin-top: -65px;
-  padding: 9px 10px 8px 18px; border-radius: 10px; color: white;
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px);
+  display: flex; align-items: center; gap: 16px; text-align: center;
+  padding: 9px 18px 8px; border-radius: 10px; color: white;
   background: linear-gradient(110deg, color-mix(in srgb, var(--gift-color) 18%, #101018), #13141b 82%);
   border: 1px solid color-mix(in srgb, var(--gift-color) 52%, #333);
   box-shadow: 0 8px 28px #08071866;
@@ -149,35 +142,13 @@ p { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellip
 p span { color: #c6c6cd; margin: 0 3px; }
 strong { font-size: 17px; color: var(--gift-color); }
 b { font: italic 700 27px "Barlow Condensed", sans-serif; display: inline-block; margin-left: 10px; }
-button { pointer-events: auto; flex: none; font-size: 12px; padding: 9px; gap: 4px; background: #ffffff0a; }
-@media (min-width: 761px) and (max-width: 1100px) {
-  .with-panel .gift-stage { --room-width: calc(100vw - 360px); width: max(var(--stage-width), min(58dvh, 77vw)); }
+small { flex: none; color: #dedee6; }
+@media (orientation: portrait) and (min-height: 520px) {
+  .caption { top: 100%; bottom: auto; }
 }
-@media (max-width: 760px) {
-  .gift-stage { left: 50%; top: 40dvh; width: min(138vw, 106dvh); }
-  .scene { width: min(118vw, 112dvh); }
-  .caption { margin-top: -36px; }
-  .app-shell:has(.gift-tray) .gift-stage {
-    top: max(4px, env(safe-area-inset-top));
-    transform: translateX(-50%);
-  }
-  .app-shell:has(.gift-tray) .caption { position: absolute; top: 4px; margin: 0; }
-  /* Leave space for the compact tray, composer, player, tabs and top caption. */
-  .app-shell:has(.gift-tray) .scene {
-    width: min(118vw, max(96vw, (100dvh - 412px) * 1.6));
-  }
-  .app-shell:has(.gift-tray) .scene .effect { margin-top: 38px; }
-}
-@media (max-width: 760px) and (max-height: 620px) {
-  .app-shell:has(.gift-tray) .gift-stage { top: 0; width: min(122vw, 100dvh); }
-  .app-shell:has(.gift-tray) .caption { gap: 10px; padding: 3px 6px 3px 10px; }
-  .app-shell:has(.gift-tray) .scene .effect { margin-top: 12px; }
-  .app-shell:has(.gift-tray) .gift-stage.scene { width: min(100vw, 95dvh); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .gift-stage { width: min(350px, 96vw); top: 8dvh; transform: translateX(-50%); transition: opacity 180ms ease; }
-  .effect { display: none; }
-  .caption { margin: 0; }
-  @starting-style { .gift-stage { opacity: 0; } }
+@media (max-height: 480px) {
+  .caption { padding: 5px 12px; }
+  .caption div { display: flex; gap: 6px; align-items: center; }
+  strong, b { white-space: nowrap; font-size: 16px; margin: 0; }
 }
 </style>
