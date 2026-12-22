@@ -20,3 +20,27 @@ test("离开榜单后不再发起后续请求或写入旧结果", async () => {
   await verifyRanking(tracks, async () => { calls++; current = false; }, () => current, () => { updates++; });
   assert.equal(calls, 1); assert.equal(updates, 0);
 });
+
+test("歌单曲目按可播放性过滤，不可听曲目全部移除并保持原歌单顺序", async () => {
+  const sheetTracks = [
+    { id: "101", source: "netease-sheet", title: "可听一" },
+    { id: "102", source: "netease-sheet", title: "不可听A" },
+    { id: "103", source: "qq-sheet", title: "可听二" },
+    { id: "104", source: "qianqian-sheet", title: "不可听B" },
+    { id: "105", source: "maoerfm", title: "可听三" },
+  ];
+  let playable: string[] = [], removed = 0;
+  await verifyRanking(
+    sheetTracks,
+    async (track) => {
+      if (track.title.startsWith("不可听")) throw new Error("无法取得播放地址");
+    },
+    () => true,
+    (passed, _checked, failed) => {
+      playable = passed.map((t) => t.title);
+      removed = failed;
+    },
+  );
+  assert.deepEqual(playable, ["可听一", "可听二", "可听三"]);
+  assert.equal(removed, 2);
+});

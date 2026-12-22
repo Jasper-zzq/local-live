@@ -1,11 +1,15 @@
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
+import { newId } from "./id";
+import type { Broadcast, Clock, Profile, ResumeSource } from "../shared/room";
 import { api, call } from "./api";
 import { library, notify } from "./store";
 import { trackKey, nextIndex, uniqueTracks } from "./library";
 import { readAudio } from "./local-audio";
+import { audioInfo } from "../shared/audio-quality";
+import { clearStream, lowerStream, refreshStreamInfo, selectStream, streamQuality, type PlaybackStream } from "./stream-quality";
 import type { Track } from "./types";
 import { createPlaybackFocus } from "./playback-focus";
-import { lyricBindings, selectedLyricSources, saveLyricBinding } from "./lyric-preferences";
+import { canAutoLink, lyricBindings, selectedLyricSources, saveLyricBinding } from "./lyric-preferences";
 import { connectMenuLyrics } from "./menu-lyrics";
 import {
   resolveLyrics,
@@ -34,10 +38,64 @@ if (typeof document !== "undefined" && document.body) {
   document.body.append(audio);
 }
 export const current = ref<Track | null>(null);
+export const broadcastSource = shallowRef<{ id: string; media: Blob | string; hls: boolean } | null>(null);
+export const following = shallowRef<Profile | null>(null);
+export const roomTrack = shallowRef<Broadcast | null>(null);
+export const queueHidden = computed(() => Boolean(following.value && roomTrack.value?.hideTitle));
+export const roomMuted = ref(false);
 export const playing = ref(false);
 export const loading = ref(false);
 export const time = ref(0);
 export const duration = ref(0);
+// The device is just the host's monitor. Only explicit controls drive the studio.
+type StudioControl = (id: string, action: "play" | "pause" | "seek", position?: number) => void;
+let controlStudio: StudioControl | undefined;
+let pendingStudioSeek: { ticket: number; position: number } | undefined;
+export const studioClock = shallowRef<(Clock & { id: string; at: number }) | null>(null);
+export const studioLive = computed(() => studioClock.value?.id === broadcastSource.value?.id && !!studioClock.value);
+export const localHold = ref(false);
+export function bindStudio(control?: StudioControl) {
+  controlStudio = control;
+  if (!control) {
+    pendingStudioSeek = undefined;
+    studioClock.value = null;
+    localHold.value = false;
+  }
+}
+export function studioPosition() {
+  const state = studioClock.value;
+  if (!state || !studioLive.value) return time.value;
+  return Math.min(duration.value || Infinity, state.position + (state.playing ? (performance.now() - state.at) / 1000 : 0));
+}
+export function updateStudioClock(id: string, clock: Clock) {
+  if (id !== broadcastSource.value?.id || !controlStudio || following.value) return;
+  studioClock.value = { ...clock, id, at: performance.now() };
+  // Metadata can make the scrubber usable before the server acknowledges a new song.
+  const seek = pendingStudioSeek;
+  pendingStudioSeek = undefined;
+  if (seek?.ticket === generation) {
+    commandStudio("seek", seek.position);
+    return;
+  }
+  if (!clock.playing && playing.value) pausePlayback();
+  if ((!audio.paused || !clock.playing) && !audio.ended && !audio.seeking &&
+    Math.abs(audio.currentTime - clock.position) > 0.75 && duration.value)
+    audio.currentTime = Math.min(duration.value, clock.position);
+  if (clock.playing && audio.paused && !audio.ended && !loading.value) localHold.value = true;
+}
+function commandStudio(action: "play" | "pause" | "seek", position?: number) {
+  if (!studioLive.value || !studioClock.value) return;
+  const clock = studioClock.value;
+  studioClock.value = { ...clock, position: position ?? studioPosition(), at: performance.now(),
+    playing: action === "seek" ? clock.playing : action === "play" };
+  controlStudio?.(clock.id, action, position);
+}
+export function toggleStudio() {
+  if (studioLive.value && studioClock.value?.playing) {
+    commandStudio("pause");
+    pausePlayback();
+  } else void togglePlay();
+}
 export const playbackError = ref("");
 export const lyric = ref("");
 export const lyricError = ref("");
@@ -45,7 +103,8 @@ export const lyricLoading = ref(false);
 export const lyricPhase = ref("");
 export const lyricSource = ref("");
 export const lyricMatchedTitle = ref("");
-export const lyricCandidates = ref<LyricCandidate[]>([]);
+export const lyricCandidates = shallowRef<LyricCandidate[]>([]);
+export const lyricSearch = ref("");
 export const lyricFailures = ref<string[]>([]);
 export const lyricOffset = ref(0);
 export const currentLyricBinding = computed(() => current.value ? lyricBindings.value[trackKey(current.value)] : undefined);
@@ -63,19 +122,22 @@ export function removeLyricAssociation() {
   try { saveLyricBinding(current.value, null); lyricCache.delete(lyricCacheKey(current.value)); lyricError.value = ""; }
   catch (error) { lyricError.value = (error as Error).message; }
 }
-export async function lyricCall(source: string, method: string, args: any[]) {
-  if (source === "lrclib") return (await api("lyrics/lrclib", {
-    method, input: method === "search" ? args[0] : args[0].id,
-  })).data;
-  return call(source, method, args);
-}
-export async function previewLyricCandidate(candidate: LyricCandidate) {
-  const response = await lyricCall(candidate.source, "getLyric", [candidate]);
-  const raw = normalizeLyric(response.rawLrc);
-  if (!raw) throw new Error("此结果没有有效歌词，请选择其他版本");
+export async function previewLyricCandidate(candidate: Track, signal?: AbortSignal) {
+  const response = await call(candidate.source, "getLyric", [candidate], signal);
+  const raw = normalizeLyric(response?.rawLrc);
+  if (!raw) throw new Error("此版本没有返回歌词正文，请换一个版本或来源");
   return raw;
 }
-let lyricRevision = 0;
+let lyricRequest: AbortController | undefined;
+function startLyricRequest(track: Track) {
+  lyricRequest?.abort();
+  lyricRequest = new AbortController();
+  const { signal } = lyricRequest;
+  const key = trackKey(track);
+  const isCurrent = () => !signal.aborted && !following.value &&
+    !!current.value && trackKey(current.value) === key;
+  return { signal, isCurrent };
+}
 const lyricCache = new Map<
   string,
   { raw: string; source: string; title: string }
@@ -84,7 +146,8 @@ function lyricCacheKey(track: Track) {
   return `${trackKey(track)}:${track.title}:${track.artist || ""}`;
 }
 function resetLyrics() {
-  lyricRevision++;
+  lyricRequest?.abort();
+  lyricSearch.value = "";
   lyric.value = "";
   lyricError.value = "";
   lyricLoading.value = false;
@@ -119,7 +182,7 @@ export function applyMatchedLyric(raw: string, source: string, title: string) {
     lyricError.value = "所选结果没有有效歌词";
     return;
   }
-  lyricRevision++;
+  lyricRequest?.abort();
   lyricLoading.value = false;
   lyricPhase.value = "";
   commitLyrics(normalized, source, title, current.value);
@@ -157,7 +220,10 @@ function availableNextIndex(ended = false, recovering = false) {
     const pool = others.length ? others : eligible;
     return pool.length ? pool[Math.floor(Math.random() * pool.length)] : -1;
   }
-  let index = nextIndex(currentIndex.value, queue.length, mode, ended);
+  const from = current.value?.source === "request"
+    ? queue.findIndex((item) => trackKey(item) === current.value?.requestAfter)
+    : currentIndex.value;
+  let index = nextIndex(from, queue.length, mode, ended);
   for (let checked = 0; checked < queue.length && index >= 0; checked++) {
     if (!failedTracks.has(trackKey(queue[index]))) return index;
     index = nextIndex(
@@ -171,17 +237,38 @@ function availableNextIndex(ended = false, recovering = false) {
 }
 function failureMessage(error: unknown) {
   if (error instanceof DOMException && error.name === "NotAllowedError")
-    return "浏览器阻止自动播放，请点击播放按钮";
+    return following.value ? "浏览器阻止自动播放，请点击重试" : "浏览器阻止自动播放，请点击播放按钮";
   if (error instanceof DOMException && error.name === "NotSupportedError")
     return "浏览器无法解码此音频";
   return error instanceof Error ? error.message : "播放失败";
 }
-function handlePlaybackFailure(ticket: number, error: unknown) {
+async function handlePlaybackFailure(ticket: number, error: unknown): Promise<boolean | undefined> {
   if (!isPlaybackCurrent(ticket) || handledFailure === ticket) return;
   handledFailure = ticket;
   const message = failureMessage(error);
+  const denied = error instanceof DOMException && error.name === "NotAllowedError";
+  if (!denied && current.value) {
+    const position = audio.currentTime || time.value;
+    const lower = await lowerStream();
+    if (!isPlaybackCurrent(ticket)) return;
+    if (lower) {
+      notify("当前音质无法播放，正在尝试较低音质");
+      if (following.value) {
+        if (roomTrack.value) await loadRoomTrack(roomTrack.value, lower);
+        return;
+      }
+      return attemptTrack(current.value, undefined, skipOnFailure, position, { play: wantsPlayback, choice: lower });
+    }
+  }
+  if (following.value) {
+    roomReady = false;
+    roomAudioFailed.value = true;
+    releaseMedia();
+    playbackError.value = message;
+    return;
+  }
   // This is a browser permission issue, not a bad song. Wait for a user click.
-  if (error instanceof DOMException && error.name === "NotAllowedError") {
+  if (denied) {
     releaseMedia();
     playbackError.value = message;
     return;
@@ -219,16 +306,29 @@ function handlePlaybackFailure(ticket: number, error: unknown) {
     void attemptTrack(library.queue[index], undefined, true);
   }, 300);
 }
+let wantsPlayback = false;
+let rejectStart: ((error: Error) => void) | undefined;
+function mediaFailed(ticket: number, error: Error) {
+  if (!isPlaybackCurrent(ticket)) return;
+  // A decode failure may both fire an error event and reject play().
+  if (rejectStart) rejectStart(error);
+  else void handlePlaybackFailure(ticket, error);
+}
 async function startAudio() {
+  wantsPlayback = true;
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  const failed = new Promise<never>((_, reject) => { rejectStart = reject; });
+  const reject = rejectStart;
   try {
     await Promise.race([
+      failed,
       audio.play(),
       new Promise<void>((_resolve, reject) => {
         timeout = setTimeout(() => reject(new Error("音频加载超时")), 20000);
       }),
     ]);
   } finally {
+    if (rejectStart === reject) rejectStart = undefined;
     clearTimeout(timeout);
   }
 }
@@ -251,6 +351,11 @@ function cleanupHls() {
 }
 function releaseMedia(retainFocus = false) {
   cancelRecovery();
+  clearStream();
+  rejectStart?.(new Error("已取消加载"));
+  rejectStart = undefined;
+  wantsPlayback = false;
+  broadcastSource.value = null;
   // Pause first: teardown or a pending network response must never keep the old song audible.
   audio.pause();
   playbackRequest?.abort();
@@ -271,15 +376,21 @@ function releaseMedia(retainFocus = false) {
   }
 }
 const focus = createPlaybackFocus(() => {
+  if (studioLive.value) return pausePlayback();
   generation++;
   releaseMedia();
 });
 function pausePlayback() {
   if (disposed) return;
+  if (following.value) {
+    audio.muted = roomMuted.value = true;
+    return;
+  }
   if (loading.value) {
     generation++;
     releaseMedia();
   } else {
+    wantsPlayback = false;
     audio.pause();
     playing.value = false;
     focus.release();
@@ -298,56 +409,92 @@ const unwatchVolume = watch(
 function onMedia(type: string, listener: EventListener) {
   audio.addEventListener(type, listener, { signal: mediaEvents.signal });
 }
-onMedia("timeupdate", () => (time.value = audio.currentTime));
+// A late event from the released room stream must not erase a paused bookmark.
+onMedia("timeupdate", () => {
+  if (!resumePending) time.value = audio.currentTime;
+});
 onMedia(
   "durationchange",
-  () => (duration.value = Number.isFinite(audio.duration) ? audio.duration : 0),
+  () => {
+    if (!resumePending) duration.value = Number.isFinite(audio.duration) ? audio.duration : 0;
+  },
 );
 onMedia("playing", () => {
-  if (audio.getAttribute("src") && audio.paused !== true) playing.value = true;
+  if (audio.getAttribute("src") && audio.paused !== true) {
+    if (studioLive.value && localHold.value && studioClock.value?.playing) audio.currentTime = studioPosition();
+    localHold.value = false;
+    playing.value = true;
+  }
 });
-onMedia("pause", () => (playing.value = false));
+onMedia("pause", () => {
+  if (studioLive.value && studioClock.value?.playing && !audio.ended && audio.paused) localHold.value = true;
+  playing.value = false;
+});
 onMedia("ended", () => {
-  if (!loading.value && audio.getAttribute("src")) void next(true);
+  if (studioLive.value && duration.value) return;
+  if (!following.value && !loading.value && audio.getAttribute("src")) void next(true);
 });
 onMedia("error", () => {
   if (!audio.getAttribute("src") || !audio.error || audio.error.code === 1)
     return;
-  handlePlaybackFailure(generation, new Error("音频地址失效或无法解码"));
+  mediaFailed(generation, new Error("音频地址失效或无法解码"));
 });
+onMedia("loadedmetadata", () => { void refreshStreamInfo(); });
 export async function playTrack(track: Track, queue?: Track[], options: { skipOnFailure?: boolean } = {}) {
   if (disposed) return;
+  if (following.value) stop();
+  localHold.value = false;
   failedTracks.clear();
   return attemptTrack(track, queue, options.skipOnFailure === true);
 }
-async function attemptTrack(track: Track, queue?: Track[], autoSkip = false) {
+async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, startAt = 0,
+  resume?: { play: boolean; source?: ResumeSource; choice?: PlaybackStream }): Promise<boolean | undefined> {
+  resumePending = false;
   if (disposed) return;
   const ticket = ++generation;
   releaseMedia();
   skipOnFailure = autoSkip;
-  const claim = focus.claim();
+  const autoplay = resume?.play ?? true;
+  wantsPlayback = autoplay;
+  const claim = autoplay ? focus.claim() : null;
   const request = new AbortController();
   playbackRequest = request;
   if (queue) library.queue = uniqueTracks(queue);
-  if (!library.queue.some((t) => trackKey(t) === trackKey(track)))
+  // A request is a temporary interlude. Keep its URL out of saved queues and backups.
+  if (track.source === "request") {
+    if (!/^\/api\/(media|room\/audio)\/[a-f0-9-]+$/.test(track.requestUrl)) {
+      releaseMedia();
+      playbackError.value = "点歌地址无效";
+      return false;
+    }
+    if (!resume) track = { ...track, requestAfter: current.value?.source === "request"
+      ? current.value.requestAfter : current.value && trackKey(current.value) };
+  } else if (!library.queue.some((t) => trackKey(t) === trackKey(track)))
     library.queue.push(track);
   if (!current.value || trackKey(current.value) !== trackKey(track))
     resetLyrics();
   current.value = track;
-  time.value = 0;
+  time.value = startAt;
   duration.value = 0;
   playbackError.value = "";
   loading.value = true;
   try {
-    let url: string;
-    let hls = false;
-    if (track.source === "local") {
+    let stream: PlaybackStream;
+    let localFile: Blob | undefined;
+    if (resume?.choice) {
+      stream = resume.choice;
+    } else if (resume?.source?.url.startsWith("/api/media/")) {
+      stream = { url: resume.source.url, format: resume.source.hls ? "hls" : "audio" };
+    } else if (track.source === "request") {
+      stream = { url: track.requestUrl, format: track.requestHls ? "hls" : "audio" };
+    } else if (track.source === "local") {
       const blob = await readAudio(String(track.id));
       if (!isPlaybackCurrent(ticket)) return;
+      localFile = blob;
       objectUrl = URL.createObjectURL(blob);
-      url = objectUrl;
+      stream = { url: objectUrl, format: "audio" };
     } else {
-      const result = await api(
+      stream = await api<PlaybackStream>(
         "play-url",
         {
           source: track.source,
@@ -356,68 +503,288 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false) {
         },
         request.signal,
       );
-      url = result.url;
-      hls = result.format === "hls";
     }
     if (!isPlaybackCurrent(ticket)) return;
-    if (!(await focus.acquire(claim)) || !isPlaybackCurrent(ticket)) return;
-    if (hls && !audio.canPlayType("application/vnd.apple.mpegurl")) {
-      const { default: Hls } = await import("hls.js");
-      if (!isPlaybackCurrent(ticket)) return;
-      if (!Hls.isSupported()) throw new Error("当前浏览器不支持此流媒体格式");
-      const engine = new Hls({
-        manifestLoadingMaxRetry: 0,
-        levelLoadingMaxRetry: 0,
-        fragLoadingMaxRetry: 0,
-      });
-      hlsEngine = engine;
-      await new Promise<void>((resolve, reject) => {
-        let settled = false;
-        const timer = setTimeout(
-          () => finish(new Error("流媒体加载超时，请手动重试")),
-          20000,
-        );
-        function finish(error?: Error) {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          cancelHls = null;
-          error ? reject(error) : resolve();
-        }
-        cancelHls = () => finish(new Error("已取消加载"));
-        engine.on(Hls.Events.MANIFEST_PARSED, () => finish());
-        engine.on(Hls.Events.ERROR, (_event, data) => {
-          if (!data.fatal) return;
-          engine.stopLoad();
-          const error = new Error("流媒体播放失败，请重新播放或切换来源");
-          if (isPlaybackCurrent(ticket)) handlePlaybackFailure(ticket, error);
-          finish(error);
-        });
-        engine.attachMedia(audio);
-        engine.loadSource(url);
-      });
-    } else audio.src = url;
+    if ((autoplay && !(await focus.acquire(claim))) || !isPlaybackCurrent(ticket)) return;
+    selectStream(stream, localFile);
+    const { url } = stream;
+    const hls = stream.format === "hls";
+    await attachSource(ticket, url, hls);
     if (!isPlaybackCurrent(ticket)) return;
-    await startAudio();
-    if (!isPlaybackCurrent(ticket)) return;
-    if ("mediaSession" in navigator && isPlaybackCurrent(ticket)) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: track.title,
-        artist: track.artist || "",
-        album: track.album || "",
-      });
+    if (startAt > 0) audio.currentTime = startAt;
+    if (autoplay) {
+      try { await startAudio(); }
+      catch (err) {
+        if (!resume || !(err instanceof DOMException) || err.name !== "NotAllowedError") throw err;
+        if (!isPlaybackCurrent(ticket)) return;
+        focus.release();
+        wantsPlayback = false;
+        notify("已恢复进度，点击播放继续收听");
+      }
     }
+    if (!isPlaybackCurrent(ticket)) return;
+    broadcastSource.value = { id: resume?.source?.id || newId(), media: localFile || url, hls };
+    updateMetadata(track);
     return true;
   } catch (error) {
-    handlePlaybackFailure(ticket, error);
-    return false;
+    return (await handlePlaybackFailure(ticket, error)) ?? false;
   } finally {
     if (isPlaybackCurrent(ticket) && !recoveryTimer) loading.value = false;
   }
 }
+async function attachSource(ticket: number, url: string, hls: boolean) {
+  if (hls) {
+    const { default: Hls } = await import("hls.js");
+    if (!isPlaybackCurrent(ticket)) return;
+    if (!Hls.isSupported()) {
+      if (!audio.canPlayType("application/vnd.apple.mpegurl")) throw new Error("当前浏览器不支持此流媒体格式");
+      audio.src = url;
+      return;
+    }
+    const engine = new Hls({
+      autoStartLoad: false,
+      manifestLoadingMaxRetry: 0,
+      levelLoadingMaxRetry: 0,
+      fragLoadingMaxRetry: 0,
+    });
+    hlsEngine = engine;
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(
+        () => finish(new Error("流媒体加载超时，请手动重试")),
+        20000,
+      );
+      function finish(error?: Error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cancelHls = null;
+        error ? reject(error) : resolve();
+      }
+      cancelHls = () => finish(new Error("已取消加载"));
+      engine.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (engine.levels.length) engine.startLevel = library.quality === "best" ? engine.levels.length - 1 : 0;
+        engine.startLoad();
+        finish();
+      });
+      engine.on(Hls.Events.BUFFER_CODECS, (_, { audio: track }) => {
+        if (!isPlaybackCurrent(ticket) || !track) return;
+        const { codec } = audioInfo(undefined, track.codec || track.levelCodec);
+        if (codec) streamQuality.value = { ...streamQuality.value, codec };
+      });
+      engine.on(Hls.Events.LEVEL_SWITCHED, (_, { level }) => {
+        if (!isPlaybackCurrent(ticket)) return;
+        const active = engine.levels[level];
+        if (active?.audioCodec) {
+          streamQuality.value = audioInfo(active.videoCodec || active.width ? undefined : active.averageBitrate, active.audioCodec);
+        }
+      });
+      engine.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        engine.stopLoad();
+        const error = new Error("流媒体播放失败，请重新播放或切换来源");
+        if (settled) mediaFailed(ticket, error);
+        else finish(error);
+      });
+      engine.attachMedia(audio);
+      engine.loadSource(url);
+    });
+  } else audio.src = url;
+}
+
+function updateMetadata(track: Track | null) {
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = track ? new MediaMetadata({
+      title: track.title, artist: track.artist || "", album: track.album || "",
+    }) : null;
+  }
+}
+
+// Reuse the audio element without taking focus from a host in a sibling tab.
+// Shared songs never enter the listener's personal library.
+let roomClock: Clock = { playing: false, position: 0 };
+let receivedAt = 0;
+let roomReady = false;
+export const roomAudioFailed = ref(false);
+function alignPosition(force = false) {
+  if (!roomReady || !roomTrack.value || !following.value) return;
+  const elapsed = roomClock.playing ? (performance.now() - receivedAt) / 1000 : 0;
+  const target = Math.min(roomClock.position + elapsed, duration.value || Infinity);
+  if (force || Math.abs(audio.currentTime - target) > (roomClock.playing ? 0.65 : 0.08)) {
+    try {
+      audio.currentTime = target;
+      // A paused listener may not get a timeupdate until playback resumes.
+      time.value = audio.currentTime;
+    } catch { /* Retry when metadata arrives. */ }
+  }
+}
+onMedia("loadedmetadata", () => alignPosition(true));
+
+async function syncAudio() {
+  if (!roomReady || !following.value) return;
+  alignPosition();
+  if (roomAudioFailed.value || playbackError.value) return;
+  if (!roomClock.playing) {
+    audio.pause();
+    return;
+  }
+  if (!audio.paused || loading.value || audio.ended) return;
+  const ticket = generation;
+  loading.value = true;
+  try {
+    await startAudio();
+    if (isPlaybackCurrent(ticket)) alignPosition();
+  } catch (error) {
+    if (isPlaybackCurrent(ticket) && error instanceof DOMException && error.name === "NotAllowedError") {
+      // Keep the stream and its clock attached until the listener grants playback with a click.
+      roomAudioFailed.value = true;
+      playbackError.value = "浏览器阻止自动播放，请点击「重新同步」继续跟听";
+      return;
+    }
+    if (roomClock.playing) await handlePlaybackFailure(ticket, error);
+  } finally {
+    if (isPlaybackCurrent(ticket)) loading.value = false;
+  }
+}
+
+export function receiveClock(clock: Clock) {
+  roomClock = clock;
+  receivedAt = performance.now();
+  void syncAudio();
+}
+
+async function loadRoomTrack(track: Broadcast, choice?: PlaybackStream) {
+  const ticket = ++generation;
+  roomReady = false;
+  roomAudioFailed.value = false;
+  releaseMedia();
+  time.value = duration.value = 0;
+  playbackError.value = "";
+  if (!track.url) return;
+  loading.value = true;
+  try {
+    const stream: PlaybackStream = choice ?? { url: track.url, format: track.hls ? "hls" : "audio" };
+    selectStream(stream);
+    await attachSource(ticket, stream.url, stream.format === "hls");
+    if (!isPlaybackCurrent(ticket)) return;
+    roomReady = true;
+    loading.value = false;
+    alignPosition(true);
+    await syncAudio();
+  } catch (error) {
+    await handlePlaybackFailure(ticket, error);
+  }
+}
+
+let savedPlayback: { track: Track; position: number; duration: number } | null = null;
+let resumePending = false;
+
+export function playbackSnapshot() {
+  const personal = following.value ? savedPlayback : current.value && {
+    track: current.value, position: resumePending ? time.value : audio.currentTime || time.value, duration: duration.value,
+  };
+  return {
+    personal, muted: roomMuted.value, hostId: following.value?.id,
+    sourceId: broadcastSource.value?.id, playing: playing.value,
+    lyrics: !following.value && lyric.value ? {
+      raw: lyric.value, offset: lyricOffset.value, source: lyricSource.value, title: lyricMatchedTitle.value,
+    } : null,
+  };
+}
+
+export async function restorePlayback(state: ReturnType<typeof playbackSnapshot>, hostId?: string, source?: ResumeSource) {
+  const { personal, lyrics } = state;
+  if (hostId) {
+    savedPlayback = personal;
+    audio.muted = roomMuted.value = state.muted;
+    return;
+  }
+  if (!personal) return;
+  if (state.hostId || !state.sourceId) {
+    // The old host left, or the private song was bookmarked without an attached source.
+    resumePending = true;
+    current.value = personal.track;
+    time.value = personal.position;
+    duration.value = personal.duration;
+    updateMetadata(personal.track);
+    return;
+  }
+  const same = source?.id === state.sourceId ? source : undefined;
+  const position = state.playing && same?.playing ? Math.max(personal.position, same.position) : personal.position;
+  const result = attemptTrack(personal.track, undefined, false, position, { play: state.playing, source: same });
+  if (lyrics) {
+    lyric.value = lyrics.raw;
+    lyricOffset.value = lyrics.offset;
+    lyricSource.value = lyrics.source;
+    lyricMatchedTitle.value = lyrics.title;
+  }
+  await result;
+}
+
+export function leaveRoom() {
+  if (!following.value) return;
+  const saved = savedPlayback;
+  stop();
+  if (!saved) return;
+  // Restore the private selection paused. Resume only after an explicit play gesture.
+  resumePending = true;
+  current.value = saved.track;
+  time.value = saved.position;
+  duration.value = saved.duration;
+  updateMetadata(saved.track);
+}
+
+export function receiveBroadcast(host: Profile, track: Broadcast | null) {
+  if (!following.value && current.value) {
+    savedPlayback = { track: current.value, position: time.value, duration: duration.value };
+    resumePending = false;
+  }
+  const previous = roomTrack.value;
+  const changed = following.value?.id !== host.id || !track || track.id !== previous?.id || track.url !== previous.url;
+  if (following.value?.id !== host.id) following.value = host;
+  roomTrack.value = track;
+  if (changed) resetLyrics();
+  if (!track) {
+    generation++;
+    roomReady = false;
+    releaseMedia();
+    time.value = duration.value = 0;
+    playbackError.value = "";
+    current.value = null;
+    updateMetadata(null);
+    return;
+  }
+  current.value = { id: track.id, source: "room", title: track.title, artist: track.artist };
+  updateMetadata(current.value);
+  lyric.value = track.lyrics;
+  lyricOffset.value = track.offset;
+  roomClock = track;
+  receivedAt = performance.now();
+  if (changed) void loadRoomTrack(track);
+  else void syncAudio();
+}
+
+export function retryRoom() {
+  if (roomReady && roomAudioFailed.value) {
+    roomAudioFailed.value = false;
+    playbackError.value = "";
+    void syncAudio();
+  } else if (roomTrack.value) void loadRoomTrack(roomTrack.value);
+}
+export async function monitorStudio(track: Track, source: ResumeSource, listen: boolean) {
+  localHold.value = !listen;
+  return attemptTrack(track, undefined, false, source.position, { play: listen && source.playing, source });
+}
 export async function togglePlay() {
+  if (following.value) {
+    if (playbackError.value) retryRoom();
+    else audio.muted = roomMuted.value = !roomMuted.value;
+    return;
+  }
+
   if (disposed) return;
   if (loading.value || playing.value) {
+    commandStudio("pause");
     pausePlayback();
     return;
   }
@@ -425,10 +792,19 @@ export async function togglePlay() {
     current.value &&
     (!audio.getAttribute("src") || audio.error || playbackError.value)
   ) {
-    await playTrack(current.value);
+    if (resumePending) {
+      failedTracks.clear();
+      await attemptTrack(current.value, undefined, false, time.value);
+    } else await playTrack(current.value);
     return;
   }
   if (audio.getAttribute("src")) {
+    if (studioLive.value) {
+      localHold.value = false;
+      const target = studioPosition();
+      audio.currentTime = duration.value && target >= duration.value ? 0 : target;
+      if (!studioClock.value?.playing) commandStudio("play");
+    }
     const ticket = generation;
     const claim = focus.claim();
     loading.value = true;
@@ -437,7 +813,7 @@ export async function togglePlay() {
       await startAudio();
       if (isPlaybackCurrent(ticket)) playbackError.value = "";
     } catch (error) {
-      handlePlaybackFailure(ticket, error);
+      await handlePlaybackFailure(ticket, error);
     } finally {
       if (isPlaybackCurrent(ticket) && !recoveryTimer) loading.value = false;
     }
@@ -448,18 +824,29 @@ export async function togglePlay() {
   else notify("先选择一首歌曲");
 }
 export async function next(ended = false) {
-  if (disposed) return;
+  if (disposed || following.value) return;
   const index = availableNextIndex(ended);
-  if (index >= 0) await attemptTrack(library.queue[index], undefined, ended);
-  else pausePlayback();
+  if (index >= 0) {
+    const silent = studioLive.value && localHold.value;
+    await attemptTrack(library.queue[index], undefined, ended, 0, silent ? { play: false } : undefined);
+  } else {
+    commandStudio("pause");
+    pausePlayback();
+  }
 }
 export function previous() {
-  if (!library.queue.length) return;
+  if (following.value || !library.queue.length) return;
   void playTrack(library.queue[Math.max(0, currentIndex.value - 1)]);
 }
 export function seek(value: number) {
-  if (Number.isFinite(value) && duration.value)
-    audio.currentTime = Math.max(0, Math.min(value, duration.value));
+  if (!following.value && Number.isFinite(value) && duration.value) {
+    const target = Math.max(0, Math.min(value, duration.value));
+    if (controlStudio && !studioLive.value && !resumePending)
+      pendingStudioSeek = { ticket: generation, position: target };
+    else commandStudio("seek", target);
+    if (resumePending) time.value = target;
+    else audio.currentTime = target;
+  }
 }
 export function queueNext(track: Track) {
   library.queue = library.queue.filter(
@@ -472,14 +859,13 @@ export function queueNext(track: Track) {
   notify("已加入下一首");
 }
 export async function fetchLyric(
-  options: { native?: boolean; forceFallback?: boolean; query?: string } = {},
+  options: { native?: boolean; forceFallback?: boolean; query?: string; defer?: boolean } = {},
 ) {
   const track = current.value;
-  if (!track) return;
-  const ticket = ++lyricRevision;
-  const isCurrent = () =>
-    ticket === lyricRevision &&
-    Boolean(current.value && trackKey(current.value) === trackKey(track));
+  if (!track || following.value) return;
+  const { signal, isCurrent } = startLyricRequest(track);
+  lyricSearch.value = options.query || "";
+  lyricPhase.value = "";
   lyricError.value = "";
   lyricFailures.value = [];
   lyricCandidates.value = [];
@@ -501,7 +887,13 @@ export async function fetchLyric(
   }
   lyricLoading.value = true;
   try {
-    const result = await resolveLyrics(track, lyricCall, {
+    // Let quick skips settle before sending a search to every enabled source.
+    if (options.defer) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 300));
+      if (!isCurrent()) return;
+    }
+    const target = !track.duration && duration.value > 0 ? { ...track, duration: duration.value } : track;
+    const result = await resolveLyrics(target, (source, method, args) => call(source, method, args, signal), {
       sources: selectedLyricSources.value,
       native: options.forceFallback ? false : options.native,
       query: options.query,
@@ -516,12 +908,20 @@ export async function fetchLyric(
     });
     if (!isCurrent()) return;
     lyricFailures.value = result.failures;
-    if (result.raw)
+    if (result.raw) {
       commitLyrics(result.raw, result.source, result.title, track);
-    else
-      lyricError.value = result.candidates.length
-        ? "找到候选歌词，请选择正确版本"
-        : "未找到歌词，可修改关键词再搜索";
+      if (result.matched && options.query === undefined && !options.forceFallback && canAutoLink(track)) {
+        try {
+          saveLyricBinding(track, { raw: result.raw, source: result.source,
+            title: result.title.slice(0, 200), offset: 0, automatic: true });
+        } catch (error) {
+          notify("已匹配歌词，本次未保存。" + (error as Error).message);
+        }
+      }
+    } else if (!result.candidates.length)
+      lyricError.value = selectedLyricSources.value.length
+        ? "未找到歌词，可修改关键词再搜索"
+        : "已关闭自动补全，可勾选歌词源或粘贴歌词";
   } catch (error) {
     if (isCurrent())
       lyricError.value =
@@ -533,24 +933,27 @@ export async function fetchLyric(
     }
   }
 }
-export async function chooseLyricCandidate(candidate: LyricCandidate, associate = false, previewRaw?: string) {
+export async function chooseLyricCandidate(candidate: Track, associate = false, previewRaw?: string) {
   const track = current.value;
-  if (!track) return;
-  const ticket = ++lyricRevision;
-  const isCurrent = () =>
-    ticket === lyricRevision &&
-    Boolean(current.value && trackKey(current.value) === trackKey(track));
+  if (!track || following.value) return false;
+  const { signal, isCurrent } = startLyricRequest(track);
   lyricLoading.value = true;
   lyricError.value = "";
   lyricPhase.value = `正在读取${lyricSourceNames[candidate.source] || "歌词"}`;
   try {
-    const raw = previewRaw ? normalizeLyric(previewRaw) : await previewLyricCandidate(candidate);
-    if (!isCurrent()) return;
+    const raw = previewRaw !== undefined ? normalizeLyric(previewRaw) : await previewLyricCandidate(candidate, signal);
+    if (!isCurrent()) return false;
     if (!raw) throw new Error("此结果没有有效歌词，请选择其他版本");
-    commitLyrics(raw, candidate.source, candidate.title, track, false);
-    if (associate) associateCurrentLyric();
+    const offset = lyric.value === raw ? lyricOffset.value : 0;
+    const title = candidate.title.slice(0, 200);
+    if (associate) saveLyricBinding(track, { raw, source: candidate.source, title, offset });
+    commitLyrics(raw, candidate.source, title, track, false);
+    lyricOffset.value = offset;
+    notify(associate ? `已为「${track.title}」关联歌词` : "已使用此版本，仅本次有效");
+    return true;
   } catch (error) {
     if (isCurrent()) lyricError.value = (error as Error).message;
+    return false;
   } finally {
     if (isCurrent()) {
       lyricLoading.value = false;
@@ -568,14 +971,19 @@ export const lyricSourceLabel = computed(
 );
 export function seekLyric(seconds: number) {
   seek(seconds - lyricOffset.value);
+  if (!following.value && duration.value && !resumePending) time.value = audio.currentTime;
 }
 export const activeLyric = computed(() => {
-  let active = -1;
-  lyricLines.value.forEach((line, i) => {
-    if (line.time >= 0 && line.time <= time.value + lyricOffset.value)
-      active = i;
-  });
-  return active;
+  const lines = lyricLines.value;
+  const at = time.value + lyricOffset.value;
+  // parseLyric sorts timestamps. Find the last line at or before the playhead.
+  let lo = 0, hi = lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (lines[mid].time <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && lines[lo - 1].time >= 0 ? lo - 1 : -1;
 });
 const disconnectMenuLyrics = connectMenuLyrics(() => ({
   title: current.value?.title || "",
@@ -584,7 +992,18 @@ const disconnectMenuLyrics = connectMenuLyrics(() => ({
   playing: playing.value,
 }));
 export function stop() {
+  studioClock.value = null;
+  localHold.value = false;
+  savedPlayback = null;
+  resumePending = false;
   generation++;
+  following.value = null;
+  roomTrack.value = null;
+  roomReady = false;
+  roomAudioFailed.value = false;
+  audio.muted = roomMuted.value = false;
+  playbackError.value = "";
+  updateMetadata(null);
   failedTracks.clear();
   resetLyrics();
   releaseMedia();
@@ -604,8 +1023,6 @@ const owner = {
       unwatchVolume();
       disconnectMenuLyrics();
       focus.dispose();
-      if (typeof window !== "undefined")
-        window.removeEventListener("pagehide", stop);
       if (playerScope.__musicWebPlayer === owner) {
         if ("mediaSession" in navigator)
           for (const action of [
@@ -622,11 +1039,11 @@ const owner = {
   },
 };
 playerScope.__musicWebPlayer = owner;
-if (typeof window !== "undefined") window.addEventListener("pagehide", stop);
 if (import.meta.hot) import.meta.hot.dispose(owner.dispose);
 if ("mediaSession" in navigator) {
   navigator.mediaSession.setActionHandler("play", () => {
-    if (!playing.value) void togglePlay();
+    if (following.value && roomMuted.value) audio.muted = roomMuted.value = false;
+    else if (!playing.value && !following.value) void togglePlay();
   });
   navigator.mediaSession.setActionHandler("pause", pausePlayback);
   navigator.mediaSession.setActionHandler("previoustrack", previous);

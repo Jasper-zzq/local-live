@@ -10,6 +10,7 @@ export interface LyricCandidate extends Track {
 }
 export interface LyricResolution {
   raw: string;
+  matched?: boolean;
   source: string;
   title: string;
   candidates: LyricCandidate[];
@@ -23,22 +24,35 @@ export type LyricCall = (
 const genericArtists =
   /^(未知歌手|未知作者|未知艺术家|本地音频|unknown(?: artist)?|various artists)$/i;
 export function lyricArtist(track: Track) {
-  return genericArtists.test((track.artist || "").trim())
-    ? ""
-    : (track.artist || "").trim();
+  const name = typeof track.artist === "string" ? track.artist.trim() : "";
+  return genericArtists.test(name) ? "" : name;
 }
 function cleanTitle(title: string) {
-  return title
+  return title.normalize("NFKC")
     .replace(/\.(mp3|flac|wav|m4a|aac|ogg|opus)$/i, "")
     .replace(
-      /[【\[(](?:官方\s*)?(?:mv|official\s*(?:audio|video)|lyrics?|歌词|高清|无损|4k|1080p|320k)[】\])]/gi,
+      /[【\[(](?:官方\s*)?(?:mv|official\s*(?:music\s*)?(?:audio|video|mv)|lyrics?|歌词|高清|高音质|无损|4k|1080p|320k)[】\])]/gi,
       "",
     )
+    .replace(/\s+(?:official\s+(?:music\s+)?(?:video|audio|mv)|官方\s*MV)$/i, "")
     .trim()
     .slice(0, 150);
 }
-export function lyricQuery(track: Track) {
+// Video uploaders and local placeholder artists aren't necessarily performers.
+// Only split well-formed artist/title pairs. A suffix such as "(Live)" stays part of the title.
+function credits(track: Track) {
   const title = cleanTitle(track.title);
+  const artist = lyricArtist(track);
+  const pair = title.match(/^([^《》]{1,60}?)\s*《([^《》]+)》$/)
+    || title.match(/^(.{1,60}?)\s+[-–—]\s+(.+)$/);
+  if (pair && (!artist || ["bilibili", "youtube", "kuaishou", "kugou-mv", "fivesing", "local"].includes(track.source)
+      || identity(artist) === identity(pair[1]))) {
+    return { artist: pair[1].trim(), title: pair[2].trim() };
+  }
+  return { title, artist };
+}
+export function lyricQuery(track: Track) {
+  const { title } = credits(track);
   return title.match(/《([^》]{1,80})》/)?.[1]?.trim() || title;
 }
 function identity(value: string) {
@@ -47,31 +61,27 @@ function identity(value: string) {
     .toLowerCase()
     .replace(/[\p{P}\p{S}\s]+/gu, "");
 }
-function titleIdentity(track: Track) {
-  let title = cleanTitle(track.title);
-  const artist = lyricArtist(track);
-  const parts = title.split(/\s+[-–—]\s+/);
-  if (artist && parts.length === 2 && identity(parts[0]) === identity(artist))
-    title = parts[1];
-  return identity(title);
+function durationGap(track: Track, candidate: Track) {
+  const a = Number(track.duration), b = Number(candidate.duration);
+  return a > 0 && b > 0 ? Math.abs(a - b) : undefined;
 }
 export function scoreCandidate(
   track: Track,
   candidate: Track,
 ): { score: number; exactMatch: boolean } {
-  const target = titleIdentity(track),
-    actual = titleIdentity(candidate);
+  const song = credits(track), hit = credits(candidate);
+  const target = identity(song.title), actual = identity(hit.title);
   const exactTitle = Boolean(target && actual === target);
   const relatedTitle = Boolean(
     target.length >= 2 &&
       actual.length >= 2 &&
       (actual.includes(target) || target.includes(actual)),
   );
-  const artists = lyricArtist(track)
+  const artists = song.artist
     .split(/[,，/&、;；]+/)
     .map(identity)
     .filter(Boolean);
-  const matchesArtist = lyricArtist(candidate)
+  const matchesArtist = hit.artist
     .split(/[,，/&、;；]+/)
     .map(identity)
     .some((artist) => artists.includes(artist));
@@ -79,6 +89,27 @@ export function scoreCandidate(
     score: (exactTitle ? 70 : relatedTitle ? 35 : 0) + (matchesArtist ? 30 : 0),
     exactMatch: exactTitle && matchesArtist,
   };
+}
+
+function bestMatches(track: Track, items: LyricCandidate[]) {
+  const song = credits(track);
+  const title = identity(song.title);
+  if (!title || track.instrumental || /伴奏|纯音乐|\binstrumental\b/i.test(song.title)) return [];
+  const same = items.filter(item => !item.instrumental && identity(credits(item).title) === title);
+  const artists = new Set(same.map(item => identity(credits(item).artist)).filter(Boolean));
+  const multipleSources = new Set(same.filter(item => credits(item).artist).map(item => item.source)).size >= 2;
+  const ranked = same.flatMap(item => {
+    const gap = durationGap(track, item);
+    if (gap !== undefined && gap > 6) return [];
+    // With no performer, require an unambiguous title and independent corroboration.
+    const corroborated = !song.artist && artists.size === 1 && !!credits(item).artist &&
+      ((gap !== undefined && gap <= 2) || (multipleSources && title.length >= 4));
+    if (!item.exactMatch && !corroborated) return [];
+    const rank = item.score + (item.synced ? 12 : 0) + (gap === undefined ? 0 : 10 - gap) +
+      (track.album && track.album === item.album ? 4 : 0);
+    return [{ item, rank }];
+  });
+  return ranked.sort((a, b) => b.rank - a.rank).slice(0, 2).map(entry => entry.item);
 }
 export function normalizeLyric(raw: unknown): string {
   if (
@@ -92,7 +123,7 @@ export function normalizeLyric(raw: unknown): string {
   const body = text.replace(/\[[^\]]*\]/g, "").replace(/[\s，,。.!！]/g, "");
   if (
     !body ||
-    /^(暂无歌词|没有歌词|纯音乐请欣赏|此歌曲为没有填词的纯音乐)$/.test(body)
+    /^(暂无歌词|没有歌词|暂无歌词信息|纯音乐|纯音乐请欣赏|此歌曲为没有填词的纯音乐|no(lyrics|lyric)available|instrumental)$/i.test(body)
   )
     return "";
   // Preserve consecutive timestamps for a repeated line; split concatenated LRC lines.
@@ -136,12 +167,14 @@ export async function resolveLyrics(
   if (!query) return result;
   const sources = lyricSources.filter((source) => (options.sources ?? defaultLyricSources).includes(source.id));
   options.onPhase?.("正在搜索所选歌词源");
-  const batches = await Promise.all(
+  // Append each completed batch so a slower source cannot move a row under the pointer.
+  await Promise.all(
     sources.map(async ({ id: source, searchType }) => {
       try {
         const response = await call(source, "search", [query, 1, searchType]);
+        if (!isCurrent()) return;
         if (!Array.isArray(response.data)) throw new Error("返回格式不兼容");
-        return response.data
+        const batch: LyricCandidate[] = response.data
           .slice(0, 30)
           .filter(
             (item: any) =>
@@ -153,44 +186,41 @@ export async function resolveLyrics(
             const candidate = { ...item, source } as Track;
             return { ...candidate, ...scoreCandidate(track, candidate) };
           });
+        if (!batch.length) return;
+        const unique = new Map(batch.map((candidate) => [candidate.id, candidate]));
+        result.candidates = result.candidates.concat([...unique.values()].sort(
+          (a, b) => b.score - a.score || Number(!!b.synced) - Number(!!a.synced),
+        ));
+        options.onCandidates?.(result.candidates);
       } catch (error) {
         result.failures.push(
           `${lyricSourceNames[source]}：${error instanceof Error ? error.message : "请求失败"}`,
         );
-        return [];
       }
     }),
   );
   if (!isCurrent()) return result;
-  result.candidates = [
-    ...new Map<string, LyricCandidate>(
-      batches
-        .flat()
-        .map((candidate) => [`${candidate.source}:${candidate.id}`, candidate]),
-    ).values(),
-  ]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 100);
-  options.onCandidates?.(result.candidates);
   if (options.autoChoose !== false) {
-    for (const candidate of result.candidates
-      .filter((item) => item.exactMatch)
-      .slice(0, 2)) {
+    for (const candidate of bestMatches(track, result.candidates)) {
       if (!isCurrent()) return result;
       options.onPhase?.(`正在读取${lyricSourceNames[candidate.source]}`);
       try {
         const response = await call(candidate.source, "getLyric", [candidate]);
         if (!isCurrent()) return result;
         const raw = normalizeLyric(response.rawLrc);
-        if (raw)
+        if (raw) {
+          const stamps = parseLyric(raw).filter(line => line.text && line.time >= 0);
+          if (track.duration && stamps.at(-1) && stamps.at(-1)!.time > track.duration + 6) continue;
           return {
             ...result,
+            matched: true,
             raw,
             source: candidate.source,
             title: candidate.title,
           };
+        }
       } catch {
-        /* Try at most one other exact title + artist match. */
+        /* Try at most one other high-confidence match. */
       }
     }
   }

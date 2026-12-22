@@ -8,3 +8,7 @@ dist/
 .impeccable/
 
 .local/
+
+deploy/music-runtime.tar.gz
+
+deploy/issuer/*.tar.gz

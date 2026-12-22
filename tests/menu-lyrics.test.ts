@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMenuLyricsState } from "../server/menu-lyrics-state.js";
-import { app } from "../server/app.js";
+import { authenticatedRequest } from "./session-helper.js";
 
 test("歌词归属随播放交接，旧标签页关闭和乱序请求不覆盖新歌词", () => {
   let now = 1000;
@@ -64,12 +64,12 @@ test("浏览器断连立即清空，迟到请求和旧连接关闭不能干扰�
 test("菜单栏接口拒绝跨站及畸形状态，接受本机歌词", async () => {
   const url = "http://localhost/api/menu-lyrics";
   const packet = { owner: "test", revision: 1, sentAt: Date.now(), title: "歌名", artist: "歌手", line: "当前行", playing: true };
-  const post = (body: unknown, origin = "http://localhost") => app.request(url, {
+  const post = (body: unknown, origin = "http://localhost") => authenticatedRequest(url, {
     method: "POST", headers: { "Content-Type": "application/json", origin }, body: JSON.stringify(body),
   });
   assert.equal((await post(packet, "https://example.com")).status, 403);
   assert.equal((await post({ ...packet, line: 42 })).status, 400);
   assert.equal((await post({ ...packet, revision: -1 })).status, 400);
   assert.equal((await post(packet)).status, 200);
-  assert.equal((await (await app.request(url)).json()).line, "当前行");
+  assert.equal((await (await authenticatedRequest(url)).json()).line, "当前行");
 });

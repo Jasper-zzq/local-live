@@ -8,7 +8,7 @@ import {
   nextIndex,
 } from "../src/library.js";
 import { catalog, audioId } from "../server/providers.js";
-import { app } from "../server/app.js";
+import { authenticatedRequest } from "./session-helper.js";
 const song = { id: "1", source: "tx", songmid: "mid-1", title: "Test" };
 test("收藏按音源和稳定歌曲标识去重，不合并不同平台", () => {
   assert.equal(
@@ -51,27 +51,29 @@ test("顺序结束、列表循环、单曲循环和随机播放的边界", () =>
   );
   assert.equal(nextIndex(0, 0, "list", true), -1);
 });
-test("八个插件能力和音频 ID 与仓库列表一致", () => {
-  assert.equal(catalog().length, 8);
+test("十六个插件能力和音频 ID 与仓库列表一致", () => {
+  assert.equal(catalog().length, 16);
   assert.equal(catalog().filter((p) => p.loadError).length, 0);
+  assert.equal(catalog().filter((p) => p.playable).length, 10);
   assert.equal(catalog().find((p) => p.id === "geciwang")?.playable, false);
+  assert.equal(catalog().find((p) => p.id === "qq-lyric")?.playable, false);
   assert.equal(catalog().some((p) => ["tx", "wy", "kw", "kg", "mg"].includes(p.id)), false);
   assert.equal(audioId("tx", song), "mid-1");
   assert.equal(audioId("wy", song), "1");
   assert.throws(() => audioId("tx", { id: "1" }));
 });
 test("本地 API 拒绝跨站调用、无效音源及任意方法", async () => {
-  let response = await app.request("http://localhost/api/providers", {
+  let response = await authenticatedRequest("http://localhost/api/providers", {
     headers: { origin: "https://example.com" },
   });
   assert.equal(response.status, 403);
-  response = await app.request("http://localhost/api/call", {
+  response = await authenticatedRequest("http://localhost/api/call", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ source: "tx", method: "constructor", args: [] }),
   });
   assert.equal(response.status, 400);
-  response = await app.request("http://localhost/api/play-url", {
+  response = await authenticatedRequest("http://localhost/api/play-url", {
     method: "POST",
     body: JSON.stringify({ source: "invalid", item: song, quality: "320k" }),
   });
@@ -79,7 +81,7 @@ test("本地 API 拒绝跨站调用、无效音源及任意方法", async () => 
 });
 test("移除的五个音源不能再解析播放地址", async () => {
   for (const source of ["tx", "wy", "kw", "kg", "mg"]) {
-    const response = await app.request("http://localhost/api/play-url", {
+    const response = await authenticatedRequest("http://localhost/api/play-url", {
       method: "POST", body: JSON.stringify({ source, item: song, quality: "320k" }),
     });
     assert.equal(response.status, 400);

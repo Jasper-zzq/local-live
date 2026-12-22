@@ -1,3 +1,4 @@
+import { newId } from "./id";
 import { trackKey, uniqueTracks, validateLibrary } from "./library";
 import type { Library, Playlist } from "./types";
 import type { LyricBinding } from "./lyric-preferences";
@@ -17,7 +18,8 @@ export function validateLyricBindings(input: unknown): Record<string, LyricBindi
         typeof b.title !== "string" || b.title.length > 200 ||
         typeof b.offset !== "number" || !Number.isFinite(b.offset) || Math.abs(b.offset) > 30 ||
         !normalizeLyric(b.raw)) throw new Error("歌词关联包含无效正文、来源或时间偏移");
-    bindings[key] = { raw: normalizeLyric(b.raw), source: b.source, title: b.title, offset: b.offset };
+    bindings[key] = { raw: normalizeLyric(b.raw), source: b.source, title: b.title, offset: b.offset,
+      ...(b.automatic === true && { automatic: true }) };
   }
   return bindings;
 }
@@ -61,7 +63,7 @@ export function parsePlaylistJson(text: string): Playlist[] {
   const playlists = lists.map((list) => {
     if (!list || typeof list !== "object")
       throw new Error("歌单数据不完整");
-    return { ...list, id: list.id ?? crypto.randomUUID() };
+    return { ...list, id: list.id ?? newId() };
   });
   const ids = new Set(playlists.map((list) => list.id));
   return validateLibrary({ version: 1, playlists }).playlists.filter((list) =>

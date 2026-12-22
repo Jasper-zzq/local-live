@@ -96,10 +96,6 @@ async function search(query, page, type) {
         return await searchMusic(query, page);
     }
 }
-let cacheMediaSource = {
-    id: null,
-    urls: {},
-};
 function getQuality(label) {
     if (label === "small") {
         return "standard";
@@ -119,15 +115,6 @@ function getQuality(label) {
 }
 async function getMediaSource(musicItem, quality) {
     var _a, _b;
-    if (musicItem.id === cacheMediaSource.id) {
-        return {
-            url: cacheMediaSource.urls[quality],
-        };
-    }
-    cacheMediaSource = {
-        id: null,
-        urls: {},
-    };
     const data = {
         context: {
             client: {
@@ -174,15 +161,16 @@ async function getMediaSource(musicItem, quality) {
     const result = (await (0, axios_1.default)(config)).data;
     const formats = (_a = result.streamingData.formats) !== null && _a !== void 0 ? _a : [];
     const adaptiveFormats = (_b = result.streamingData.adaptiveFormats) !== null && _b !== void 0 ? _b : [];
-    [...formats, ...adaptiveFormats].forEach((it) => {
-        const q = getQuality(it.quality);
-        if (q && it.url && !cacheMediaSource.urls[q]) {
-            cacheMediaSource.urls[q] = it.url;
-        }
-    });
-    return {
-        url: cacheMediaSource.urls[quality],
-    };
+    if (quality === "super") {
+        const audio = adaptiveFormats.filter(it => it.url && /^audio\//i.test(it.mimeType));
+        const muxed = formats.filter(it => it.url && (it.audioQuality || it.audioSampleRate));
+        return { variants: [
+            ...audio.map(it => ({ url: it.url, bitrate: it.averageBitrate || it.bitrate, codec: it.mimeType })),
+            ...muxed.map(it => ({ url: it.url, codec: it.mimeType })),
+        ] };
+    }
+    const selected = [...formats, ...adaptiveFormats].find(it => it.url && getQuality(it.quality) === quality);
+    return { url: selected?.url };
 }
 module.exports = {
     platform: "Youtube",

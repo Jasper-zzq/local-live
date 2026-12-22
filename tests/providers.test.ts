@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { app } from "../server/app.js";
+import { authenticatedRequest } from "./session-helper.js";
 import { providers, catalog } from "../server/providers.js";
 import { registerMedia, streamMedia } from "../server/media.js";
 import {
@@ -13,17 +13,19 @@ import {
 import { validateLibrary, emptyLibrary } from "../src/library.js";
 import { sourceIds } from "../shared/sources.js";
 
-test("已移除待配置音源，保留八项公开插件和两个歌词源", () => {
-  assert.equal(catalog().length, 8);
-  assert.equal(catalog().filter((p) => p.kind === "lyrics").length, 2);
+test("已移除待配置音源，保留十六项公开插件（十个播放源与六个歌词源）", () => {
+  assert.equal(catalog().length, 16);
+  assert.equal(catalog().filter((p) => p.kind === "lyrics").length, 6);
+  assert.equal(catalog().filter((p) => p.playable).length, 10);
   assert.equal(catalog().filter((p) => p.kind === "private").length, 0);
   assert.equal(providers.navidrome, undefined);
   assert.equal(providers.webdav, undefined);
-  assert.ok(
-    catalog()
-      .find((p) => p.id === "bilibili")!
-      .capabilities.includes("getMusicComments"),
-  );
+  for (const id of ["bilibili", "netease"]) {
+    assert.ok(catalog().find((p) => p.id === id)!.capabilities.includes("getMusicComments"));
+  }
+  for (const id of ["netease", "qianqian", "fivesing", "kugou-mv"]) {
+    assert.ok(catalog().find((p) => p.id === id)!.capabilities.includes("getLyric"));
+  }
 });
 test("所有新增音源的收藏都能备份和恢复", () => {
   const input = emptyLibrary();
@@ -32,7 +34,7 @@ test("所有新增音源的收藏都能备份和恢复", () => {
     id: "1",
     title: "测试",
   }));
-  assert.equal(validateLibrary(input).playlists[0].tracks.length, 8);
+  assert.equal(validateLibrary(input).playlists[0].tracks.length, sourceIds.length);
 });
 test("独立插件使用自身解析而非Huibq，歌词源不会伪装成可播放源", async () => {
   const original = providers.bilibili.plugin.getMediaSource;
@@ -49,7 +51,7 @@ test("独立插件使用自身解析而非Huibq，歌词源不会伪装成可播
     };
   };
   try {
-    const res = await app.request("http://localhost/api/play-url", {
+    const res = await authenticatedRequest("http://localhost/api/play-url", {
       method: "POST",
       body: JSON.stringify({
         source: "bilibili",
@@ -60,7 +62,7 @@ test("独立插件使用自身解析而非Huibq，歌词源不会伪装成可播
     assert.equal(res.status, 200);
     assert.match((await res.json()).url, /^\/api\/media\//);
     assert.equal(calls, 1);
-    const lyrics = await app.request("http://localhost/api/play-url", {
+    const lyrics = await authenticatedRequest("http://localhost/api/play-url", {
       method: "POST",
       body: JSON.stringify({
         source: "geciwang",

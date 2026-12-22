@@ -1,4 +1,8 @@
 import { Hono } from "hono";
+import type { HttpBindings } from "@hono/node-server";
+import { getSession, sessionRoutes } from "./session.js";
+import { allowedHost, isLocal } from "./access.js";
+import { readSharedAudio, sharedAudioInfo, uploadAudio } from "./room-audio.js";
 import { callLrclib } from "./lrclib.js";
 import { checkMedia } from "./check-media.js";
 import { menuLyricsState } from "./menu-lyrics-state.js";
@@ -10,7 +14,11 @@ import {
   updateStatus,
   sourceActivities,
 } from "./provider-status.js";
-import { registerMedia, streamMedia } from "./media.js";
+import { mediaDetails, streamMedia } from "./media.js";
+import { registerChoices } from "./audio-sources.js";
+import { isSheetSource, needsMatch } from "../shared/sources.js";
+import { sheetCall } from "./sheets.js";
+import { matchRecording } from "./recording-match.js";
 import { bodyLimit } from "hono/body-limit";
 import axios from "axios";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -40,18 +48,29 @@ try {
 } catch {
   /* Fresh installation. */
 }
-export const app = new Hono();
-app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024 }));
+export const app = new Hono<{ Bindings: HttpBindings }>();
 app.use("/api/*", async (c, next) => {
   const host = new URL(c.req.url).hostname;
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(host))
-    return c.json({ error: "仅允许本机访问" }, 403);
+  if (!allowedHost(host)) return c.json({ error: "未开放此访问地址" }, 403);
+  const address = c.env?.incoming?.socket.remoteAddress;
+  if ((!isLocal(host) || (address && !isLocal(address))) &&
+      /^\/api\/(settings|status|menu-lyrics|providers\/[^/]+\/(config|check))(\/|$)/.test(c.req.path))
+    return c.json({ error: "此功能仅允许本机访问" }, 403);
   const origin = c.req.header("origin");
   if (origin && origin !== new URL(c.req.url).origin)
     return c.json({ error: "不允许跨站请求" }, 403);
   c.header("Cache-Control", "no-store");
   await next();
 });
+app.route("/api/session", sessionRoutes);
+app.use("/api/*", async (c, next) => {
+  if (!getSession(c.req.header("cookie"))) return c.json({ error: "请先登录" }, 401);
+  await next();
+});
+app.put("/api/room/audio", (c) => uploadAudio(c.req.raw));
+app.get("/api/room/audio/:id", (c) => readSharedAudio(c.req.param("id"), c.req.header("range")));
+app.get("/api/room/audio/:id/info", async (c) => c.json(await sharedAudioInfo(c.req.param("id")) ?? {}));
+app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024 }));
 app.onError((error, c) => c.json({ error: publicError(error) }, 502));
 app.post("/api/lyrics/lrclib", async (c) => {
   const { method, input } = await c.req.json();
@@ -184,6 +203,7 @@ app.post("/api/playback-report", async (c) => {
 app.get("/api/media/:token", (c) =>
   streamMedia(c.req.param("token"), c.req.header("range"), c.req.raw.signal),
 );
+app.get("/api/media/:token/info", async (c) => c.json(await mediaDetails(c.req.param("token")) ?? {}));
 
 app.get("/api/settings", (c) =>
   c.json({ baseUrl: settings.baseUrl, hasApiKey: Boolean(settings.apiKey) }),
@@ -241,11 +261,17 @@ app.post("/api/status", async (c) => {
 const cache = new Map<string, { expires: number; value: unknown }>();
 app.post("/api/call", async (c) => {
   const { source, method, args } = await c.req.json();
-  let plugin;
-  try {
-    plugin = validateCall(source, method, args);
-  } catch (error) {
-    return c.json({ error: publicError(error) }, 400);
+  const sheet = isSheetSource(source);
+  if (sheet) {
+    if (!["getRecommendSheetTags", "getRecommendSheetsByTag", "getMusicSheetInfo"].includes(method) ||
+        !Array.isArray(args) || args.length > 2)
+      return c.json({ error: "歌单参数错误" }, 400);
+  } else {
+    try {
+      validateCall(source, method, args);
+    } catch (error) {
+      return c.json({ error: publicError(error) }, 400);
+    }
   }
   const key = JSON.stringify([source, method, args]);
   const hit = cache.get(key);
@@ -268,7 +294,9 @@ app.post("/api/call", async (c) => {
     );
     return c.json({ data: hit.value });
   }
-  const value = await runProvider(source, method, args);
+  const value = sheet
+    ? await sheetCall(source, method, args, c.req.raw.signal)
+    : await runProvider(source, method, args);
   if (value == null)
     return c.json({ error: "音源未返回数据，请确认链接或切换音源" }, 502);
   if (cache.size >= 100) cache.delete(cache.keys().next().value!);
@@ -276,9 +304,13 @@ app.post("/api/call", async (c) => {
   return c.json({ data: value });
 });
 app.post("/api/play-url", async (c) => {
-  const { source, item, quality } = await c.req.json();
-  if (!providers[source] || !item || !["128k", "320k"].includes(quality))
+  const { source, item, quality = "best" } = await c.req.json();
+  if ((!providers[source] && !needsMatch(source)) || !item || !["best", "128k", "320k"].includes(quality))
     return c.json({ error: "播放参数错误" }, 400);
+  if (needsMatch(source)) {
+    const stream = await matchRecording(item, quality, c.req.raw.signal);
+    return c.json(stream);
+  }
   const finish = startOperation(source, "play");
   try {
     const provider = ensureProvider(source);
@@ -288,7 +320,7 @@ app.post("/api/play-url", async (c) => {
     if (provider.kind === "huibq") {
       const id = audioId(source, item);
       const response = await axios.get(
-        `${settings.baseUrl}/url/${source}/${encodeURIComponent(id)}/${quality}`,
+        `${settings.baseUrl}/url/${source}/${encodeURIComponent(id)}/${quality === "best" ? "320k" : quality}`,
         { headers: { "X-Request-Key": settings.apiKey }, timeout: 15000 },
       );
       const body = response.data;
@@ -303,30 +335,19 @@ app.post("/api/play-url", async (c) => {
         throw new Error(messages[body.code] || "解析服务返回错误");
       result = body;
     } else {
-      const pluginQuality =
-        source === "audiomack" || source === "yinyuetai"
-          ? "standard"
-          : quality === "128k"
-            ? "low"
-            : "standard";
-      result = await requestContext.run(AbortSignal.timeout(20000), () =>
+      const pluginQuality = quality === "best"
+        ? source === "yinyuetai" ? "high" : ["audiomack", "maoerfm"].includes(source) ? "standard" : "super"
+        : quality === "128k" && !["audiomack", "yinyuetai"].includes(source) ? "low" : "standard";
+      result = await requestContext.run(AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20000)]), () =>
         provider.plugin.getMediaSource(item, pluginQuality),
       );
     }
-    if (!result?.url)
-      throw new Error("插件未返回播放地址，接口可能已失效或该资源不可播放");
-    const parsed = new URL(result.url);
-    if (!["http:", "https:"].includes(parsed.protocol))
-      throw new Error("不支持的音频地址");
-    // Proxy independent media to honor plugin headers, credentials and byte ranges.
-    const url =
-      provider.kind === "huibq" ? parsed.href : registerMedia(source, result);
+    const playback = registerChoices(source, result);
     finish({ state: "ok", message: "已取得地址，等待浏览器播放" });
     return c.json({
-      url,
+      ...playback,
       source,
       service: provider.kind === "huibq" ? "Huibq 解析服务" : provider.name,
-      format: /\.m3u8(?:$|\?)/i.test(parsed.href) ? "hls" : "audio",
     });
   } catch (error) {
     finish({
@@ -338,19 +359,29 @@ app.post("/api/play-url", async (c) => {
 });
 app.post("/api/check-track", async (c) => {
   const input = await c.req.json();
-  if (!input || !providers[input.source]) return c.json({ error: "此音源已移除或不存在" }, 400);
+  if (!input || (!providers[input.source] && !needsMatch(input.source))) return c.json({ error: "此音源已移除或不存在" }, 400);
   const finish = startOperation(input.source, "check");
-  const response = await app.request("http://localhost/api/play-url", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+  const response = await app.request(new URL("/api/play-url", c.req.url).href, {
+    method: "POST", headers: { "Content-Type": "application/json", cookie: c.req.header("cookie") || "" },
     body: JSON.stringify(input),
   });
-  const result = await response.json() as { url?: string; error?: string };
+  const result = await response.json() as { url?: string; fallbacks?: { url: string }[]; error?: string };
   if (!response.ok || !result.url) {
     finish({ state: "error", message: result.error || "无法取得播放地址" });
     return c.json({ error: result.error || "无法取得播放地址" }, 502);
   }
   try {
-    await checkMedia(result.url, AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(8000)]));
+    if (needsMatch(input.source)) {
+      // Matched playback has already verified the first bytes.
+      finish({ state: "ok", message: "匹配版本检查通过" });
+      return c.json({ ok: true });
+    }
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(8000)]);
+    const choices = [result.url, ...(result.fallbacks || []).map(option => option.url)];
+    for (const url of choices) {
+      try { await checkMedia(url, signal); break; }
+      catch (error) { if (signal.aborted || url === choices.at(-1)) throw error; }
+    }
     finish({ state: "ok", message: "播放资源检查通过" });
     return c.json({ ok: true });
   } catch (error) {

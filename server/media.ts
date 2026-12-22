@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import axios from "axios";
+import { parseStream } from "music-metadata";
+import { audioFromFormat, metadataOptions, type AudioInfo, type StreamDetails } from "../shared/audio-quality.js";
 import { updateStatus } from "./provider-status.js";
 const media = new Map<
   string,
@@ -9,9 +11,11 @@ const media = new Map<
     headers: Record<string, string>;
     source: string;
     expires: number;
+    details?: StreamDetails;
+    probe?: Promise<AudioInfo>;
   }
 >();
-export function registerMedia(source: string, result: any) {
+export function registerMedia(source: string, result: any, details?: StreamDetails) {
   const url = new URL(result?.url);
   if (!["http:", "https:"].includes(url.protocol))
     throw new Error("不支持的音频地址");
@@ -43,10 +47,41 @@ export function registerMedia(source: string, result: any) {
     url: url.href,
     headers,
     source,
+    details,
     expires: Date.now() + 3600000,
   });
   return `/api/media/${token}`;
 }
+
+export async function mediaDetails(token: string) {
+  const item = media.get(token);
+  if (!item?.details || item.expires < Date.now()) return;
+  return { ...item.details, ...await item.probe };
+}
+
+// Inspect only a bounded copy of the bytes already being sent to the player.
+// Never issue a second upstream request or block the relay on a metadata parser.
+function inspectHeader(stream: Readable, headers: Headers) {
+  const copy = new PassThrough();
+  let remaining = 128 * 1024;
+  function capture(chunk: Buffer) {
+    copy.write(chunk.subarray(0, remaining));
+    remaining -= chunk.length;
+    if (remaining <= 0) finish();
+  }
+  function finish() {
+    stream.off("data", capture);
+    stream.off("close", finish);
+    copy.end();
+  }
+  stream.on("data", capture);
+  stream.once("close", finish);
+  const total = headers.get("content-range")?.split("/")[1] ?? headers.get("content-length");
+  return parseStream(copy, {
+    mimeType: headers.get("content-type") || undefined, size: Number(total) || undefined,
+  }, metadataOptions).then(({ format }) => audioFromFormat(format, true)).catch(() => ({})).finally(finish);
+}
+
 export async function streamMedia(
   token: string,
   range?: string,
@@ -134,7 +169,14 @@ export async function streamMedia(
         state: "error",
         message: `音频服务返回 HTTP ${upstream.status}`,
       });
-    return new Response(Readable.toWeb(upstream.data) as ReadableStream, {
+    const body = Readable.toWeb(upstream.data) as ReadableStream;
+    // Safari can request only bytes 0-1 to check range support. Wait for the real header.
+    const initialRange = /^bytes 0-(\d+)\//.exec(headers.get("content-range") || "");
+    if (item.details && !item.probe && !(item.details.bitrate && item.details.codec) &&
+        (upstream.status === 200 || (upstream.status === 206 && Number(initialRange?.[1]) >= 4095))) {
+      item.probe = inspectHeader(upstream.data, headers);
+    }
+    return new Response(body, {
       status: upstream.status,
       headers,
     });
@@ -149,4 +191,9 @@ export async function streamMedia(
       });
     throw error;
   }
+}
+
+export function isRegisteredMedia(path: string) {
+  const token = /^\/api\/media\/([\da-f-]+)$/.exec(path)?.[1];
+  return Boolean(token && (media.get(token)?.expires || 0) > Date.now());
 }

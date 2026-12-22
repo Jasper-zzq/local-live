@@ -78,7 +78,8 @@ async function getMediaSource(musicItem, quality) {
         url = musicItem.urls.find((it) => it.streamType === 5).url;
     }
     else if (quality === "high") {
-        url = musicItem.urls.find((it) => it.streamType === 1).url;
+        return { variants: [1, 5].map(type => musicItem.urls.find(it => it.streamType === type))
+            .filter(Boolean).map(it => ({ url: it.url, bitrate: it.audioBitrate, codec: it.audioCodec })) };
     }
     return {
         url,

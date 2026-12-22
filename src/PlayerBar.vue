@@ -1,0 +1,601 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import {
+  AlertCircle,
+  Heart,
+  ListMusic,
+  LoaderCircle,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-vue-next";
+import {
+  current,
+  duration,
+  following,
+  formatTime,
+  loading,
+  next,
+  playbackError,
+  playing,
+  playTrack,
+  previous,
+  retryRoom,
+  roomAudioFailed,
+  roomMuted,
+  roomTrack,
+  queueHidden,
+  seek,
+  time,
+  togglePlay,
+  localHold,
+  studioLive,
+  studioClock,
+  toggleStudio,
+} from "./player";
+import { checkingLike, library, liked, toggleLike } from "./store";
+import { modeLabels, modes, modeIcons, artwork } from "./presentation";
+import { matchedStream, streamQuality } from "./stream-quality";
+import { needsMatch } from "../shared/sources";
+import { qualityLabel } from "../shared/audio-quality";
+import TrackCover from "./TrackCover.vue";
+import DesktopLyrics from "./DesktopLyrics.vue";
+import { UiButton } from "./ui";
+
+defineProps<{ expanded: boolean }>();
+const quality = computed(() => {
+  if (!current.value || (following.value && !roomTrack.value?.url)) return "";
+  if (loading.value && !streamQuality.value.codec && !streamQuality.value.bitrate) return "读取音质…";
+  return qualityLabel(streamQuality.value);
+});
+defineEmits<{ expand: []; queue: []; leave: [] }>();
+const preview = ref<number>();
+const position = computed(() => preview.value ?? time.value);
+const progress = computed(() =>
+  duration.value ? Math.min(100, (position.value / duration.value) * 100) + "%" : "0%",
+);
+const playerGlow = computed(() =>
+  current.value && artwork(current.value)
+    ? { backgroundImage: "url(" + JSON.stringify(artwork(current.value)) + ")" }
+    : undefined,
+);
+const mode = computed(() => library.mode as keyof typeof modeLabels);
+let lastVolume = 0.7;
+function mute() {
+  if (library.volume > 0) {
+    lastVolume = library.volume;
+    library.volume = 0;
+  } else library.volume = lastVolume;
+}
+function drag(event: Event) {
+  preview.value = (event.target as HTMLInputElement).valueAsNumber;
+}
+function commit(event: Event) {
+  seek((event.target as HTMLInputElement).valueAsNumber);
+  preview.value = undefined;
+}
+watch(current, () => {
+  preview.value = undefined;
+});
+</script>
+<template>
+  <footer class="player" :class="{ expanded, 'is-following': following }">
+    <div class="player-glow-clip" aria-hidden="true">
+      <div v-if="playerGlow" class="player-glow" :style="playerGlow"></div>
+    </div>
+    <div v-if="playbackError" class="playback-error" role="alert">
+      <AlertCircle :size="17" /><span>{{ playbackError }}</span>
+      <UiButton
+        v-if="current"
+        size="xs"
+        variant="subtle"
+        @click="following ? retryRoom() : playTrack(current)"
+      >
+        重试
+      </UiButton>
+      <UiButton variant="icon" size="xs" aria-label="关闭播放错误" @click="playbackError = ''">
+        <X :size="16" />
+      </UiButton>
+    </div>
+    <div v-else-if="studioLive && studioClock?.playing && localHold && !playing && !loading"
+      class="playback-error monitor-paused" role="status">
+      <span>本机已暂停，演播厅仍在播放</span>
+      <UiButton variant="primary" size="xs" @click="togglePlay">恢复收听</UiButton>
+      <UiButton size="xs" @click="toggleStudio">暂停演播厅</UiButton>
+    </div>
+    <div class="player-track">
+      <button
+        class="song-button"
+        :disabled="!current"
+        :aria-label="expanded ? '收起播放页' : '打开当前歌曲播放页'"
+        @click="$emit('expand')"
+      >
+        <TrackCover :track="current" />
+        <span class="song-text">
+          <strong class="truncate" :title="current?.title">{{
+            current?.title || (following ? "等待房主播放" : "选择一首音乐")
+          }}</strong>
+          <small v-if="!following && current && needsMatch(current.source)" class="truncate"
+            :title="matchedStream?.matched?.title || current.artist">
+            {{ current.artist }}{{ matchedStream ? ' · ' + matchedStream.service : loading ? ' · 正在匹配' : '' }}{{ matchedStream?.matched?.alternate ? ' · 其他版本' : '' }}
+          </small>
+          <small v-else class="truncate">{{
+            following ? "跟听 · " + following.name : current?.artist || "—"
+          }}</small>
+          <span v-if="quality" class="quality truncate" :title="quality">{{ quality }}</span>
+        </span>
+      </button>
+      <UiButton
+        v-if="!following && current && current.source !== 'request'"
+        variant="icon"
+        size="md"
+        class="favorite"
+        :disabled="checkingLike(current)"
+        :active="liked(current)"
+        aria-label="收藏当前歌曲"
+        :class="{ loved: liked(current) }"
+        @click="toggleLike(current)"
+      >
+        <LoaderCircle v-if="checkingLike(current)" class="spin" :size="19" /><Heart
+          v-else
+          :size="19"
+          :fill="liked(current) ? 'currentColor' : 'none'"
+        />
+      </UiButton>
+    </div>
+    <div class="transport">
+      <div v-if="following" class="transport-buttons shared-controls">
+        <span class="truncate">{{
+          !roomTrack
+            ? "等待房主播放"
+            : !roomTrack.url
+              ? "等待音频上传"
+              : loading
+                ? "正在同步"
+                : playing
+                  ? "同步播放中"
+                  : "已暂停"
+        }}</span>
+        <UiButton v-if="roomAudioFailed" size="xs" @click="retryRoom">重新同步</UiButton>
+        <UiButton
+          v-else
+          variant="icon"
+          size="md"
+          :aria-label="roomMuted ? '取消静音' : '静音'"
+          @click="togglePlay"
+        >
+          <VolumeX v-if="roomMuted" :size="20" /><Volume2 v-else :size="20" />
+        </UiButton>
+        <UiButton variant="subtle" size="xs" class="leave" @click="$emit('leave')">
+          退出跟听
+        </UiButton>
+      </div>
+      <div v-else class="transport-buttons">
+        <UiButton
+          variant="icon"
+          size="md"
+          class="mode-button"
+          :aria-label="modeLabels[mode]"
+          :title="modeLabels[mode]"
+          @click="library.mode = modes[(modes.indexOf(mode) + 1) % modes.length]"
+        >
+          <component :is="modeIcons[mode]" :size="18" />
+        </UiButton>
+        <UiButton
+          variant="icon"
+          size="md"
+          class="skip"
+          :disabled="!library.queue.length"
+          aria-label="上一首"
+          @click="previous"
+        >
+          <SkipBack :size="20" fill="currentColor" />
+        </UiButton>
+        <button
+          class="main-play"
+          :aria-label="loading ? '取消加载' : playing ? '暂停' : '播放'"
+          @click="togglePlay"
+        >
+          <LoaderCircle v-if="loading" class="spin" :size="21" /><Pause
+            v-else-if="playing"
+            :size="20"
+            fill="currentColor"
+          />
+          <Play v-else :size="20" fill="currentColor" />
+        </button>
+        <UiButton
+          variant="icon"
+          size="md"
+          class="skip"
+          :disabled="!library.queue.length"
+          aria-label="下一首"
+          @click="next(false)"
+        >
+          <SkipForward :size="20" fill="currentColor" />
+        </UiButton>
+        <UiButton
+          variant="icon"
+          size="md"
+          class="inline-queue"
+          aria-label="打开队列"
+          @click="$emit('queue')"
+        >
+          <ListMusic :size="18" />
+        </UiButton>
+      </div>
+      <div class="progress-row" :style="{ '--progress': progress }">
+        <span>{{ formatTime(position) }}</span>
+        <input
+          type="range"
+          aria-label="播放进度"
+          :aria-valuetext="formatTime(position)"
+          min="0"
+          :max="duration || 1"
+          step="0.1"
+          :value="position"
+          :disabled="!!following || !duration"
+          @input="drag"
+          @change="commit"
+          @pointercancel="preview = undefined"
+        />
+        <span>{{ formatTime(duration) }}</span>
+      </div>
+    </div>
+    <div class="volume">
+      <span v-if="quality" class="quality mobile-quality">{{ quality }}</span>
+      <DesktopLyrics />
+      <UiButton
+        variant="icon"
+        size="md"
+        class="sound"
+        :aria-label="library.volume ? '关闭音量' : '恢复音量'"
+        @click="mute"
+      >
+        <Volume2 v-if="library.volume" :size="18" /><VolumeX v-else :size="18" />
+      </UiButton>
+      <input
+        v-model.number="library.volume"
+        type="range"
+        aria-label="音量"
+        min="0"
+        max="1"
+        step="0.01"
+        :style="{ '--progress': library.volume * 100 + '%' }"
+      />
+      <UiButton
+        v-if="!queueHidden"
+        variant="icon"
+        size="md"
+        class="queue-toggle"
+        aria-label="显示播放队列"
+        @click="$emit('queue')"
+      >
+        <ListMusic :size="20" />
+      </UiButton>
+      <UiButton
+        variant="icon"
+        size="md"
+        class="expand"
+        :aria-label="expanded ? '收起播放器' : '展开播放器'"
+        :disabled="!current"
+        @click="$emit('expand')"
+      >
+        <Minimize v-if="expanded" :size="19" /><Maximize v-else :size="19" />
+      </UiButton>
+    </div>
+  </footer>
+</template>
+<style scoped>
+.player {
+  grid-area: player;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 1.65fr) minmax(266px, 1fr);
+  padding: 8px clamp(16px, 2vw, 28px);
+  align-items: center;
+  gap: 24px;
+  background: linear-gradient(180deg, rgba(24, 27, 36, 0.88) 0%, rgba(16, 18, 25, 0.94) 100%);
+  backdrop-filter: blur(28px) saturate(150%);
+  border-radius: var(--radius-xl);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  position: relative;
+  isolation: isolate;
+  z-index: 6;
+}
+.player-glow-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.player-glow {
+  position: absolute;
+  left: -30px;
+  top: -40px;
+  width: 340px;
+  height: 180px;
+  background: center / cover no-repeat;
+  filter: blur(46px) saturate(1.6);
+  opacity: 0.22;
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 1) 0%, transparent 100%);
+  transition: background-image 400ms ease;
+}
+.player-track,
+.song-button,
+.transport-buttons,
+.volume,
+.progress-row,
+.playback-error {
+  display: flex;
+  align-items: center;
+}
+.player-track,
+.song-button {
+  min-width: 0;
+  gap: 14px;
+}
+.song-button {
+  border: 0;
+  padding: 4px 6px 4px 0;
+  border-radius: var(--radius-md);
+  background: none;
+  text-align: left;
+  transition:
+    opacity 150ms ease,
+    transform 130ms var(--ease-out);
+}
+.song-button:hover:not(:disabled) {
+  background: none;
+}
+.song-button:hover:not(:disabled) .song-text strong {
+  color: #fff;
+}
+.song-button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.song-button .art {
+  width: 56px;
+}
+.song-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.25;
+}
+.song-text strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.song-text small,
+.progress-row,
+.shared-controls {
+  font-size: 12px;
+  color: #b9bbbd;
+}
+.transport {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.transport-buttons {
+  justify-content: center;
+  gap: clamp(6px, 1.35vw, 22px);
+  height: 42px;
+}
+.inline-queue {
+  display: none;
+}
+.quality {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 6px;
+  margin-top: 1px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: #d6dae3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mobile-quality {
+  display: none;
+}
+.main-play {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: #f3f1ed;
+  color: #181a1d;
+  border: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.main-play:hover:not(:disabled) {
+  background: #fff;
+  transform: scale(1.05);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.44);
+}
+.main-play:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.progress-row {
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.progress-row input {
+  flex: 1;
+}
+.progress-row input:disabled {
+  cursor: default;
+}
+.shared-controls button:not(.icon-button) {
+  padding: 7px 10px;
+  white-space: nowrap;
+}
+.leave {
+  color: var(--highlight);
+}
+.volume {
+  justify-content: end;
+  gap: 6px;
+}
+.volume input {
+  width: clamp(72px, 7vw, 125px);
+  flex-shrink: 1;
+  margin-right: 8px;
+}
+.playback-error {
+  position: absolute;
+  inset: auto 12px calc(100% + 8px);
+  padding: 8px 14px;
+  gap: 10px;
+  border-radius: 12px;
+  background: rgba(58, 28, 25, 0.92);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(242, 87, 73, 0.38);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  color: #ffd3c7;
+  font-size: 13px;
+}
+.playback-error span {
+  flex: 1;
+  max-height: 18dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.monitor-paused {
+  background: rgba(24, 46, 36, 0.92);
+  border-color: rgba(110, 200, 148, 0.35);
+  color: #c7ecd5;
+  flex-wrap: wrap;
+}
+.monitor-paused span { min-width: 10em; }
+@media (max-width: 950px) {
+  .player {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 1.6fr) 210px;
+    gap: 12px;
+  }
+  .favorite,
+  .inline-queue {
+    display: none;
+  }
+  .volume {
+    gap: 0;
+  }
+}
+@media (max-width: 760px) {
+  .player {
+    padding: 8px 12px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    border-radius: 0;
+    border-inline: 0;
+    border-bottom: 0;
+    box-shadow: none;
+  }
+  .playback-error {
+    inset: auto 8px calc(100% + 6px);
+  }
+  .chat-following .player:not(.expanded) .leave {
+    display: none;
+  }
+  .player:not(.expanded)
+    :is(
+      .skip,
+      .mode-button,
+      .sound,
+      .expand,
+      .progress-row span,
+      .volume input,
+      .shared-controls span
+    ) {
+    display: none;
+  }
+  .player:not(.expanded) .progress-row {
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 3px;
+    pointer-events: none;
+    background: linear-gradient(to right, var(--accent) var(--progress), #424447 var(--progress));
+  }
+  .player:not(.expanded) .progress-row input {
+    display: none;
+  }
+  .song-button .art {
+    width: 44px;
+  }
+  .song-button {
+    gap: 10px;
+  }
+  .song-text {
+    gap: 1px;
+  }
+  .player:not(.expanded) .main-play {
+    width: 40px;
+    height: 40px;
+  }
+  .volume button,
+  .transport .icon-button {
+    width: 42px;
+    height: 42px;
+  }
+  .shared-controls {
+    gap: 0;
+  }
+  .shared-controls button:not(.icon-button) {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .expanded {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 8px 20px max(10px, env(safe-area-inset-bottom));
+  }
+  .expanded .player-track,
+  .expanded .expand,
+  .expanded:not(.is-following) .queue-toggle {
+    display: none;
+  }
+  .expanded .inline-queue {
+    display: flex;
+  }
+  .expanded .transport-buttons {
+    gap: clamp(4px, 3vw, 16px);
+    height: 54px;
+  }
+  .expanded .main-play {
+    width: 48px;
+    height: 48px;
+  }
+  .expanded .progress-row {
+    order: -1;
+  }
+  .expanded .volume {
+    justify-content: center;
+    gap: 6px;
+  }
+  .expanded .mobile-quality { display: inline; }
+  .expanded .volume input {
+    width: 50%;
+  }
+}
+</style>

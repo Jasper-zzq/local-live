@@ -11,6 +11,8 @@ test("歌词偏好过滤未知源和损坏关联，明确空选择保持关闭",
   assert.equal(state.bindings.good.offset, 30);
   assert.deepEqual(readLyricPreferences('{"version":1,"sources":[]}').sources, []);
   assert.ok(readLyricPreferences("invalid").sources.length);
+  const upgraded = readLyricPreferences('{"version":1,"sources":["geciwang","geciqianxun","lrclib"]}');
+  assert.ok(upgraded.sources.includes("netease") && upgraded.sources.includes("qq-lyric"));
 });
 
 test("存储失败不会误报保存成功或覆盖现有内存配置", () => {

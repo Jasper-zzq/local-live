@@ -1,0 +1,462 @@
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
+import { historyLimit, maxAudioBytes, songRequestLifetime, type ChatMessage, type Listener, type Profile,
+  type GiftMessage, type RoomCommand, type RoomEvent, type SongVote } from "../shared/room";
+import { findGift, type GiftId } from "../shared/gifts";
+import { audio, broadcastSource, current, currentIndex, following, lyric, lyricOffset, duration, loading,
+  playTrack, playing, playbackSnapshot, restorePlayback, receiveBroadcast, receiveClock, leaveRoom, stop } from "./player";
+import { clearReload, readReload, saveReload } from "./reload";
+import { createChatKeys } from "./chat-crypto";
+import { library, notify } from "./store";
+import { useRoomAlerts } from "./room-alerts";
+import { api } from "./api";
+import { readAudio } from "./local-audio";
+import type { Track } from "./types";
+import { sheetSources, sourceDefinitions } from "../shared/sources";
+import { useStudio } from "./studio";
+
+export function useRoom<View>(openChat: () => void, view: { save: () => View; restore: (state: View) => void }) {
+  const alerts = useRoomAlerts(openChat);
+  const me = shallowRef<(Profile & { ip: string }) | null>(null);
+  const users = shallowRef<Listener[]>([]);
+  const messages = ref<ChatMessage[]>([]);
+  const giftQueue = ref<GiftMessage[]>([]);
+  const combo = shallowRef<GiftMessage>();
+  const status = ref("连接中");
+  const draft = ref("");
+  const hideTitle = ref(false);
+  const studio = useStudio(hideTitle, send, sendFile);
+  const hideLyrics = ref(false);
+  const uploadError = ref("");
+  const self = computed(() => users.value.find((user) => user.id === me.value?.id));
+  const others = computed(() => users.value.filter((user) => user.id !== me.value?.id));
+  let socket: WebSocket | null = null;
+  let retryTimer = 0, delay = 1000, pulse = 0;
+  let upload: AbortController | undefined;
+  let requestedHost = "";
+  let restoring = false;
+  let reloadKey = "", peerId = "";
+  const chatReady = computed(() => !!self.value?.publicKey);
+  let keys: ReturnType<typeof createChatKeys> | null = null;
+  let lastMessage = 0;
+
+  function send(command: RoomCommand) {
+    if (socket?.readyState !== WebSocket.OPEN || !me.value) return false;
+    socket.send(JSON.stringify(command));
+    return true;
+  }
+  function give(kind: GiftId, targetId: string | null) {
+    if (!chatReady.value || !send({ type: "gift", kind, targetId })) notify("聊天室正在重连，请稍后再送");
+  }
+  function receiveGift(event: GiftMessage) {
+    const { gift, author, id } = event;
+    const item = findGift(gift.kind);
+    if (!item) return;
+    const text = "送给 " + (gift.recipient?.name ?? "全场") + " · " + item.name + " ×" + gift.count;
+    const message = { ...event, text };
+    const prior = messages.value.findIndex(m => m.id === id);
+    if (author.id === me.value?.id) combo.value = event;
+    if (prior >= 0) {
+      messages.value[prior] = message;
+      const i = giftQueue.value.findIndex(m => m.id === id);
+      if (i >= 0) giftQueue.value[i] = event;
+      return;
+    }
+    messages.value = [...messages.value, message].slice(-historyLimit);
+    if (giftQueue.value.length < historyLimit) giftQueue.value.push(event);
+    if (author.id !== me.value?.id) alerts.incoming(message);
+  }
+  function sealGroup(text: string) {
+    const sender = keys!;
+    return Object.fromEntries(users.value.filter(user => user.publicKey)
+      .map(user => [user.id, sender.seal(text, user.publicKey)]));
+  }
+  function chat() {
+    const text = draft.value.trim();
+    if (!text || !keys || !chatReady.value) return;
+    if (Date.now() - lastMessage < 400) return notify("发送太快，请稍后再试");
+    const boxes = sealGroup(text);
+    if (send({ type: "chat", boxes })) {
+      lastMessage = Date.now();
+      draft.value = "";
+    }
+  }
+  const requesting = ref("");
+  let pending: { controller: AbortController; hostId: string; file?: Blob; timeout: number } | undefined;
+  let lastRequest = 0;
+  function clearRequest() {
+    if (pending) {
+      pending.controller.abort();
+      window.clearTimeout(pending.timeout);
+    }
+    pending = undefined;
+    requesting.value = "";
+  }
+  async function requestSong(track: Track) {
+    const host = users.value.find((user) => user.id === following.value?.id);
+    const sender = me.value;
+    if (!host?.publicKey || !sender || !keys || !chatReady.value) return notify("请先加入演播厅");
+    if (pending) return notify("正在发送点歌，请稍候");
+    if (Date.now() - lastRequest < 2100) return notify("点歌太快，请稍后再试");
+    const source = track.source === "local" ? "本地音频" :
+      sourceDefinitions.find((entry) => entry.id === track.source && entry.kind === "independent")?.name ??
+      sheetSources.find(entry => entry.id === track.source)?.name;
+    if (!source) return notify("该来源不支持点歌");
+    const text = JSON.stringify({
+      title: track.title.slice(0, 160), artist: String(track.artist || "").slice(0, 80), source,
+    });
+    if (text.length > 500) return notify("歌曲信息过长，无法点歌");
+    const controller = new AbortController();
+    pending = { controller, hostId: host.id, timeout: window.setTimeout(() => {
+      send({ type: "cancel-request" });
+      clearRequest();
+      notify("点歌超时，请重试");
+    }, 125000) };
+    requesting.value = track.title;
+    try {
+      let url = "local", hls = false;
+      if (track.source === "local") {
+        const file = await readAudio(String(track.id));
+        if (controller.signal.aborted) return;
+        if (!file.size || file.size > maxAudioBytes) throw new Error("点歌文件为空或超过 128 MB");
+        pending.file = file;
+      } else {
+        const result = await api("play-url", {
+          source: track.source, item: track, quality: library.quality,
+        }, controller.signal);
+        if (controller.signal.aborted) return;
+        url = result.url;
+        hls = result.format === "hls";
+      }
+      if (!keys || !send({ type: "request-song", hostId: host.id, boxes: sealGroup(text), url, hls }))
+        throw new Error("聊天室已断开");
+      lastRequest = Date.now();
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        clearRequest();
+        notify("点歌失败，" + (error as Error).message);
+      }
+    }
+  }
+  async function uploadRequest(hostId: string, token: string) {
+    if (!pending?.file || pending.hostId !== hostId) return;
+    const { file, controller } = pending;
+    try {
+      await sendFile(file, token, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      send({ type: "cancel-request" });
+      clearRequest();
+      notify((error as Error).message);
+    }
+  }
+  function vote(id: string, choice: SongVote) {
+    if (!send({ type: "vote", id, choice })) notify("聊天室正在重连，请稍后投票");
+  }
+  const hiddenHosts = computed(() => new Set(others.value.filter(user => user.hideTitle).map(user => user.id)));
+  function playSong(message: ChatMessage) {
+    const song = message.song;
+    if (!song?.url || song.hostId !== me.value?.id || following.value) return;
+    if (song.expires <= Date.now()) return notify("点歌已过期，请听众重新点歌");
+    void playTrack({ id: message.id, source: "request", title: song.title, artist: song.artist,
+      requestUrl: song.url, requestHls: song.hls });
+  }
+  function join(hostId: string) {
+    if (send({ type: "join", hostId })) requestedHost = hostId;
+  }
+  function leave() {
+    requestedHost = "";
+    leaveRoom();
+  }
+  watch(following, (host, previous) => {
+    if (host?.id !== previous?.id) clearRequest();
+    if (!host && previous) {
+      requestedHost = "";
+      send({ type: "leave" });
+    }
+  }, { flush: "sync" });
+
+  let buffering = false;
+  function onWaiting() { buffering = true; tick(); }
+  function onPlaying() { buffering = false; tick(); }
+  function clock() {
+    return { position: audio.currentTime || 0, playing: playing.value && !buffering && !audio.paused && !audio.ended };
+  }
+  function tick() {
+    if (studio.independent.value) return;
+    if (!restoring && broadcastSource.value && !following.value) send({ type: "clock", clock: clock() });
+  }
+  function publish() {
+    if (restoring || !me.value || following.value) return;
+    const source = broadcastSource.value;
+    const track = current.value;
+    if (!source && loading.value && studio.independent.value) return;
+    if (!source || !track || uploadError.value) {
+      send({ type: "publish", track: null });
+      return;
+    }
+    const total = hideTitle.value ? 0 : library.queue.length;
+    const index = hideTitle.value ? -1 : currentIndex.value;
+    const queueStart = Math.max(0, Math.min(index - 10, total - 100));
+    const queue = hideTitle.value ? [] : library.queue.slice(queueStart, queueStart + 100)
+      .map(item => item.title.slice(0, 200));
+    const initial = clock();
+    if (studio.independent.value && studio.playing()) initial.playing = true;
+    send({ type: "publish", studio: studio.options(track), track: {
+      id: source.id, hls: source.hls,
+      url: typeof source.media === "string" ? source.media : "local",
+      title: hideTitle.value ? "" : track.title.slice(0, 200),
+      artist: hideTitle.value ? "" : String(track.artist || "").slice(0, 100),
+      hideTitle: hideTitle.value, hideLyrics: hideLyrics.value,
+      lyrics: hideLyrics.value ? "" : lyric.value, offset: lyricOffset.value,
+      index, total, queueStart, queue, ...initial,
+    } });
+    studio.prepare(source.id);
+  }
+  watch(broadcastSource, () => {
+    upload?.abort();
+    uploadError.value = "";
+  }, { flush: "sync" });
+  watch([broadcastSource, current, lyric, lyricOffset, hideTitle, hideLyrics,
+    studio.independent, studio.unattended, studio.plan, () => !broadcastSource.value && loading.value,
+    () => studio.independent.value && !following.value ? duration.value : 0,
+    () => hideTitle.value ? null : library.queue.map((track) => track.title)], publish);
+  watch(playing, (active) => { if (!active) tick(); });
+
+  async function sendFile(file: Blob, token: string, signal: AbortSignal) {
+    const response = await fetch("/api/room/audio", {
+      method: "PUT", body: file, signal,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": file.type.startsWith("audio/") ? file.type : "audio/mpeg" },
+    });
+    if (!response.ok) throw new Error(response.status === 507 ? "服务器临时空间不足" : "本地音频上传失败");
+  }
+
+  async function putAudio(id: string, token: string) {
+    const source = broadcastSource.value;
+    if (source?.id !== id || !(source.media instanceof Blob)) return;
+    const controller = new AbortController();
+    upload = controller;
+    try {
+      if (source.media.size > maxAudioBytes) throw new Error("本地音频超过 128 MB，无法共享");
+      await sendFile(source.media, token, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted || source !== broadcastSource.value) return;
+      uploadError.value = error instanceof Error ? error.message : "音频共享失败";
+      send({ type: "publish", track: null });
+      notify(uploadError.value + "，可在聊天室重试");
+    }
+  }
+
+  function snapshot() {
+    return {
+      playback: playbackSnapshot(), messages: messages.value, draft: draft.value,
+      independent: studio.independent.value, unattended: studio.unattended.value,
+      giftQueue: giftQueue.value, hideTitle: hideTitle.value, hideLyrics: hideLyrics.value, unread: alerts.unread.value,
+    };
+  }
+
+  let reload: ReturnType<typeof readReload>;
+  function resumeRoom(event: Extract<RoomEvent, { type: "welcome" }>) {
+    const { resume, me: profile } = event;
+    const saved = resume && reload?.id === profile.id
+      ? reload.open<ReturnType<typeof snapshot> & { view?: View }>(event.reloadKey) : undefined;
+    peerId = profile.id;
+    reloadKey = event.reloadKey;
+    if (reload) clearReload();
+    reload = undefined;
+    requestedHost = resume?.hostId || "";
+    studio.connect();
+    studio.independent.value = !!resume?.studio || (saved?.independent ?? studio.independent.value);
+    studio.unattended.value = resume?.studio?.unattended ?? saved?.unattended ?? studio.unattended.value;
+    if (resume?.studio) {
+      hideTitle.value = resume.studio.hideTitle;
+      hideLyrics.value = resume.studio.hideLyrics;
+    }
+    if (!saved) {
+      if (!requestedHost && following.value) leave();
+      if (resume?.studio && resume.source?.id !== broadcastSource.value?.id) {
+        restoring = true;
+        void studio.tune(resume.studio, false).finally(() => {
+          restoring = false;
+          if (broadcastSource.value) publish();
+        });
+      } else if (broadcastSource.value || resume?.source) publish();
+      return;
+    }
+    restoring = true;
+    messages.value = saved.messages;
+    draft.value = saved.draft;
+    giftQueue.value = saved.giftQueue;
+    hideTitle.value = saved.hideTitle;
+    hideLyrics.value = saved.hideLyrics;
+    alerts.unread.value = saved.unread;
+    if (saved.view) view.restore(saved.view);
+    if (saved.playback.hostId && !requestedHost) notify("房主已离线，已恢复个人播放位置");
+    const restored = resume?.studio && resume.source?.id !== saved.playback.sourceId
+      ? studio.tune(resume.studio, saved.playback.playing)
+      : restorePlayback(saved.playback, requestedHost, resume?.source);
+    void restored.finally(() => {
+      restoring = false;
+      if (!requestedHost) publish();
+    });
+  }
+
+  function receive(event: RoomEvent) {
+    switch (event.type) {
+      case "welcome":
+        me.value = event.me;
+        keys = createChatKeys();
+        send({ type: "key", publicKey: keys.publicKey });
+        status.value = "已连接";
+        delay = 1000;
+        uploadError.value = "";
+        resumeRoom(event);
+        break;
+      case "online": users.value = event.users; break;
+      case "studio-clock":
+      case "studio-status":
+      case "studio-upload":
+      case "studio-next":
+      case "studio-change":
+        studio.receive(event);
+        break;
+      case "gift": receiveGift(event.message); break;
+      case "request-upload": void uploadRequest(event.hostId, event.token); break;
+      case "request-error": clearRequest(); notify(event.message); break;
+      case "votes": {
+        const song = messages.value.find(message => message.id === event.id)?.song;
+        if (song) song.votes = event.votes;
+        break;
+      }
+      case "hidden-song":
+      case "song":
+      case "message": {
+        const mine = event.message.author.id === me.value?.id;
+        const sender = users.value.find((user) => user.id === event.message.author.id);
+        const text = event.type === "hidden-song" ? "点歌 · 歌名已隐藏" : sender && keys?.open(event.box, sender.publicKey);
+        if (!text) return;
+        const message: ChatMessage = { ...event.message, text };
+        if (event.type !== "message") {
+          const song = {
+            title: "", artist: "", source: "", hostId: event.host.id, hostName: event.host.name,
+            url: "", hls: false, votes: { up: 0, down: 0, mine: null }, expires: Date.now() + songRequestLifetime,
+          };
+          if (event.type === "song") {
+            try {
+              const { title, artist, source } = JSON.parse(text);
+              if (!title || ![title, artist, source].every(v => typeof v === "string") ||
+                  (event.host.id === me.value?.id && !/^\/api\/(media|room\/audio)\/[a-f0-9-]+$/.test(event.url))) return;
+              song.title = title.slice(0, 160);
+              song.artist = artist.slice(0, 80);
+              song.source = source.slice(0, 24);
+              song.url = event.url;
+              song.hls = event.hls;
+              message.text = "点歌 · " + song.title;
+            } catch { return; }
+          }
+          message.song = song;
+          if (mine) {
+            clearRequest();
+            notify("已在群聊向 " + event.host.name + " 点歌");
+          }
+        }
+        messages.value = [...messages.value, message].slice(-historyLimit);
+        if (!mine) alerts.incoming(message, message.song?.hostId === me.value?.id);
+        break;
+      }
+      case "broadcast":
+        if (event.host.id === requestedHost || event.host.id === following.value?.id) {
+          if (event.host.id === requestedHost) requestedHost = "";
+          receiveBroadcast(event.host, event.track);
+        }
+        break;
+      case "clock":
+        if (following.value?.id === event.hostId) receiveClock(event.clock);
+        break;
+      case "upload": void putAudio(event.id, event.token); break;
+      case "ended":
+        leave();
+        notify(event.reason);
+        break;
+      case "error": notify(event.message); break;
+    }
+  }
+
+  function reset(leaveHost = true) {
+    studio.disconnect();
+    clearRequest();
+    upload?.abort();
+    keys = null;
+    me.value = null;
+    users.value = [];
+    if (leaveHost) leave();
+  }
+  function connect() {
+    if (socket) return;
+    window.clearTimeout(retryTimer);
+    reload = readReload();
+    const resume = reload?.id || peerId;
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/room/ws` +
+      (resume ? "?resume=" + resume : ""));
+    socket = ws;
+    ws.onmessage = (message) => {
+      if (socket === ws) receive(JSON.parse(message.data));
+    };
+    ws.onclose = (event) => {
+      if (socket !== ws) return;
+      socket = null;
+      reset(false);
+      status.value = "正在重连";
+      if (event.code === 4001) {
+        peerId = reloadKey = "";
+        clearReload();
+        return location.reload();
+      }
+      retryTimer = window.setTimeout(async () => {
+        try {
+          const response = await fetch("/api/session", { signal: AbortSignal.timeout(5000) });
+          if (response.ok && !(await response.json()).user) return location.reload();
+        } catch { /* A service restart also interrupts HTTP. */ }
+        connect();
+      }, delay);
+      delay = Math.min(delay * 2, 15000);
+    };
+  }
+  function suspend() {
+    // One handler owns the ordering, including browsers that dispatch pagehide in registration order.
+    let saved = false;
+    try {
+      if (peerId && reloadKey) saved = saveReload(peerId, reloadKey, snapshot(), view.save());
+    } finally {
+      disconnect(saved);
+      stop();
+    }
+  }
+  function disconnect(resumable = false) {
+    window.clearTimeout(retryTimer);
+    socket?.close(resumable ? 4002 : 1000);
+    socket = null;
+    reset();
+  }
+  onMounted(() => {
+    connect();
+    pulse = window.setInterval(tick, 3000);
+    audio.addEventListener("seeked", tick);
+    audio.addEventListener("waiting", onWaiting);
+    audio.addEventListener("playing", onPlaying);
+    window.addEventListener("pagehide", suspend);
+    window.addEventListener("pageshow", connect);
+  });
+  onUnmounted(() => {
+    window.clearInterval(pulse);
+    audio.removeEventListener("seeked", tick);
+    audio.removeEventListener("waiting", onWaiting);
+    audio.removeEventListener("playing", onPlaying);
+    window.removeEventListener("pagehide", suspend);
+    window.removeEventListener("pageshow", connect);
+    disconnect();
+  });
+  return reactive({ me, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
+    independent: studio.independent, unattended: studio.unattended, prepared: studio.prepared, studioError: studio.failure,
+    uploadError, retryUpload() { uploadError.value = ""; publish(); }, chat, join, leave });
+}
+export type Room = ReturnType<typeof useRoom>;

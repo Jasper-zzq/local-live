@@ -81,9 +81,25 @@ async function getAlbumInfo(albumItem) {
         }),
     };
 }
+const DIRECT_AUDIO_RE = /^https:\/\/[\w.-]+\.(?:maoercdn\.com|missevan\.com)\//i;
+function isDirectAudio(url) {
+    return typeof url === "string" && DIRECT_AUDIO_RE.test(url) && !/\.m3u8(?:$|\?)/i.test(url);
+}
 async function getMediaSource(musicItem, quality) {
     if (quality === "high" || quality === "super") {
         return;
+    }
+    const directHigh = isDirectAudio(musicItem === null || musicItem === void 0 ? void 0 : musicItem.url) ? musicItem.url : undefined;
+    const directLow = isDirectAudio(musicItem === null || musicItem === void 0 ? void 0 : musicItem.soundurl_128) ? musicItem.soundurl_128 : undefined;
+    if (directHigh || directLow) {
+        if (quality === "low") {
+            return { url: directLow || directHigh };
+        }
+        const variants = [directHigh, directLow].filter(Boolean).map(url => ({ url }));
+        return {
+            url: variants[0].url,
+            variants,
+        };
     }
     const res = (await axios_1.default.get("https://www.missevan.com/sound/getsound", {
         headers: {
@@ -104,6 +120,7 @@ async function getMediaSource(musicItem, quality) {
     else {
         return {
             url: res.sound.soundurl,
+            variants: [{ url: res.sound.soundurl }, { url: res.sound.soundurl_128 }],
         };
     }
 }
@@ -171,6 +188,8 @@ async function getMusicSheetInfo(sheet, page) {
             title: item.soundstr,
             artwork: item.front_cover,
             url: item.soundurl,
+            soundurl_128: item.soundurl_128,
+            duration: item.duration ? Math.round(Number(item.duration) / 1000) : undefined,
             artist: item.username,
         }))
     };

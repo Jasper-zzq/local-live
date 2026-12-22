@@ -5,10 +5,12 @@
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "scripts": {
+    "setup:login": "node scripts/setup-login.mjs",
     "dev": "tsx server/index.ts",
     "build": "vue-tsc --noEmit && vite build",
     "start": "tsx server/start.ts",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "docker:pack": "sh scripts/package-docker.sh"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.2.0",
@@ -22,13 +24,22 @@
     "hls.js": "1.6.13",
     "hono": "^4.10.0",
     "lucide-vue-next": "^0.468.0",
+    "music-metadata": "13.6.2",
     "qs": "^6.14.0",
+    "svga": "2.1.1",
+    "tweetnacl": "^1.0.3",
     "vue": "^3.5.0",
-    "webdav": "4.11.2"
+    "web-push": "4.0.0",
+    "webdav": "4.11.2",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "^22.0.0",
+    "@types/web-push": "3.6.4",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-vue": "^6.0.0",
+    "protobufjs": "^7.6.6",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "vite": "^7.0.0",

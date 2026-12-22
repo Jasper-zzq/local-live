@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { defineAsyncComponent, nextTick, onMounted, ref } from "vue";
+import { ArrowRight, Disc3, LoaderCircle } from "lucide-vue-next";
+import { api } from "./api";
+import { UiButton } from "./ui";
+
+// Loading the player also opens native lyrics and presence connections.
+const Player = defineAsyncComponent(() => import("./App.vue"));
+const checking = ref(true);
+const signedIn = ref(false);
+const submitting = ref(false);
+const name = ref("");
+const passcode = ref("");
+const error = ref("");
+const nicknameField = ref<HTMLInputElement>();
+const passcodeField = ref<HTMLInputElement>();
+
+onMounted(async () => {
+  try {
+    signedIn.value = Boolean((await api("session")).user);
+  } catch {
+    error.value = "暂时无法连接音乐服务，请稍后重试";
+  } finally {
+    checking.value = false;
+    await nextTick();
+    nicknameField.value?.focus();
+  }
+});
+
+async function enter() {
+  if (submitting.value) return;
+  if (!name.value.trim()) {
+    error.value = "请输入昵称";
+    nicknameField.value?.focus();
+    return;
+  }
+  submitting.value = true;
+  error.value = "";
+  try {
+    const result = await api("session", { name: name.value.trim(), passcode: passcode.value });
+    signedIn.value = Boolean(result.user);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : "登录失败，请重试";
+    passcodeField.value?.focus();
+  } finally {
+    passcode.value = "";
+    submitting.value = false;
+  }
+}
+</script>
+
+<template>
+  <Player v-if="signedIn" />
+  <main v-else class="entrance">
+    <div class="entrance-glow" aria-hidden="true"></div>
+    <div v-if="checking" role="status" aria-label="正在检查登录状态"><LoaderCircle class="spin" /></div>
+    <form v-else @submit.prevent="enter">
+      <div class="wordmark">
+        <span class="wordmark-badge"><Disc3 :size="20" /></span>
+        <span>Music <b>Web</b></span>
+      </div>
+      <h1>进入音乐室</h1>
+      <label>昵称
+        <input ref="nicknameField" v-model="name" autocomplete="username" placeholder="你在聊天室的名字"
+          maxlength="20" required :readonly="submitting" />
+      </label>
+      <label>口令
+        <input ref="passcodeField" v-model="passcode" type="password" inputmode="numeric" autocomplete="current-password"
+          placeholder="输入 4 位口令" required maxlength="4" :readonly="submitting" />
+      </label>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <UiButton
+        type="submit"
+        variant="primary"
+        size="lg"
+        block
+        pill
+        class="login-submit"
+        :loading="submitting"
+      >
+        {{ submitting ? "正在登录" : "进入音乐室" }}
+        <ArrowRight v-if="!submitting" :size="17" />
+      </UiButton>
+      <p class="muted">此浏览器将保留登录状态 30 天。可在设置中退出。</p>
+    </form>
+  </main>
+</template>
+
+<style scoped>
+.entrance {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  overflow: auto;
+  padding: 32px 24px;
+  background: #0a0b0e;
+}
+.entrance-glow {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle 420px at 36% 28%, rgba(242, 87, 73, 0.2), transparent 72%),
+    radial-gradient(circle 460px at 66% 72%, rgba(88, 108, 224, 0.14), transparent 75%);
+}
+.entrance form {
+  width: min(100%, 392px);
+  padding: 34px 30px;
+  background: rgba(20, 23, 31, 0.78);
+  backdrop-filter: blur(28px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 22px;
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 17px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.wordmark b {
+  font-weight: 450;
+  color: var(--muted);
+}
+.wordmark-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(140deg, #ff7061 0%, #e44435 100%);
+  box-shadow:
+    0 6px 18px rgba(242, 87, 73, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+h1 {
+  margin: 24px 0 18px;
+  font-size: 26px;
+}
+label { display: grid; gap: 9px; margin-top: 16px; color: var(--metal); font-size: 13px; }
+input { width: 100%; height: 45px; font-size: 16px; border-radius: 11px; }
+.login-submit { margin: 24px 0 14px; height: 46px; }
+p[role="alert"] { color: #ffb5a9; font-size: 13px; margin-top: 16px; }
+</style>

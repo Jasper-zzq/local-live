@@ -311,8 +311,16 @@ async function getMediaSource(musicItem, quality) {
         params: Object.assign(Object.assign({}, _params), { cid: cid, fnval: 16 }),
     })).data;
     let url;
-    if (res.data.dash) {
-        const audios = res.data.dash.audio;
+    const dash = res.data.dash;
+    if (quality === "super" && dash) {
+        const tracks = [dash.flac?.audio, ...[dash.dolby?.audio].flat(), ...(dash.audio || [])];
+        const variants = tracks.filter(it => it?.baseUrl || it?.base_url).map(it => ({
+            url: it.baseUrl || it.base_url, bitrate: it.bandwidth, codec: it.codecs,
+        }));
+        if (variants.length) return { variants, headers: { ...headers, referer: "https://www.bilibili.com/video/" + (musicItem.bvid || musicItem.aid) } };
+    }
+    if (dash?.audio?.length) {
+        const audios = dash.audio;
         audios.sort((a, b) => a.bandwidth - b.bandwidth);
         const len = audios.length;
         switch (quality) {

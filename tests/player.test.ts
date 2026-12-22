@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { defaultLyricSources } from "../shared/lyric-sources.js";
 
 class FakeAudio extends EventTarget {
   src = "";
@@ -136,7 +137,7 @@ test("手动应用歌词后，较晚完成的自动匹配不会覆盖选择", as
     assert.equal(player.lyric.value, "[00:01]手动选择");
     assert.equal(player.lyricSource.value, "geciwang");
     assert.equal(player.lyricLoading.value, false);
-    assert.equal(replies.length, 3);
+    assert.equal(replies.length, defaultLyricSources.length);
   } finally {
     globalThis.fetch = original;
     player.stop();
@@ -338,4 +339,143 @@ test("粘贴歌词按歌曲持久化，迟到的原源请求不会覆盖，校�
     player.time.value = 3;
     assert.equal(player.activeLyric.value, 1);
   } finally { globalThis.fetch = original; player.stop(); }
+});
+
+test("退出跟听后恢复个人曲目与暂停位置，继续播放不会重建队列", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ url: "https://example.com/resume.mp3" });
+  const host = { id: "room-a", avatar: 1, name: "房主" };
+  try {
+    await player.playTrack(second, [first, second]);
+    player.audio.currentTime = 26;
+    player.audio.dispatchEvent(new Event("timeupdate"));
+    player.audio.dispatchEvent(new Event("durationchange"));
+    player.receiveBroadcast(host, null);
+    player.receiveBroadcast({ ...host, id: "room-b" }, null);
+    player.leaveRoom();
+    player.audio.dispatchEvent(new Event("timeupdate"));
+    assert.equal(player.current.value?.id, second.id);
+    assert.equal(player.time.value, 26);
+    assert.equal(player.playing.value, false);
+    assert.deepEqual(library.queue, [first, second]);
+    player.seek(30);
+    await player.togglePlay();
+    assert.equal(player.audio.currentTime, 30);
+    assert.equal(player.playing.value, true);
+  } finally {
+    player.stop();
+    globalThis.fetch = original;
+  }
+});
+
+test("连续切歌取消延迟搜索，手动关联立即终止旧歌词请求并保留新版本", async () => {
+  const original = globalThis.fetch;
+  const requests: AbortSignal[] = [];
+  globalThis.fetch = async (_url, init) => {
+    const signal = init!.signal!;
+    requests.push(signal);
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  };
+  try {
+    player.current.value = { ...first, id: "skip-search" };
+    const skipped = player.fetchLyric({ native: false, defer: true });
+    player.stop();
+    await skipped;
+    assert.equal(requests.length, 0);
+    player.current.value = { ...second, id: "choose-fast" };
+    const pending = player.fetchLyric({ native: false });
+    assert.equal(requests.length, defaultLyricSources.length);
+    const item = { id: 8, title: "已选版本", source: "lrclib" };
+    assert.equal(await player.chooseLyricCandidate(item, true, "[00:01]已选正文"), true);
+    assert.ok(requests.every((signal) => signal.aborted));
+    await pending;
+    assert.equal(player.currentLyricBinding.value?.raw, "[00:01]已选正文");
+    assert.equal(player.lyricLoading.value, false);
+    player.removeLyricAssociation();
+  } finally {
+    player.stop();
+    globalThis.fetch = original;
+  }
+});
+
+test("歌词正文无效或浏览器存储不足时，保留原关联和当前显示", async () => {
+  const item = { source: "lrclib", id: 8, title: "新版本" };
+  const original = localStorage.setItem;
+  try {
+    player.current.value = { ...second, id: "binding-error" };
+    player.savePastedLyrics("[00:01]原版");
+    assert.equal(await player.chooseLyricCandidate(item, true, ""), false);
+    localStorage.setItem = () => { throw new Error("quota"); };
+    assert.equal(await player.chooseLyricCandidate(item, true, "[00:01]新版"), false);
+    assert.match(player.lyricError.value, /存储/);
+    assert.equal(player.lyric.value, "[00:01]原版");
+    assert.equal(player.currentLyricBinding.value?.raw, "[00:01]原版");
+  } finally {
+    localStorage.setItem = original;
+    player.removeLyricAssociation();
+    player.stop();
+  }
+});
+
+test("歌词定位在重复时间、纯文本和歌词偏移下仍选中正确的一行", () => {
+  player.lyric.value = "说明\n[00:01]第一句\n[00:01]同一秒\n[00:05]下一句";
+  player.time.value = 0;
+  assert.equal(player.activeLyric.value, -1);
+  player.time.value = 1;
+  assert.equal(player.activeLyric.value, 2);
+  player.lyricOffset.value = 4;
+  assert.equal(player.activeLyric.value, 3);
+  player.lyric.value = "纯文本";
+  assert.equal(player.activeLyric.value, -1);
+  player.stop();
+});
+
+test("主持人播放点歌时保留个人队列，结束后继续原来的下一首", async () => {
+  const original = fetch;
+  globalThis.fetch = async () => Response.json({ url: "/api/media/abc-123" });
+  try {
+    const third = { ...first, id: "third" };
+    library.mode = "list";
+    await player.playTrack(second, [first, second, third]);
+    const card = { source: "request", id: "card", title: "点歌",
+      requestUrl: "/api/room/audio/abc-123", requestHls: false };
+    assert.equal(await player.playTrack(card), true);
+    assert.equal(player.audio.src, card.requestUrl);
+    assert.equal(player.broadcastSource.value?.media, card.requestUrl);
+    assert.deepEqual(library.queue.map((t) => t.id), [first.id, second.id, third.id]);
+    assert.ok(!JSON.stringify(library).includes("requestUrl"));
+    await player.next(true);
+    assert.equal(player.current.value?.id, third.id);
+  } finally {
+    player.stop();
+    globalThis.fetch = original;
+  }
+});
+
+test("自动匹配的歌词下次直接读取，取消关联后不再自动写回", async () => {
+  const original = globalThis.fetch;
+  const track = { ...first, id: "matched-persist", title: "示例歌曲", artist: "示例歌手" };
+  let requests = 0;
+  globalThis.fetch = async (_, init) => {
+    requests++;
+    const { method } = JSON.parse(String(init?.body));
+    const data = method === "search" ? { data: [{ ...track, id: 33, synced: true }] } : { rawLrc: "[00:03.00]匹配版本" };
+    return Response.json({ data });
+  };
+  try {
+    player.current.value = track;
+    await player.fetchLyric({ native: false });
+    assert.equal(player.currentLyricBinding.value?.automatic, true);
+    const count = requests;
+    player.stop();
+    player.current.value = track;
+    await player.fetchLyric({ native: true });
+    assert.equal(requests, count);
+    assert.equal(player.lyric.value, "[00:03.00]匹配版本");
+    player.removeLyricAssociation();
+    await player.fetchLyric({ native: false });
+    assert.equal(player.currentLyricBinding.value, undefined);
+  } finally { player.stop(); globalThis.fetch = original; }
 });

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { app } from "../server/app.js";
+import { authenticatedRequest } from "./session-helper.js";
 import { providers } from "../server/providers.js";
 import { checkMedia } from "../server/check-media.js";
 import { registerMedia } from "../server/media.js";
@@ -25,7 +25,7 @@ test("收藏检查读取音频首块、HLS首分片与密钥，拒绝失效和�
   const port = (server.address() as any).port;
   let path = "/audio";
   providers.bilibili.plugin.getMediaSource = async () => ({ url: `http://127.0.0.1:${port}${path}`, headers: { Referer: "https://example.com/" } });
-  const check = () => app.request("http://localhost/api/check-track", { method: "POST", body: JSON.stringify({ source: "bilibili", item: { id: "1" }, quality: "320k" }) });
+  const check = () => authenticatedRequest("http://localhost/api/check-track", { method: "POST", body: JSON.stringify({ source: "bilibili", item: { id: "1" }, quality: "320k" }) });
   try {
     assert.equal((await check()).status, 200);
     path = "/master";

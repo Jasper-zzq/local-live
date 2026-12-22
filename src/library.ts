@@ -8,7 +8,7 @@ export const emptyLibrary = (): Library => ({
   queue: [],
   volume: 0.7,
   mode: "list",
-  quality: "320k",
+  quality: "best",
 });
 export function uniqueTracks(tracks: Track[]) {
   return [...new Map(tracks.map((track) => [trackKey(track), track])).values()];
@@ -62,7 +62,8 @@ export function validateLibrary(input: unknown): Library {
     mode: ["sequence", "list", "single", "random"].includes(value.mode)
       ? value.mode
       : "list",
-    quality: value.quality === "128k" ? "128k" : "320k",
+    // The old 320k default was a preference, never a guarantee about the stream.
+    quality: value.quality === "128k" ? "128k" : "best",
   };
 }
 export function nextIndex(

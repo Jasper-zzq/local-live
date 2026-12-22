@@ -1,3 +1,4 @@
+import { newId } from "./id";
 /** Exclusive playback between same-origin tabs. The audio stops before releasing the lock. */
 interface Claim {
   owner: string;
@@ -26,7 +27,7 @@ export function createPlaybackFocus(
   platform = browserPlatform(),
 ) {
   const { channel, locks } = platform;
-  const id = platform.id || crypto.randomUUID();
+  const id = platform.id || newId();
   const now = platform.now || Date.now;
   let latest: Claim = { owner: "", at: 0 };
   let mine: Claim | null = null;

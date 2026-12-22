@@ -1,0 +1,9 @@
+{
+  "name": "Music Web 音乐室",
+  "short_name": "音乐室",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#171819",
+  "background_color": "#171819",
+  "icons": [{"src":"/room-icon.svg","sizes":"any","type":"image/svg+xml"}]
+}

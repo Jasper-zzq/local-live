@@ -7,6 +7,8 @@ import {
   normalizeLyric,
   parseLyric,
 } from "../src/lyric-matching.js";
+import { defaultLyricSources } from "../shared/lyric-sources.js";
+import { providers } from "../server/providers.js";
 const track = {
   source: "bilibili",
   id: "test",
@@ -30,7 +32,7 @@ test("原音源有歌词时不请求外部歌词源", async () => {
   assert.equal(result.raw, raw);
   assert.equal(result.source, "bilibili");
 });
-test("原音源失败后并行搜索默认三个歌词源，单源失败不阻塞自动匹配", async () => {
+test("原音源失败后并行搜索默认歌词源，单源失败不阻塞自动匹配", async () => {
   const started: string[] = [];
   const releases = new Map<string, () => void>();
   const pending = resolveLyrics(track, async (source, method) => {
@@ -44,10 +46,10 @@ test("原音源失败后并行搜索默认三个歌词源，单源失败不阻�
     return { rawLrc: raw };
   });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(started.sort(), ["geciqianxun", "geciwang", "lrclib"]);
+  assert.deepEqual(started.sort(), [...defaultLyricSources].sort());
   releases.forEach((release) => release());
   const result = await pending;
-  assert.equal(result.source, "geciqianxun");
+  assert.ok(result.source !== "geciwang" && defaultLyricSources.includes(result.source));
   assert.equal(result.raw, raw);
   assert.equal(result.failures.length, 1);
 });
@@ -95,7 +97,7 @@ test("空歌词进入补全，但同名不同歌手、翻唱和现场版不自�
   });
   assert.equal(gets, 0);
   assert.equal(result.raw, "");
-  assert.equal(result.candidates.length, 3);
+  assert.equal(result.candidates.length, defaultLyricSources.length);
 });
 test("手动搜索只列出候选，不自动替换现有歌词", async () => {
   let gets = 0;
@@ -109,7 +111,7 @@ test("手动搜索只列出候选，不自动替换现有歌词", async () => {
     { native: false, autoChoose: false, query: "示例歌曲" },
   );
   assert.equal(gets, 0);
-  assert.equal(result.candidates.length, 3);
+  assert.equal(result.candidates.length, defaultLyricSources.length);
   assert.equal(result.raw, "");
 });
 test("处理无换行LRC、多时间戳和纯文本，不制造不存在的时间轴", () => {
@@ -151,4 +153,63 @@ test("手动勾选只搜索指定源，已移除源不发请求，清空选择�
   calls.length = 0;
   await resolveLyrics(track, call, { native: false, sources: [] });
   assert.equal(calls.length, 0);
+});
+
+test("歌词搜索逐源显示，慢源的精确匹配不会挪动用户正在点的行", async () => {
+  let finish!: (data: unknown) => void;
+  const batches: string[][] = [];
+  const pending = resolveLyrics(track, async (source) => {
+    if (source === "geciwang") return new Promise((resolve) => { finish = resolve; });
+    return { data: [{ ...candidate, artist: "其他歌手" }, { ...candidate, artist: "其他歌手" }] };
+  }, {
+    native: false, autoChoose: false, sources: ["geciwang", "lrclib"],
+    onCandidates: (items) => batches.push(items.map((item) => item.source)),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(batches, [["lrclib"]]);
+  finish({ data: [candidate] });
+  const result = await pending;
+  assert.deepEqual(batches, [["lrclib"], ["lrclib", "geciwang"]]);
+  assert.equal(result.candidates[1].exactMatch, true);
+});
+
+test("本地文件和视频标题识别演唱者，优先选择时长接近的同步歌词", async () => {
+  const local = { ...track, source: "local", artist: "本地音频", title: "示例歌手 - 示例歌曲（官方 MV）.mp3", duration: 198 };
+  assert.equal(lyricQuery(local), "示例歌曲");
+  assert.equal(scoreCandidate({ ...track, title: "【4K】示例歌手《示例歌曲》", artist: "频道名称" },
+    { ...candidate, source: "geciwang" }).exactMatch, true);
+  const reads: number[] = [];
+  const result = await resolveLyrics(local, async (_, method, args) => {
+    if (method === "search") return { data: [
+      { ...candidate, id: 1, synced: true, duration: 225 },
+      { ...candidate, id: 2, duration: 198 },
+      { ...candidate, id: 3, synced: true, duration: 197 },
+    ] };
+    reads.push(args[0].id);
+    return { rawLrc: raw };
+  }, { sources: ["lrclib"] });
+  assert.deepEqual(reads, [3]);
+  assert.equal(result.matched, true);
+  assert.equal(result.raw, raw);
+});
+
+test("只有歌名时需要旁证，同名不同歌手、版本和超长时间轴不绑定", async () => {
+  const local = { ...track, source: "local", artist: "本地音频", duration: 198 };
+  const match = (items: object[], body = raw, sources = ["lrclib"]) =>
+    resolveLyrics(local, async (_, method) => method === "search" ? { data: items } : { rawLrc: body }, { sources });
+  assert.equal((await match([candidate])).raw, "");
+  assert.equal((await match([candidate], raw, ["geciwang", "lrclib"])).matched, true);
+  assert.equal((await match([{ ...candidate, duration: 197 }])).matched, true);
+  assert.equal((await match([{ ...candidate, duration: 197 }, { ...candidate, id: 2, artist: "另一歌手" }])).raw, "");
+  assert.equal((await match([{ ...candidate, duration: 197, title: "示例歌曲（现场版）" }])).raw, "");
+  assert.equal((await match([{ ...candidate, duration: 197 }], "[05:01]明显太长")).raw, "");
+});
+
+test("国内歌词源拒绝非白名单外部歌词链接", async () => {
+  const migu = await providers["migu-lyric"].plugin.getLyric({ id: "1", lrcUrl: "http://127.0.0.1:9999/secret.lrc" });
+  assert.equal(migu.rawLrc, "");
+  const qq = await providers["qq-lyric"].plugin.getLyric({ id: "../evil" });
+  assert.equal(qq.rawLrc, "");
+  const kw = await providers["kuwo-lyric"].plugin.getLyric({ id: "not-a-number" });
+  assert.equal(kw.rawLrc, "");
 });

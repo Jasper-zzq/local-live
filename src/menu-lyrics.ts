@@ -2,7 +2,7 @@ import { watch } from "vue";
 import type { MenuLyricsState } from "../server/menu-lyrics-state";
 
 export function connectMenuLyrics(read: () => MenuLyricsState) {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined" || !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) return () => {};
   const owner = crypto.randomUUID();
   let revision = 0;
   let closed = false;

@@ -10,8 +10,8 @@
     "file": "vendor/bilibili.cjs",
     "source": "https://gitee.com/maotoumao/MusicFreePlugins/raw/v0.1/dist/bilibili/index.js",
     "retrievedAt": "2026-10-30",
-    "localSha256": "3e49093f80d553d96439745891812c848388a32ae7dca346c1c3282748783be1",
-    "modified": false
+    "localSha256": "7bafa9e3327ea67bec385298aa3415b6a840d28a4d4f5cb069674d0996729935",
+    "modified": true
   },
   {
     "file": "vendor/geciwang.cjs",
@@ -31,15 +31,15 @@
     "file": "vendor/kuaishou.cjs",
     "source": "https://gitee.com/maotoumao/MusicFreePlugins/raw/v0.1/dist/kuaishou/index.js",
     "retrievedAt": "2026-10-30",
-    "localSha256": "6d5c776a52a5832f5927215605a52174f0c5e631ebff8d6a1edc5a60dcc680de",
-    "modified": false
+    "localSha256": "f48bda496cc1453e6d4aaaa59d662cf183b2e070ddbbc56129be624ab5329db8",
+    "modified": true
   },
   {
     "file": "vendor/maoerfm.cjs",
     "source": "https://gitee.com/maotoumao/MusicFreePlugins/raw/v0.1/dist/maoerfm/index.js",
     "retrievedAt": "2026-10-30",
-    "localSha256": "0eaf6335d85ae9d0d8908fdd159baac22a2881247435c4679e62a43e24121b7f",
-    "modified": false
+    "localSha256": "1605de389092d7736d8551b4b1f608d0723d5ec4ccf5d6b182d529dbfa8d5ea3",
+    "modified": true
   },
   {
     "file": "vendor/navidrome.cjs",
@@ -52,8 +52,8 @@
     "file": "vendor/yinyuetai.cjs",
     "source": "https://gitee.com/maotoumao/MusicFreePlugins/raw/v0.1/dist/yinyuetai/index.js",
     "retrievedAt": "2026-10-30",
-    "localSha256": "f87b15752659bd4882e70b71af0fb70af0a6b40078b21dc54caf793ff124d90d",
-    "modified": false
+    "localSha256": "c24899525aa90dca82b2571b1433d3bd1cec6e31e0a3f38bc7994065abc93aa0",
+    "modified": true
   },
   {
     "file": "vendor/webdav.cjs",
@@ -66,7 +66,7 @@
     "file": "vendor/youtube.cjs",
     "source": "https://gitee.com/maotoumao/MusicFreePlugins/raw/v0.1/dist/youtube/index.js",
     "retrievedAt": "2026-10-30",
-    "localSha256": "75b8a113b25793446a9a17d1308d29c60a1e1925b44c45ab3e72a804459fef5e",
-    "modified": false
+    "localSha256": "69ab65e5e76184ad65f0d5f5f55e37849abd167d95a056abb56ac74b89438f85",
+    "modified": true
   }
 ]

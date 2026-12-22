@@ -352,3 +352,136 @@ test("自动跳过等待期间手动选中另一首失败歌曲，取消旧续�
     assert.equal(player.loading.value, false);
   } finally { player.stop(); globalThis.fetch = original; }
 });
+
+test("跟听等待房主换曲，保留个人队列并按房主进度同步，退出后忽略迟到的进度", async () => {
+  const audio = player.audio as unknown as FakeAudio;
+  const host = { id: "host-1", avatar: 5, name: "房主" };
+  const shared = {
+    id: "track-1", title: "第一首", artist: "测试", url: "/api/room/audio/first", hls: false,
+    queue: ["第一首", "第二首"], index: 0, total: 2, queueStart: 0, hideTitle: false,
+    hideLyrics: false, lyrics: "[00:01]第一句", offset: 0.5, playing: false, position: 3,
+  };
+  library.queue = [a, b, c];
+  try {
+    player.receiveBroadcast(host, shared);
+    await tick();
+    assert.equal(audio.paused, true);
+    assert.equal(audio.currentTime, 3);
+    assert.equal(player.activeLyric.value, 0);
+    player.receiveClock({ position: 6, playing: true });
+    await until(() => player.playing.value && !player.loading.value);
+    assert.ok(Math.abs(audio.currentTime - 6) < 0.5);
+    assert.equal(player.broadcastSource.value, null);
+    player.receiveClock({ position: 8, playing: false });
+    assert.equal(audio.paused, true);
+    assert.equal(audio.currentTime, 8);
+    player.receiveBroadcast(host, { ...shared, hideLyrics: true, lyrics: "", title: "歌名已隐藏", hideTitle: true });
+    assert.equal(player.lyric.value, "");
+    assert.equal(player.current.value?.title, "歌名已隐藏");
+    audio.finish();
+    await tick();
+    assert.equal(player.current.value?.id, "track-1");
+    player.receiveBroadcast(host, null);
+    assert.equal(audio.src, "");
+    assert.equal(player.following.value?.id, host.id);
+    player.receiveBroadcast(host, { ...shared, id: "track-2", index: 1, url: "/api/room/audio/second", playing: true });
+    await until(() => player.playing.value);
+    assert.equal(audio.src, "/api/room/audio/second");
+    player.stop();
+    player.receiveClock({ position: 1, playing: true });
+    await tick();
+    assert.equal(audio.paused, true);
+    assert.equal(player.current.value, null);
+    assert.deepEqual(library.queue, [a, b, c]);
+  } finally { player.stop(); }
+});
+
+test("首档解码失败只降一级，播放中再次失败保留进度，所有档位用尽才报错", async () => {
+  const original = fetch;
+  const audio = player.audio as unknown as FakeAudio;
+  const { streamQuality } = await import("../src/stream-quality.js");
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json({
+      url: "https://example.com/b.mp3", format: "audio", bitrate: 320000, codec: "MP3",
+      fallbacks: [
+        { url: "https://example.com/medium", format: "audio", bitrate: 192000, codec: "AAC" },
+        { url: "https://example.com/low", format: "audio", bitrate: 96000, codec: "Opus" },
+      ],
+    });
+  };
+  try {
+    audio.rejectMode = "decode";
+    assert.equal(await player.playTrack(a, [a, b]), true);
+    assert.equal(audio.src, "https://example.com/medium");
+    assert.deepEqual(streamQuality.value, { bitrate: 192000, codec: "AAC" });
+    audio.currentTime = 6;
+    audio.fail();
+    await until(() => audio.src.endsWith("/low") && player.playing.value);
+    assert.equal(audio.currentTime, 6);
+    assert.equal(player.broadcastSource.value?.media, audio.src);
+    assert.equal(player.current.value?.id, a.id);
+    assert.equal(streamQuality.value.codec, "Opus");
+    assert.equal(calls, 1);
+    audio.fail();
+    await until(() => !!player.playbackError.value);
+    assert.equal(player.current.value?.id, a.id);
+    assert.deepEqual(streamQuality.value, {});
+    assert.equal(calls, 1);
+  } finally { audio.rejectMode = ""; player.stop(); globalThis.fetch = original; }
+});
+
+test("浏览器禁止自动播放时不尝试低音质，手动切歌不会被旧的降档覆盖", async () => {
+  const original = fetch;
+  const audio = player.audio as unknown as FakeAudio;
+  const { streamQuality } = await import("../src/stream-quality.js");
+  globalThis.fetch = async (_, opts) => {
+    const id = JSON.parse(String(opts?.body)).item.id;
+    return Response.json({ url: "https://example.com/" + id, format: "audio", bitrate: 256000,
+      codec: "AAC", fallbacks: [{ url: "https://example.com/backup", format: "audio" }] });
+  };
+  try {
+    audio.rejectMode = "permission";
+    assert.equal(await player.playTrack(a), false);
+    assert.match(player.playbackError.value, /自动播放/);
+    audio.rejectMode = "";
+    await player.playTrack(a);
+    audio.fail();
+    await player.playTrack(b);
+    await tick();
+    assert.equal(player.current.value?.id, b.id);
+    assert.equal(audio.src, "https://example.com/b");
+    assert.equal(streamQuality.value.bitrate, 256000);
+  } finally { audio.rejectMode = ""; player.stop(); globalThis.fetch = original; }
+});
+
+test("跟听播放失败只切换本地音质并同步时钟，保持跟听关系和个人队列", async () => {
+  const original = fetch;
+  const audio = player.audio as unknown as FakeAudio;
+  const { streamQuality } = await import("../src/stream-quality.js");
+  const host = { id: "host", name: "主持人", avatar: 0 };
+  const shared = {
+    id: "room-song", title: "播放中", artist: "测试", url: "/api/media/aaa", hls: false,
+    queue: [], index: 0, total: 1, queueStart: 0, hideTitle: false, hideLyrics: true, lyrics: "",
+    offset: 0, playing: true, position: 4,
+  };
+  globalThis.fetch = async () => Response.json({
+    bitrate: 256000, codec: "AAC", fallbacks: [{ url: "/api/media/bbb", format: "audio", bitrate: 96000, codec: "Opus" }],
+  });
+  try {
+    library.queue = [a];
+    player.receiveBroadcast(host, shared);
+    await until(() => player.playing.value);
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    await until(() => streamQuality.value.bitrate === 256000);
+    audio.fail();
+    await until(() => audio.src.endsWith("bbb") && player.playing.value);
+    assert.equal(streamQuality.value.codec, "Opus");
+    assert.deepEqual(library.queue, [a]);
+    assert.equal(player.following.value?.id, host.id);
+    assert.equal(player.broadcastSource.value, null);
+    player.receiveClock({ position: 7, playing: false });
+    assert.equal(audio.currentTime, 7);
+  } finally { player.stop(); globalThis.fetch = original; }
+});

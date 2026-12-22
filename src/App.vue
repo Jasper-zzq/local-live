@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { newId } from "./id";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import {
   Search,
   Heart,
@@ -9,14 +10,6 @@ import {
   Settings,
   Plus,
   Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  Volume2,
-  Repeat,
-  Repeat1,
-  Shuffle,
-  ListOrdered,
   X,
   Upload,
   Download,
@@ -24,7 +17,6 @@ import {
   ChevronLeft,
   ChevronRight,
   LoaderCircle,
-  Music2,
   AlertCircle,
   ArrowDownToLine,
   Trash2,
@@ -32,93 +24,132 @@ import {
   Headphones,
   RefreshCw,
   Check,
-  Menu,
-  MoreHorizontal,
   ExternalLink,
-  FileText,
   Server,
+  MessagesSquare,
+  PanelRightOpen,
+  PanelRightClose,
+  SlidersHorizontal,
+  House,
+  UserRound,
+  History,
+  Music2,
+  Maximize2,
+  Minimize2,
 } from "lucide-vue-next";
+import NowPlaying from "./NowPlaying.vue";
+import PlayQueue from "./PlayQueue.vue";
+import PlayerBar from "./PlayerBar.vue";
+import LyricsView from "./LyricsView.vue";
+import LyricResults from "./LyricResults.vue";
+import TrackList from "./TrackList.vue";
+import TrackCover from "./TrackCover.vue";
+import { artwork, coverFailed, modes, modeLabels, modeIcons } from "./presentation";
+import {
+  UiButton,
+  UiTabs,
+  UiSelect,
+  UiSwitch,
+  UiCheckbox,
+  UiChip,
+  UiModal,
+  type TabItem,
+  type SelectOption,
+} from "./ui";
+import { selectedLyricSources, setLyricSources } from "./lyric-preferences";
+import { lyricSources } from "../shared/lyric-sources";
 import type { Provider, Track } from "./types";
-import { sourceIds, sourceDefinitions } from "../shared/sources";
-import LyricTools from "./LyricTools.vue";
+import { sourceIds, sourceDefinitions, sheetSources, needsMatch } from "../shared/sources";
+import { matchedStream } from "./stream-quality";
+import ChatRoom from "./ChatRoom.vue";
+import RoomAvatar from "./RoomAvatar.vue";
+import RoomMembers from "./RoomMembers.vue";
+import GiftStage from "./GiftStage.vue";
+import { useRoom } from "./room";
 import { verifyRanking } from "./playable-ranking";
 import { api, call } from "./api";
+import { loadRecommendedPage, loadRecommendationTags, recommendationSources, type RecommendationTag } from "./recommendations";
 import { searchBatch, type SearchTask } from "./parallel-search";
-import {
-  library,
-  notify,
-  notification,
-  liked,
-  toggleLike,
-  applyImportedLibrary,
-  checkingLike,
-  addTracks,
-} from "./store";
+import { library, notify, notification, applyImportedLibrary, addTracks } from "./store";
 import { trackKey, uniqueTracks } from "./library";
-import { parsePlaylistBundle, parseLibraryBackup, serializeLibraryBackup, serializePlaylists, mergePlaylists } from "./playlist-json";
+import {
+  parsePlaylistBundle,
+  parseLibraryBackup,
+  serializeLibraryBackup,
+  serializePlaylists,
+  mergePlaylists,
+} from "./playlist-json";
 import { lyricBindings } from "./lyric-preferences";
 import { storeAudio } from "./local-audio";
 import {
   current,
-  playing,
-  loading,
-  time,
-  duration,
-  playbackError,
-  playTrack as startPlayback,
-  togglePlay,
-  next,
-  previous,
-  seek,
-  queueNext,
-  stop,
+  following,
+  queueHidden,
   lyric,
-  lyricLoading,
-  lyricError,
-  lyricLines,
-  activeLyric,
+  playing,
+  playbackError,
+  playTrack,
+  togglePlay,
+  stop,
   fetchLyric,
-  applyMatchedLyric,
-  seekLyric,
-  formatTime,
 } from "./player";
 
-const providers = ref<Provider[]>([]);
-const activeProviders = (items: Provider[]) =>
-  items.filter((p) => sourceIds.includes(p.id));
+const providers = shallowRef<Provider[]>([]);
+// LRCLIB is a search option, separate from the server's plugin registry.
+const lrclib = { id: "lrclib", name: "LRCLIB", searchTypes: ["lyric"], kind: "lyrics",
+  pluginName: "LRCLIB", configured: true, loadError: undefined };
+const searchProviders = computed(() => [...providers.value, lrclib]);
+const searchSourceIds = [...sourceIds, lrclib.id];
+const activeProviders = (items: Provider[]) => items.filter((p) => sourceIds.includes(p.id));
 const source = ref("bilibili");
-const provider = computed(() =>
-  providers.value.find((p) => p.id === source.value),
-);
+const provider = computed(() => searchProviders.value.find((p) => p.id === source.value));
 const page = ref("search");
+const room = useRoom(() => { immersive.value = false; openPanel("chat"); }, {
+  save: () => ({
+    view: snapshot(), input: keyword.value, panel: detailPanel.value, open: panelOpen.value,
+    roster: rosterOpen.value, studio: studio.value, immersive: immersive.value,
+  }),
+  restore(saved) {
+    for (const state of saved.view.states) state.loading = false;
+    restore(saved.view);
+    keyword.value = saved.input;
+    panelOpen.value = saved.open;
+    detailPanel.value = saved.panel;
+    rosterOpen.value = saved.roster;
+    studio.value = saved.studio;
+    immersive.value = saved.immersive;
+  },
+});
+async function logout() {
+  try {
+    const result = await fetch("/api/session", { method: "DELETE" });
+    if (!result.ok) throw new Error();
+    location.reload();
+  } catch {
+    notify("退出登录失败，请检查网络后重试");
+  }
+}
+const rosterOpen = ref(false);
 const activePlaylistId = ref("favorites");
-const activePlaylist = computed(() =>
-  library.playlists.find((p) => p.id === activePlaylistId.value),
-);
+const activePlaylist = computed(() => library.playlists.find((p) => p.id === activePlaylistId.value));
 const keyword = ref("");
 const searchType = ref("music");
 const parallelSearch = ref(false);
-const selectedSources = ref([...sourceIds]);
+const selectedSources = ref([...searchSourceIds]);
 try {
-  const preference = JSON.parse(
-    localStorage.getItem("music-web:search-preferences") || "null",
-  );
+  const preference = JSON.parse(localStorage.getItem("music-web:search-preferences") || "null");
   if (preference) {
     parallelSearch.value = preference.parallel === true;
     if (Array.isArray(preference.sources)) {
       const ids = [
         ...new Set(
-          preference.sources.filter(
-            (id: unknown) => typeof id === "string" && sourceIds.includes(id),
-          ),
+          preference.sources.filter((id: unknown) => typeof id === "string" && searchSourceIds.includes(id)),
         ),
       ] as string[];
       const known = Array.isArray(preference.knownSources)
         ? preference.knownSources
         : ["tx", "wy", "kw", "kg", "mg"];
-      selectedSources.value = [
-        ...new Set([...ids, ...sourceIds.filter((id) => !known.includes(id))]),
-      ];
+      selectedSources.value = [...new Set([...ids, ...searchSourceIds.filter((id) => !known.includes(id))])];
     }
   }
 } catch {
@@ -128,17 +159,19 @@ function selectSearchSources(mode: "all" | "clear" | "ready") {
   selectedSources.value =
     mode === "clear"
       ? []
-      : providers.value
+      : searchProviders.value
           .filter(
             (p) =>
               !p.loadError &&
-              (mode !== "ready" ||
-                (p.configured && p.searchTypes.includes(searchType.value))),
+              (mode !== "ready" || (p.configured && p.searchTypes.includes(searchType.value))),
           )
           .map((p) => p.id);
   saveSearchPreferences();
   if (!selectedSources.value.length) {
-    if (page.value === "search") navigate("search");
+    if (page.value === "search") {
+      navigate("search", undefined, true);
+      sourcePicker.value = true;
+    }
     return;
   }
   if (!availableSearchTypes.value.includes(searchType.value))
@@ -146,7 +179,6 @@ function selectSearchSources(mode: "all" | "clear" | "ready") {
   if (page.value === "search" && keyword.value.trim()) search();
 }
 const eventsConnected = ref(false);
-let providerEvents: EventSource | null = null;
 const providerConfigId = ref("");
 const providerConfigValues = ref<Record<string, string>>({});
 const savedSecrets = ref<string[]>([]);
@@ -160,13 +192,9 @@ const operationNames: Record<string, string> = {
   check: "检测",
   browse: "浏览",
 };
-const currentProvider = computed(() =>
-  providers.value.find((p) => p.id === current.value?.source),
-);
+const currentProvider = computed(() => providers.value.find((p) => p.id === current.value?.source));
 function latestActivity(p: Provider) {
-  return Object.values(p.activities || {}).sort(
-    (a, b) => b!.updatedAt - a!.updatedAt,
-  )[0];
+  return Object.values(p.activities || {}).sort((a, b) => b!.updatedAt - a!.updatedAt)[0];
 }
 function sourceStateText(p: Provider) {
   if (p.loadError) return "加载失败";
@@ -192,8 +220,7 @@ async function checkProvider(p: Provider) {
     notify((error as Error).message);
   } finally {
     checkingSources.value = checkingSources.value.filter((id) => id !== p.id);
-    if (!eventsConnected.value)
-      providers.value = activeProviders(await api("providers"));
+    if (!eventsConnected.value) providers.value = activeProviders(await api("providers"));
   }
 }
 async function checkAllProviders() {
@@ -220,10 +247,7 @@ async function saveSourceConfig() {
   configSaving.value = true;
   configError.value = "";
   try {
-    await api(
-      `providers/${providerConfigId.value}/config`,
-      providerConfigValues.value,
-    );
+    await api(`providers/${providerConfigId.value}/config`, providerConfigValues.value);
     providers.value = activeProviders(await api("providers"));
     notify("音源配置已保存");
     providerConfigId.value = "";
@@ -234,58 +258,17 @@ async function saveSourceConfig() {
   }
 }
 const lyricPreview = ref<Track | null>(null);
-const previewText = ref("");
-const previewError = ref("");
-const previewLoading = ref(false);
-const previewGeneration = ref(0);
 const playable = (track: Track) =>
-  track.source === "local" ||
-  Boolean(providers.value.find((p) => p.id === track.source)?.playable);
-const playableVisibleTracks = computed(() =>
-  visibleTracks.value.filter(playable),
-);
-async function playTrack(track: Track, queue?: Track[], options: Parameters<typeof startPlayback>[2] = {}) {
-  const originPage = page.value;
-  const navigationTicket = browseGeneration;
-  const started = await startPlayback(track, queue, options);
-  // Only this completed selection may navigate; browsing elsewhere cancels the redirect.
-  if (started && playing.value && current.value && trackKey(current.value) === trackKey(track) &&
-      page.value === originPage && browseGeneration === navigationTicket)
-    navigate("now-playing");
-}
+  track.source === "local" || needsMatch(track.source) || Boolean(providers.value.find((p) => p.id === track.source)?.playable);
+const playableVisibleTracks = computed(() => visibleTracks.value.filter(playable));
 async function activateTrack(track: Track, queue?: Track[]) {
   if (playable(track)) {
     await playTrack(track, queue?.filter(playable));
     return;
   }
-  const ticket = ++previewGeneration.value;
-  lyricPreview.value = track;
-  previewText.value = "";
-  previewError.value = "";
-  previewLoading.value = true;
+  if (!lyricSources.some((entry) => entry.id === track.source)) return notify("该音源已移除，请重新搜索");
   navigate("lyric-preview");
-  try {
-    const result = await call(track.source, "getLyric", [track]);
-    if (ticket === previewGeneration.value)
-      previewText.value = (result.rawLrc || "暂无歌词").replace(
-        /([^\n])(?=\[\d+:\d+)/g,
-        "$1\n",
-      );
-  } catch (error) {
-    if (ticket === previewGeneration.value)
-      previewError.value = (error as Error).message;
-  } finally {
-    if (ticket === previewGeneration.value) previewLoading.value = false;
-  }
-}
-function applyPreviewLyric() {
-  if (!lyricPreview.value) return;
-  applyMatchedLyric(
-    previewText.value,
-    lyricPreview.value.source,
-    lyricPreview.value.title,
-  );
-  navigate("now-playing");
+  lyricPreview.value = track;
 }
 const parallelActive = ref(false);
 const searchRun = ref({ query: "", type: "music" });
@@ -301,27 +284,17 @@ const searchStates = ref<
 >([]);
 const parallelErrors = computed(() =>
   searchStates.value.filter(
-    (state) =>
-      state.error &&
-      (!resultSourceFilter.value || state.source === resultSourceFilter.value),
+    (state) => state.error && (!resultSourceFilter.value || state.source === resultSourceFilter.value),
   ),
 );
 const availableSearchTypes = computed(() =>
   parallelSearch.value
     ? Object.keys(searchNames).filter((type) =>
-        providers.value.some(
-          (p) =>
-            selectedSources.value.includes(p.id) &&
-            p.searchTypes.includes(type),
+        searchProviders.value.some(
+          (p) => selectedSources.value.includes(p.id) && p.searchTypes.includes(type),
         ),
       )
     : provider.value?.searchTypes || [],
-);
-const lyricViewport = ref<HTMLElement>();
-const coverBackground = computed(() =>
-  current.value && artwork(current.value)
-    ? { backgroundImage: `url(${JSON.stringify(artwork(current.value))})` }
-    : {},
 );
 function saveSearchPreferences() {
   try {
@@ -330,7 +303,7 @@ function saveSearchPreferences() {
       JSON.stringify({
         parallel: parallelSearch.value,
         sources: selectedSources.value,
-        knownSources: sourceIds,
+        knownSources: searchSourceIds,
       }),
     );
   } catch {
@@ -343,19 +316,16 @@ function changeSearchMode() {
   if (!availableSearchTypes.value.includes(searchType.value))
     searchType.value = availableSearchTypes.value[0] || "music";
   if (keyword.value.trim()) search();
-  else navigate("search");
+  else resultType.value = searchType.value;
 }
 let sourceSelectionTimer: ReturnType<typeof setTimeout> | undefined;
 function scheduleSourceSearch() {
   clearTimeout(sourceSelectionTimer);
-  if (page.value === "search" && keyword.value.trim())
-    sourceSelectionTimer = setTimeout(search, 350);
+  if (page.value === "search" && keyword.value.trim()) sourceSelectionTimer = setTimeout(search, 350);
 }
 function changeSearchSource(id: string) {
   if (selectedSources.value.includes(id)) {
-    selectedSources.value = selectedSources.value.filter(
-      (source) => source !== id,
-    );
+    selectedSources.value = selectedSources.value.filter((source) => source !== id);
   } else selectedSources.value.push(id);
   saveSearchPreferences();
   if (!availableSearchTypes.value.includes(searchType.value))
@@ -369,43 +339,27 @@ async function parallelBatch(tasks: SearchTask[], ticket: number) {
     state.loading = true;
     state.error = "";
   }
-  await searchBatch(
-    tasks,
-    searchRun.value.query,
-    searchRun.value.type,
-    call,
-    (outcome) => {
-      if (ticket !== browseGeneration) return;
-      const state = searchStates.value.find(
-        (s) => s.source === outcome.source,
-      )!;
-      state.loading = false;
-      state.error = outcome.error;
-      if (!outcome.error) {
-        state.page = outcome.page;
-        state.count += outcome.items.length;
-        state.isEnd = outcome.isEnd;
-        results.value = uniqueTracks([
-          ...results.value,
-          ...normalize(outcome.items, outcome.source),
-        ]);
-      }
-      isEnd.value = searchStates.value.every(
-        (s) => s.isEnd || Boolean(s.error),
-      );
-    },
-  );
-  if (ticket === browseGeneration)
-    busy.value = searchStates.value.some((s) => s.loading);
+  await searchBatch(tasks, searchRun.value.query, searchRun.value.type, call, (outcome) => {
+    if (ticket !== browseGeneration) return;
+    const state = searchStates.value.find((s) => s.source === outcome.source)!;
+    state.loading = false;
+    state.error = outcome.error;
+    if (!outcome.error) {
+      state.page = outcome.page;
+      state.count += outcome.items.length;
+      state.isEnd = outcome.isEnd;
+      results.value = uniqueTracks([...results.value, ...normalize(outcome.items, outcome.source)]);
+    }
+    isEnd.value = searchStates.value.every((s) => s.isEnd || Boolean(s.error));
+  });
+  if (ticket === browseGeneration) busy.value = searchStates.value.some((s) => s.loading);
 }
 function parallelStart() {
   clearRankChecks();
   const ticket = ++browseGeneration;
   resultSourceFilter.value = null;
-  const sources = providers.value.filter(
-    (p) =>
-      selectedSources.value.includes(p.id) &&
-      p.searchTypes.includes(searchType.value),
+  const sources = searchProviders.value.filter(
+    (p) => selectedSources.value.includes(p.id) && p.searchTypes.includes(searchType.value),
   );
   parallelActive.value = true;
   request.value = null;
@@ -424,9 +378,7 @@ function parallelStart() {
   }));
   if (!sources.length) {
     busy.value = false;
-    error.value = selectedSources.value.length
-      ? "所选音源不支持此搜索类型"
-      : "请勾选至少一个音源";
+    error.value = selectedSources.value.length ? "所选音源不支持此搜索类型" : "请勾选至少一个音源";
     return;
   }
   void parallelBatch(
@@ -437,10 +389,7 @@ function parallelStart() {
 function retrySource(id: string) {
   const state = searchStates.value.find((s) => s.source === id);
   if (state && !state.loading)
-    void parallelBatch(
-      [{ source: id, page: state.page + 1 }],
-      browseGeneration,
-    );
+    void parallelBatch([{ source: id, page: state.page + 1 }], browseGeneration);
 }
 
 const searchNames: Record<string, string> = {
@@ -450,6 +399,81 @@ const searchNames: Record<string, string> = {
   artist: "歌手",
   lyric: "歌词",
 };
+const modeOptions: SelectOption[] = modes.map((m) => ({
+  value: m,
+  label: modeLabels[m],
+  icon: modeIcons[m],
+}));
+const qualityOptions: SelectOption[] = [
+  { value: "best", label: "最高可用音质" },
+  { value: "128k", label: "省流量" },
+];
+const artistTabItems: TabItem[] = [
+  { value: "music", label: "热门歌曲" },
+  { value: "album", label: "歌手专辑" },
+];
+const searchTabItems = computed<TabItem[]>(() =>
+  availableSearchTypes.value.map((type) => ({
+    value: type,
+    label: searchNames[type],
+  })),
+);
+const discoverTabItems = computed<TabItem[]>(() => [
+  { value: "rank", label: "排行榜" },
+  { value: "recommend", label: "推荐歌单", disabled: !canRecommend.value },
+]);
+const panelTabItems = computed<TabItem[]>(() => [
+  { value: "chat", label: "聊天室", badge: room.unread || undefined },
+  ...(!queueHidden.value ? [{ value: "queue", label: "队列" }] : []),
+  { value: "lyrics", label: "歌词" },
+  ...(currentProvider.value?.capabilities.includes("getMusicComments")
+    ? [{ value: "comments", label: "评论" }]
+    : []),
+]);
+const searchProviderOptions = computed<SelectOption[]>(() =>
+  searchProviders.value.map((p) => ({
+    value: p.id,
+    label: p.name,
+    disabled: Boolean(p.loadError),
+  })),
+);
+const recommendProviderOptions = computed<SelectOption[]>(() =>
+  recommendProviders.value.map((p) => ({ value: p.id, label: p.name })),
+);
+const recommendTagOptions = computed<SelectOption[]>(() => [
+  {
+    value: "",
+    label:
+      recommendId.value === "bili-list"
+        ? "华语音乐"
+        : recommendId.value === "kugou"
+          ? "飙升"
+          : "全部歌单",
+  },
+  ...tags.value.map((tag) => ({
+    value: String(tag.id),
+    label: String(tag.title ?? tag.id ?? ""),
+  })),
+]);
+const importProviderOptions = computed<SelectOption[]>(() =>
+  importProviders.value.map((p) => ({ value: p.id, label: p.name })),
+);
+const playlistTargetOptions = computed<SelectOption[]>(() =>
+  library.playlists.map((list) => ({
+    value: list.id,
+    label: list.name,
+    description: `${list.tracks.length} 首歌曲`,
+  })),
+);
+function onSearchTabChange(type: string) {
+  searchType.value = type;
+  if (keyword.value.trim()) search();
+  else resultType.value = type;
+}
+function onPanelTabChange(tab: string) {
+  if (tab === "chat") room.showMessages();
+  else openPanel(tab);
+}
 const results = ref<any[]>([]);
 const resultSourceFilter = ref<string | null>(null);
 const displayedResults = computed(() =>
@@ -459,22 +483,17 @@ const displayedResults = computed(() =>
 );
 const sourceResultCounts = computed(() => {
   const counts: Record<string, number> = {};
-  for (const item of results.value)
-    counts[item.source] = (counts[item.source] || 0) + 1;
+  for (const item of results.value) counts[item.source] = (counts[item.source] || 0) + 1;
   return counts;
 });
 const displayedResultsLoading = computed(() =>
   parallelActive.value && resultSourceFilter.value
-    ? Boolean(
-        searchStates.value.find((state) => state.source === resultSourceFilter.value)?.loading,
-      )
+    ? Boolean(searchStates.value.find((state) => state.source === resultSourceFilter.value)?.loading)
     : busy.value || rankChecking.value,
 );
 const hasMoreResults = computed(() => {
   if (parallelActive.value && resultSourceFilter.value) {
-    const state = searchStates.value.find(
-      (item) => item.source === resultSourceFilter.value,
-    );
+    const state = searchStates.value.find((item) => item.source === resultSourceFilter.value);
     return Boolean(state && !state.isEnd && !state.error);
   }
   return !isEnd.value && !rankPending.value.length && !rankChecking.value;
@@ -493,12 +512,12 @@ const request = ref<{
   title: string;
 } | null>(null);
 let browseGeneration = 0;
-const tags = ref<any[]>([]);
+const tags = ref<RecommendationTag[]>([]);
 const selectedTag = ref("");
 const artist = ref<any>(null);
 const artistType = ref("music");
 const mobileNav = ref(false);
-const detailPanel = ref("queue");
+
 const comments = ref<any[]>([]);
 const commentsLoading = ref(false);
 const commentsError = ref("");
@@ -510,8 +529,7 @@ async function loadComments() {
   comments.value = [];
   try {
     const data = await call(track.source, "getMusicComments", [track]);
-    if (current.value && trackKey(current.value) === trackKey(track))
-      comments.value = data.data || [];
+    if (current.value && trackKey(current.value) === trackKey(track)) comments.value = data.data || [];
   } catch (error) {
     if (current.value && trackKey(current.value) === trackKey(track))
       commentsError.value = (error as Error).message;
@@ -519,7 +537,7 @@ async function loadComments() {
     commentsLoading.value = false;
   }
 }
-const panelOpen = ref(false);
+
 const localInput = ref<HTMLInputElement>();
 const backupInput = ref<HTMLInputElement>();
 const playlistInput = ref<HTMLInputElement>();
@@ -527,11 +545,7 @@ const playlistImportBusy = ref(false);
 const localBusy = ref(false);
 const filter = ref("");
 const localTracks = computed(() =>
-  uniqueTracks(
-    library.playlists
-      .flatMap((p) => p.tracks)
-      .filter((t) => t.source === "local"),
-  ),
+  uniqueTracks(library.playlists.flatMap((p) => p.tracks).filter((t) => t.source === "local")),
 );
 const visibleTracks = computed<Track[]>(() => {
   let tracks =
@@ -544,16 +558,13 @@ const visibleTracks = computed<Track[]>(() => {
           : [];
   if (filter.value && (page.value === "playlist" || page.value === "local"))
     tracks = tracks.filter((t) =>
-      `${t.title} ${t.artist}`
-        .toLowerCase()
-        .includes(filter.value.toLowerCase()),
+      `${t.title} ${t.artist}`.toLowerCase().includes(filter.value.toLowerCase()),
     );
   return tracks;
 });
+const isLyricSearch = computed(() => page.value === "search" && resultType.value === "lyric");
 const isTrackView = computed(
-  () =>
-    ["playlist", "local"].includes(page.value) ||
-    ["music", "lyric"].includes(resultType.value),
+  () => ["playlist", "local"].includes(page.value) || ["music", "lyric"].includes(resultType.value),
 );
 const heading = computed(() =>
   page.value === "playlist"
@@ -564,48 +575,70 @@ const heading = computed(() =>
         ? "设置"
         : resultTitle.value,
 );
-const modes = ["sequence", "list", "single", "random"];
-const modeLabels: Record<string, string> = {
-  sequence: "顺序播放",
-  list: "歌单循环",
-  single: "单曲循环",
-  random: "随机播放",
-};
-const modeIcon = computed(
-  () =>
-    ({ sequence: ListOrdered, list: Repeat, single: Repeat1, random: Shuffle })[
-      library.mode
-    ] || ListOrdered,
+const favoritesCount = computed(
+  () => library.playlists.find((p) => p.id === "favorites")?.tracks.length || 0,
 );
-const has = (method: string) => provider.value?.capabilities.includes(method);
+const hubQuickTracks = computed(() => {
+  const pool = library.queue.length
+    ? library.queue
+    : library.playlists.find((p) => p.id === "favorites")?.tracks || [];
+  return pool.filter(playable).slice(0, 6);
+});
+const isCollectionHero = computed(
+  () =>
+    page.value === "playlist" ||
+    page.value === "local" ||
+    Boolean(artist.value) ||
+    Boolean(
+      request.value &&
+        ["getMusicSheetInfo", "getAlbumInfo", "getTopListDetail"].includes(request.value.method),
+    ),
+);
+const heroPrimaryCover = computed(() => {
+  if (artist.value && artwork(artist.value)) return artwork(artist.value);
+  const arg = request.value?.args?.[0];
+  if (arg && typeof arg === "object" && artwork(arg)) return artwork(arg);
+  return "";
+});
+const heroCollageCovers = computed(() => {
+  const covers: string[] = [];
+  for (const track of visibleTracks.value) {
+    const url = artwork(track);
+    if (url && !covers.includes(url)) covers.push(url);
+    if (covers.length >= 4) break;
+  }
+  return covers;
+});
+const ambientImage = computed(() => {
+  if (isCollectionHero.value) {
+    if (heroPrimaryCover.value) return heroPrimaryCover.value;
+    if (heroCollageCovers.value[0]) return heroCollageCovers.value[0];
+  }
+  if (current.value && artwork(current.value)) return artwork(current.value);
+  const firstResult = displayedResults.value[0];
+  if (firstResult && typeof firstResult === "object" && artwork(firstResult)) {
+    return artwork(firstResult);
+  }
+  return "";
+});
 const providerName = (id: string) =>
   id === "local"
     ? "本地音频"
-    : providers.value.find((p) => p.id === id)?.name ||
+    : searchProviders.value.find((p) => p.id === id)?.name ||
+      sheetSources.find(s => s.id === id)?.name ||
       sourceDefinitions.find((p) => p.id === id)?.name ||
       id ||
       "未知来源";
 function sourcePluginName(id: string) {
   const name = providerName(id);
   const plugin = providers.value.find((p) => p.id === id)?.pluginName || "";
-  const comparable = (value: string) =>
-    value.toLocaleLowerCase().replace(/\s+/g, "");
+  const comparable = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, "");
   return comparable(plugin) !== comparable(name) ? plugin : "";
 }
 function sourceLabel(id: string) {
   const plugin = sourcePluginName(id);
   return plugin ? `${providerName(id)} · ${plugin}` : providerName(id);
 }
-const artwork = (item: any) => {
-  const value = item.artwork || item.coverImg || item.avatar || "";
-  return typeof value === "string" && /^https?:\/\//.test(value)
-    ? value.replace("{size}", "400")
-    : "";
-};
-const coverFailed = (event: Event) => {
-  (event.target as HTMLImageElement).style.visibility = "hidden";
-};
-
 const rankPending = ref<Track[]>([]);
 const rankChecking = ref(false);
 const rankChecked = ref(0);
@@ -613,76 +646,488 @@ const rankFailed = ref(0);
 const rankNotice = ref("");
 let rankAbort: AbortController | null = null;
 function clearRankChecks() {
-  rankAbort?.abort(); rankAbort = null;
-  rankChecking.value = false; rankPending.value = [];
-  rankChecked.value = 0; rankFailed.value = 0; rankNotice.value = "";
+  rankAbort?.abort();
+  rankAbort = null;
+  rankChecking.value = false;
+  rankPending.value = [];
+  rankChecked.value = 0;
+  rankFailed.value = 0;
+  rankNotice.value = "";
 }
 async function showRankings() {
   error.value = "";
   const ticket = ++browseGeneration;
-  results.value = []; resultType.value = "rank"; resultTitle.value = "可听排行榜";
+  results.value = [];
+  resultType.value = "rank";
+  resultTitle.value = "可听排行榜";
   busy.value = true;
   const failures: string[] = [];
-  const sources = providers.value.filter((p) => p.playable && p.capabilities.includes("getTopLists"))
+  const sources = providers.value
+    .filter((p) => p.playable && p.capabilities.includes("getTopLists"))
     .sort((a, b) => Number(b.id === "bilibili") - Number(a.id === "bilibili"));
-  const groups = await Promise.all(sources.map(async (p) => {
-    try {
-      const data = await call(p.id, "getTopLists", []);
-      const items = (Array.isArray(data) ? data : data.data || []).flatMap((group: any) => group.data || [group]);
-      const musicBoards = p.id === "bilibili" ? items.filter((item: any) => item.title === "音乐")
-        : p.id === "audiomack" ? items.filter((item: any) => item.type === "trending" && item.url_slug !== "podcast") : items;
-      return normalize(musicBoards, p.id);
-    } catch (err) { failures.push(`${p.name}：${(err as Error).message}`); return []; }
-  }));
+  const groups = await Promise.all(
+    sources.map(async (p) => {
+      try {
+        const data = await call(p.id, "getTopLists", []);
+        const items = (Array.isArray(data) ? data : data.data || []).flatMap(
+          (group: any) => group.data || [group],
+        );
+        const musicBoards =
+          p.id === "bilibili"
+            ? items.filter((item: any) => item.title === "音乐")
+            : p.id === "audiomack"
+              ? items.filter((item: any) => item.type === "trending" && item.url_slug !== "podcast")
+              : items;
+        return normalize(musicBoards, p.id);
+      } catch (err) {
+        failures.push(`${p.name}：${(err as Error).message}`);
+        return [];
+      }
+    }),
+  );
   if (ticket !== browseGeneration) return;
-  results.value = groups.flat(); busy.value = false;
+  results.value = groups.flat();
+  busy.value = false;
   rankNotice.value = failures.join("；") || "进入榜单后检查播放资源，只展示通过检查的歌曲。";
   if (!results.value.length) error.value = "当前没有可读取的榜单，请稍后重试或搜索其他来源。";
 }
 async function checkNextRankBatch() {
   if (rankChecking.value || !rankPending.value.length) return;
   const ticket = browseGeneration;
-  const controller = new AbortController(); rankAbort = controller;
-  const batch = rankPending.value.splice(0, 20);
-  const previous = [...results.value];
-  const checkedBefore = rankChecked.value, failedBefore = rankFailed.value;
+  const controller = new AbortController();
+  rankAbort = controller;
   rankChecking.value = true;
   const valid = () => ticket === browseGeneration && !controller.signal.aborted;
   try {
-    await verifyRanking(batch, (track) => api("check-track", {
-      source: track.source, item: track, quality: library.quality,
-    }, controller.signal), valid, (passed, checked, failed) => {
-      results.value = uniqueTracks([...previous, ...passed]);
-      rankChecked.value = checkedBefore + checked; rankFailed.value = failedBefore + failed;
-    });
-    if (valid()) rankNotice.value = results.value.length
-      ? "列表仅含本次资源检查通过的歌曲；播放时仍可能受网络和上游限制。"
-      : "本批歌曲未通过播放检查，可继续检查后续歌曲或更换榜单。";
-  } finally { if (valid()) rankChecking.value = false; }
+    let rounds = 0;
+    do {
+      const batch = rankPending.value.splice(0, 20);
+      const previous = [...results.value];
+      const checkedBefore = rankChecked.value,
+        failedBefore = rankFailed.value;
+      await verifyRanking(
+        batch,
+        (track) =>
+          api(
+            "check-track",
+            {
+              source: track.source,
+              item: track,
+              quality: library.quality,
+            },
+            controller.signal,
+          ),
+        valid,
+        (passed, checked, failed) => {
+          results.value = uniqueTracks([...previous, ...passed]);
+          rankChecked.value = checkedBefore + checked;
+          rankFailed.value = failedBefore + failed;
+        },
+      );
+      rounds++;
+    } while (valid() && !results.value.length && rankPending.value.length && rounds < 2);
+    if (valid())
+      rankNotice.value = results.value.length
+        ? "已自动移除不可听曲目，列表仅保留通过播放检测的歌曲。"
+        : rankPending.value.length
+          ? "本批歌曲未通过播放检查，可继续检查后续歌曲。"
+          : "当前列表未找到可播放歌曲，可切换其他歌单或榜单。";
+  } finally {
+    if (valid()) rankChecking.value = false;
+  }
 }
-function navigate(target: string, playlistId?: string) {
+const mainView = ref<HTMLElement>();
+const searchInput = ref<HTMLInputElement>();
+const immersive = ref(false);
+const fullScreen = ref(false);
+let previousPanel = false;
+function onFullScreen() {
+  if (fullScreen.value && !document.fullscreenElement) panelOpen.value = previousPanel && wide.value;
+  fullScreen.value = !!document.fullscreenElement;
+}
+async function toggleFullScreen() {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+    previousPanel = panelOpen.value;
+    await document.documentElement.requestFullscreen();
+    panelOpen.value = false;
+  } catch {
+    notify("浏览器未能切换全屏");
+  }
+}
+const canFullScreen = document.fullscreenEnabled;
+watch(immersive, (active) => {
+  if (!active && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+});
+const sourcePicker = ref(false);
+const desktop = matchMedia("(min-width: 1101px)");
+const phone = matchMedia("(max-width: 760px)");
+const wide = ref(desktop.matches);
+const mobile = ref(phone.matches);
+const chatHeight = ref<number>();
+function syncViewport() {
+  const viewport = window.visualViewport;
+  chatHeight.value =
+    mobile.value && viewport && viewport.height < window.innerHeight - 80 ? viewport.height : undefined;
+}
+const panelOpen = ref(wide.value);
+const detailPanel = ref("chat");
+watch([queueHidden, detailPanel], ([hidden, panel]) => {
+  if (hidden && panel === "queue") detailPanel.value = "chat";
+});
+const compactRows = ref(false);
+const studio = ref(false);
+const recent = ref<string[]>([]);
+const historyKey = "music-web:search-history";
+const importSource = ref("");
+const draggingFiles = ref(false);
+const localProgress = ref("");
+try {
+  const stored = JSON.parse(localStorage.getItem(historyKey) || "[]");
+  if (Array.isArray(stored)) recent.value = stored.filter((v) => typeof v === "string").slice(0, 8);
+  compactRows.value = localStorage.getItem("music-web:compact") === "1";
+} catch {
+  /* Preferences are optional. */
+}
+function remember(query?: string) {
+  recent.value = query ? [query, ...recent.value.filter((q) => q !== query)].slice(0, 8) : [];
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(recent.value));
+  } catch {
+    /* Session only. */
+  }
+}
+watch(compactRows, (value) => {
+  try {
+    localStorage.setItem("music-web:compact", value ? "1" : "0");
+  } catch {
+    /* Session only. */
+  }
+});
+watch(
+  [detailPanel, panelOpen, rosterOpen],
+  () => {
+    if (!panelOpen.value) rosterOpen.value = false;
+    room.open = panelOpen.value && detailPanel.value === "chat" && !rosterOpen.value;
+  },
+  { immediate: true },
+);
+watch(following, (host) => {
+  if (host) {
+    rosterOpen.value = false;
+    studio.value = false;
+  }
+  if (!host && !current.value) immersive.value = false;
+});
+function mediaChanged() {
+  wide.value = desktop.matches;
+  mobile.value = phone.matches;
+  syncViewport();
+  panelOpen.value = wide.value;
+  rosterOpen.value = mobileNav.value = false;
+}
+function closeLayers() {
+  mobileNav.value = false;
+  immersive.value = false;
+  sourcePicker.value = false;
+  if (!wide.value) panelOpen.value = false;
+}
+function openPanel(tab: string) {
+  mobileNav.value = false;
+  rosterOpen.value = false;
+  panelOpen.value = true;
+  showPanel(tab);
+}
+function pickSong() {
+  closeLayers();
+  navigate("search");
+  if (searchType.value !== "music") {
+    source.value = "bilibili";
+    if (parallelSearch.value && !availableSearchTypes.value.includes("music")) parallelSearch.value = false;
+    searchType.value = "music";
+    if (resultType.value !== "music") clearSearch();
+  }
+  void nextTick(() => {
+    searchInput.value?.focus();
+    searchInput.value?.select();
+  });
+}
+function openMembers(showStudio = false) {
+  openPanel("chat");
+  studio.value = showStudio && !following.value;
+  rosterOpen.value = true;
+}
+function togglePlayer() {
+  if (!immersive.value && !current.value) return;
+  immersive.value = !immersive.value;
+  mobileNav.value = false;
+  if (!wide.value) panelOpen.value = false;
+  else if (immersive.value && panelOpen.value && !rosterOpen.value && detailPanel.value !== "comments")
+    openPanel("queue");
+}
+let gesture: { x: number; y: number } | null = null;
+function touchStart(event: TouchEvent) {
+  const touch = event.touches[0];
+  gesture = mobile.value && immersive.value ? { x: touch.clientX, y: touch.clientY } : null;
+}
+function touchEnd(event: TouchEvent) {
+  if (!gesture) return;
+  const touch = event.changedTouches[0];
+  if (touch.clientY - gesture.y > 60 && Math.abs(touch.clientX - gesture.x) < 50)
+    immersive.value = false;
+  gesture = null;
+}
+const isSearch = computed(
+  () =>
+    page.value === "search" && !artist.value && (!request.value || request.value.method === "search"),
+);
+const recommendProviders = computed(() => recommendationSources(providers.value));
+const canRecommend = computed(() => recommendProviders.value.length > 0);
+const recommendedSheets = computed(() => page.value === "recommend" && resultType.value === "sheet");
+const recommendId = ref("");
+const recommendNotice = ref("");
+let recommendAbort: AbortController | undefined;
+const hasRank = computed(() =>
+  providers.value.some((p) => p.playable && p.capabilities.includes("getTopLists")),
+);
+const importProviders = computed(() =>
+  providers.value.filter((p) => p.capabilities.includes("importMusicSheet")),
+);
+const selectedImport = computed(() => importProviders.value.find((p) => p.id === importSource.value));
+function changeLyrics(id: string, event: Event) {
+  const target = event.target as HTMLInputElement;
+  try {
+    setLyricSources(
+      target.checked
+        ? [...selectedLyricSources.value, id]
+        : selectedLyricSources.value.filter((item) => item !== id),
+    );
+  } catch (error) {
+    target.checked = !target.checked;
+    notify((error as Error).message);
+  }
+}
+function dropAudio(event: DragEvent) {
+  draggingFiles.value = false;
+  if (!localBusy.value && event.dataTransfer?.files.length)
+    void importFiles([...event.dataTransfer.files]);
+}
+
+// Keep a bounded set of in-memory pages. Songs and playlists stay in the library.
+function snapshot() {
+  return {
+    page: page.value,
+    playlist: activePlaylistId.value,
+    scroll: mainView.value?.scrollTop || 0,
+    keyword:
+      request.value?.method === "search"
+        ? request.value.args[0]
+        : parallelActive.value
+          ? searchRun.value.query
+          : keyword.value,
+    filter: filter.value,
+    type: resultType.value,
+    title: resultTitle.value,
+    results: results.value,
+    request: request.value,
+    artist: artist.value,
+    artistType: artistType.value,
+    tags: tags.value,
+    selectedTag: selectedTag.value,
+    recommendId: recommendId.value,
+    recommendNotice: recommendNotice.value,
+    searchType:
+      isSearch.value && (request.value || parallelActive.value) ? resultType.value : searchType.value,
+    source: request.value?.method === "search" ? request.value.source : source.value,
+    pageNo: pageNo.value,
+    isEnd: isEnd.value,
+    error: error.value,
+    parallel: parallelActive.value,
+    states: searchStates.value,
+    run: searchRun.value,
+    sourceFilter: resultSourceFilter.value,
+    rankPending: rankPending.value,
+    rankChecked: rankChecked.value,
+    rankFailed: rankFailed.value,
+    rankNotice: rankNotice.value,
+    preview: lyricPreview.value,
+    pending: busy.value || rankChecking.value,
+  };
+}
+type View = ReturnType<typeof snapshot>;
+const history = ref<View[]>([]);
+const future = ref<View[]>([]);
+const cache = new Map<string, View>();
+function viewKey(target: string, id = activePlaylistId.value) {
+  return target === "playlist" ? target + ":" + id : target;
+}
+function cacheablePage() {
+  if (page.value === "recommend") return recommendedSheets.value;
+  return page.value !== "search" || isSearch.value;
+}
+function rememberPage() {
+  const view = snapshot();
+  if (!view.pending) {
+    if (cacheablePage()) {
+      if (cache.size >= 20 && !cache.has(viewKey(view.page))) {
+        const oldest = cache.keys().next().value;
+        if (oldest) cache.delete(oldest);
+      }
+      cache.set(viewKey(view.page), view);
+    }
+    history.value.push(view);
+    if (history.value.length > 20) history.value.shift();
+  }
+  future.value = [];
+}
+function scrollTo(y = 0) {
+  void nextTick(() => {
+    if (mainView.value) mainView.value.scrollTop = y;
+  });
+}
+function cancelBrowse() {
+  recommendAbort?.abort();
   clearRankChecks();
   clearTimeout(sourceSelectionTimer);
-  resultSourceFilter.value = null;
   browseGeneration++;
-  parallelActive.value = false;
   busy.value = false;
+}
+function restore(view: View) {
+  closeLayers();
+  cancelBrowse();
+  page.value = view.page;
+  activePlaylistId.value = view.playlist;
+  keyword.value = view.keyword;
+  filter.value = view.filter;
+  resultType.value = view.type;
+  resultTitle.value = view.title;
+  results.value = view.results;
+  request.value = view.request;
+  artist.value = view.artist;
+  artistType.value = view.artistType;
+  if (view.page === "recommend") {
+    tags.value = view.tags;
+    selectedTag.value = view.selectedTag;
+    recommendId.value = view.recommendId || view.request?.source || "";
+    recommendNotice.value = view.recommendNotice || "";
+  }
+  pageNo.value = view.pageNo;
+  isEnd.value = view.isEnd;
+  error.value = view.error;
+  if (view.page === "search") {
+    searchType.value = view.searchType;
+    if (view.request?.method === "search" || view.parallel) parallelSearch.value = view.parallel;
+    source.value = view.source;
+  }
+  parallelActive.value = view.parallel;
+  searchStates.value = view.states;
+  searchRun.value = view.run;
+  resultSourceFilter.value = view.sourceFilter;
+  rankPending.value = view.rankPending;
+  rankChecked.value = view.rankChecked;
+  rankFailed.value = view.rankFailed;
+  rankNotice.value = view.rankNotice;
+  if (view.page === "lyric-preview") lyricPreview.value = view.preview;
+  scrollTo(view.scroll);
+}
+function travel(back: boolean) {
+  if (immersive.value) {
+    togglePlayer();
+    return;
+  }
+  const stack = back ? history.value : future.value;
+  while (stack.length) {
+    const view = stack.pop()!;
+    if (view.page === "playlist" && !library.playlists.some((p) => p.id === view.playlist)) continue;
+    const now = snapshot();
+    if (!now.pending) {
+      (back ? future.value : history.value).push(now);
+      const key = viewKey(now.page);
+      if (cache.has(key) && cacheablePage()) cache.set(key, now);
+    }
+    restore(view);
+    break;
+  }
+}
+function navigate(target: string, playlistId?: string, reset = false) {
+  closeLayers();
+  const key = viewKey(target, playlistId);
+  if (!reset && key === viewKey(page.value) && (target !== "search" || isSearch.value)) {
+    if (target === "recommend" && !recommendedSheets.value) {
+      const list = cache.get(key);
+      if (list?.type === "sheet") return restore(list);
+      reset = true;
+    } else if (target === "rank" && resultType.value !== "rank") reset = true;
+    else return;
+  }
+  rememberPage();
+  const cached = cache.get(key);
+  if (!reset && cached && target !== "lyric-preview") {
+    restore(cached);
+    return;
+  }
+  cancelBrowse();
+  resultSourceFilter.value = null;
+  parallelActive.value = false;
   error.value = "";
-  mobileNav.value = false;
   filter.value = "";
   artist.value = null;
   request.value = null;
   isEnd.value = true;
+  results.value = [];
+  resultType.value = searchType.value;
   page.value = target;
   if (playlistId) activePlaylistId.value = playlistId;
-  if (target === "search") {
-    resultTitle.value = "搜索音乐";
-    results.value = [];
-    resultType.value = searchType.value;
-    request.value = null;
-  }
+  if (target === "search") resultTitle.value = "搜索音乐";
   if (target === "rank") void showRankings();
   if (target === "recommend") void recommendations();
+  scrollTo();
+}
+function clearSearch() {
+  navigate("search", undefined, true);
+  keyword.value = "";
+  searchInput.value?.focus();
+}
+function changeSource() {
+  searchType.value = availableSearchTypes.value.includes(searchType.value)
+    ? searchType.value
+    : availableSearchTypes.value[0] || "music";
+  if (keyword.value.trim() && !parallelSearch.value) search();
+  else resultType.value = searchType.value;
+}
+function expandTrack(track: Track) {
+  if (current.value && trackKey(current.value) === trackKey(track) && !immersive.value) togglePlayer();
+}
+function onKeyboard(event: KeyboardEvent) {
+  if (event.isComposing || document.querySelector("dialog[open]")) return;
+  if (event.key === "Escape") {
+    if (document.fullscreenElement) return;
+    if (rosterOpen.value) rosterOpen.value = false;
+    else if (sourcePicker.value) sourcePicker.value = false;
+    else if (mobileNav.value) mobileNav.value = false;
+    else if (panelOpen.value && !wide.value) panelOpen.value = false;
+    else if (immersive.value) togglePlayer();
+    else if (panelOpen.value) panelOpen.value = false;
+    return;
+  }
+  const target = event.target as HTMLElement;
+  if (
+    ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY"].includes(target.tagName) ||
+    target.isContentEditable
+  )
+    return;
+  if (event.code === "Space") {
+    event.preventDefault();
+    if (!event.repeat) void togglePlay();
+  }
+  if (event.key === "/" || (event.key === "k" && (event.metaKey || event.ctrlKey))) {
+    event.preventDefault();
+    closeLayers();
+    void nextTick(() => searchInput.value?.focus());
+  }
 }
 function normalize(items: any[], src: string) {
   return items.filter(Boolean).map((item) => ({
@@ -700,8 +1145,14 @@ async function browse(
   append = false,
   explicitSource = source.value,
 ) {
-  rankAbort?.abort(); rankChecking.value = false; rankPending.value = [];
-  if (!append) { rankChecked.value = 0; rankFailed.value = 0; }
+  rankAbort?.abort();
+  rankChecking.value = false;
+  rankPending.value = [];
+  if (!append) {
+    rankChecked.value = 0;
+    rankFailed.value = 0;
+    isEnd.value = true;
+  }
   const ticket = ++browseGeneration;
   parallelActive.value = false;
   resultSourceFilter.value = null;
@@ -717,20 +1168,20 @@ async function browse(
   try {
     const result = await call(explicitSource, method, args);
     if (ticket !== browseGeneration) return;
-    let items = Array.isArray(result)
-      ? result
-      : result.musicList || result.data || [];
+    let items = Array.isArray(result) ? result : result.musicList || result.data || [];
     if (type === "rank")
       items = items.flatMap((group: any) =>
         Array.isArray(group.data)
           ? group.data.map((item: any) => ({ ...item, group: group.title }))
           : [group],
       );
-    const normalized = normalize(items, explicitSource);
-    if (method === "getTopListDetail") {
+    const normalized = normalize(items, explicitSource === "bili-list" ? "bilibili" : explicitSource);
+    if (method === "getMusicSheetInfo" && result._trackIds)
+      request.value.args[0] = { ...args[0], _trackIds: result._trackIds };
+    if (method === "getTopListDetail" || method === "getMusicSheetInfo") {
       rankPending.value = normalized;
       if (!append) results.value = [];
-      isEnd.value = result.isEnd !== false;
+      isEnd.value = typeof result.isEnd === "boolean" ? result.isEnd : true;
       busy.value = false;
       await checkNextRankBatch();
       return;
@@ -739,13 +1190,9 @@ async function browse(
     isEnd.value =
       typeof result.isEnd === "boolean"
         ? result.isEnd
-        : method === "search" ||
-            method === "getRecommendSheetsByTag" ||
-            method === "getArtistWorks"
+        : method === "search" || method === "getArtistWorks"
           ? items.length < 20
           : true;
-    if (method === "getMusicSheetInfo" && result._trackIds)
-      request.value.args[0] = { ...args[0], _trackIds: result._trackIds };
   } catch (err) {
     if (ticket === browseGeneration) error.value = (err as Error).message;
   } finally {
@@ -755,6 +1202,14 @@ async function browse(
 function search() {
   clearTimeout(sourceSelectionTimer);
   if (!keyword.value.trim()) return;
+  if (mobile.value) searchInput.value?.blur();
+  rememberPage();
+  if (!wide.value) panelOpen.value = false;
+  filter.value = "";
+  clearRankChecks();
+  immersive.value = false;
+  remember(keyword.value.trim());
+  scrollTo();
   page.value = "search";
   artist.value = null;
   mobileNav.value = false;
@@ -770,7 +1225,14 @@ function search() {
   );
 }
 function retry() {
-  if (page.value === "rank" && resultType.value === "rank") { void showRankings(); return; }
+  if (recommendedSheets.value) {
+    void recommendations(recommendId.value, currentTag(), results.value.length ? pageNo.value + 1 : 1);
+    return;
+  }
+  if (page.value === "rank" && resultType.value === "rank") {
+    void showRankings();
+    return;
+  }
   if (request.value) {
     const r = request.value;
     const args = [...r.args];
@@ -780,7 +1242,6 @@ function retry() {
         "getAlbumInfo",
         "getArtistWorks",
         "getMusicSheetInfo",
-        "getRecommendSheetsByTag",
       ].includes(r.method)
     )
       args[1] = 1;
@@ -789,11 +1250,21 @@ function retry() {
 }
 async function more() {
   if (busy.value || rankChecking.value) return;
-  if (rankPending.value.length) { await checkNextRankBatch(); return; }
+  if (recommendedSheets.value) {
+    await recommendations(recommendId.value, currentTag(), pageNo.value + 1);
+    return;
+  }
+  if (rankPending.value.length) {
+    await checkNextRankBatch();
+    return;
+  }
   if (parallelActive.value) {
     const tasks = searchStates.value
       .filter(
-        (s) => !s.isEnd && !s.error && !s.loading &&
+        (s) =>
+          !s.isEnd &&
+          !s.error &&
+          !s.loading &&
           (!resultSourceFilter.value || s.source === resultSourceFilter.value),
       )
       .map((s) => ({ source: s.source, page: s.page + 1 }));
@@ -805,38 +1276,77 @@ async function more() {
   const args = [...r.args];
   const nextPage = pageNo.value + 1;
   args[1] = nextPage;
-  await browse(r.method, args, r.type, r.title, true, r.source);
-  if (!error.value) pageNo.value = nextPage;
+  const pending = browse(r.method, args, r.type, r.title, true, r.source);
+  const ticket = browseGeneration;
+  await pending;
+  if (!error.value && ticket === browseGeneration) pageNo.value = nextPage;
 }
-async function recommendations() {
-  tags.value = [];
-  selectedTag.value = "";
-  resultTitle.value = "推荐歌单";
-  results.value = [];
-  resultType.value = "sheet";
-  if (!has("getRecommendSheetsByTag")) {
-    error.value = "该插件未提供推荐歌单功能";
-    return;
-  }
+function currentTag() {
+  return tags.value.find(t => String(t.id) === selectedTag.value) || {};
+}
+// A refresh can interrupt the first request before there is a list to restore.
+watch([recommendedSheets, canRecommend], ([visible, ready]) => {
+  if (visible && ready && !busy.value && !request.value && !error.value)
+    void recommendations(recommendId.value || undefined, currentTag());
+});
+async function recommendations(
+  id = recommendId.value || recommendProviders.value[0]?.id || "",
+  tag: RecommendationTag = {},
+  number = 1,
+) {
+  recommendAbort?.abort();
+  const controller = new AbortController();
+  recommendAbort = controller;
   const ticket = ++browseGeneration;
+  const active = () => ticket === browseGeneration && !controller.signal.aborted;
   busy.value = true;
-  try {
-    const data = await call(source.value, "getRecommendSheetTags");
-    if (ticket !== browseGeneration) return;
-    tags.value = (data.data || []).flatMap((g: any) => g.data || [g]);
-    await browse("getRecommendSheetsByTag", [{}, 1], "sheet", "推荐歌单");
-  } catch (err) {
-    if (ticket === browseGeneration) {
-      error.value = (err as Error).message;
-      busy.value = false;
-    }
+  error.value = "";
+  recommendNotice.value = "";
+  if (id !== recommendId.value) tags.value = [];
+  recommendId.value = id;
+  if (number === 1) {
+    request.value = null;
+    results.value = [];
+    pageNo.value = 1;
+    isEnd.value = true;
+    resultTitle.value = "推荐歌单";
+    resultType.value = "sheet";
+    selectedTag.value = String(tag.id ?? "");
   }
-}
-function chooseTag() {
-  const tag = tags.value.find((t) => String(t.id) === selectedTag.value) || {};
-  void browse("getRecommendSheetsByTag", [tag, 1], "sheet", "推荐歌单");
+  try {
+    const feed = await loadRecommendedPage(recommendProviders.value,
+      { source: id, tag, page: number }, controller.signal);
+    if (!active()) return;
+    const actual = feed.source.id;
+    if (actual !== id) {
+      tags.value = [];
+      selectedTag.value = "";
+      recommendId.value = actual;
+      recommendNotice.value = `${providerName(id)} 暂不可用，已切换到 ${feed.source.name}`;
+      scrollTo();
+    }
+    const previous = feed.page > 1 ? results.value : [];
+    const seen = new Set(previous.map(s => String(s.id)));
+    const items = normalize(feed.items, actual).filter(s => !seen.has(String(s.id)));
+    results.value = [...previous, ...items];
+    pageNo.value = feed.page;
+    isEnd.value = feed.isEnd || !items.length;
+    request.value = { source: actual, method: "getRecommendSheetsByTag", args: [feed.tag, feed.page],
+      type: "sheet", title: "推荐歌单" };
+    busy.value = false;
+    if (!tags.value.length && feed.page === 1) {
+      const options = await loadRecommendationTags(feed.source, controller.signal);
+      if (active()) tags.value = options;
+    }
+  } catch (err) {
+    if (!active()) return;
+    error.value = (err as Error).message;
+    busy.value = false;
+  }
 }
 function openResult(item: any) {
+  rememberPage();
+  scrollTo();
   const type = resultType.value;
   if (type === "artist") {
     artist.value = item;
@@ -845,42 +1355,14 @@ function openResult(item: any) {
     return;
   }
   artist.value = null;
-  if (type === "rank")
-    void browse(
-      "getTopListDetail",
-      [item],
-      "music",
-      item.title,
-      false,
-      item.source,
-    );
+  if (type === "rank") void browse("getTopListDetail", [item], "music", item.title, false, item.source);
   else if (type === "album")
-    void browse(
-      "getAlbumInfo",
-      [item, 1],
-      "music",
-      item.title,
-      false,
-      item.source,
-    );
+    void browse("getAlbumInfo", [item, 1], "music", item.title, false, item.source);
   else if (type === "sheet") {
-    if (
-      providers.value
-        .find((p) => p.id === item.source)
-        ?.capabilities.includes("getMusicSheetInfo")
-    )
-      void browse(
-        "getMusicSheetInfo",
-        [item, 1],
-        "music",
-        item.title,
-        false,
-        item.source,
-      );
-    else
-      notify(
-        "该插件只支持搜索此类歌单；请使用「导入在线歌单」和平台分享码导入",
-      );
+    if (recommendProviders.value.some(p => p.id === item.source && p.capabilities.includes("getMusicSheetInfo")) ||
+        providers.value.find((p) => p.id === item.source)?.capabilities.includes("getMusicSheetInfo"))
+      void browse("getMusicSheetInfo", [item, 1], "music", item.title, false, item.source);
+    else notify("该插件只支持搜索此类歌单；请使用「导入在线歌单」和平台分享码导入");
   }
 }
 function artistWorks(type: string) {
@@ -894,21 +1376,7 @@ function artistWorks(type: string) {
     artist.value.source,
   );
 }
-watch(source, () => {
-  if (
-    !parallelSearch.value &&
-    !provider.value?.searchTypes.includes(searchType.value)
-  )
-    searchType.value = provider.value?.searchTypes[0] || "music";
-  if (page.value === "rank") navigate("rank");
-  else if (page.value === "recommend") navigate("recommend");
-  else if (page.value === "search" && !parallelSearch.value) {
-    navigate("search");
-    if (keyword.value.trim()) search();
-  }
-});
-
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref<InstanceType<typeof UiModal>>();
 const dialogType = ref("");
 const dialogTitle = ref("");
 const formName = ref("");
@@ -923,7 +1391,7 @@ function closeDialog() {
     favoriteBatchController.value.abort();
     favoriteBatchController.value = null;
     dialogBusy.value = false;
-    notify("收藏检查已取消，已加入的歌曲保留");
+    notify(dialogType.value === "import" ? "歌单导入检测已取消" : "收藏检查已取消，已加入的歌曲保留");
   }
   dialog.value?.close();
 }
@@ -931,6 +1399,9 @@ const dialogError = ref("");
 const pendingTracks = ref<Track[]>([]);
 function openDialog(type: string, tracks: Track[] = []) {
   dialogType.value = type;
+  importSource.value = importProviders.value.some((p) => p.id === source.value)
+    ? source.value
+    : importProviders.value[0]?.id || "";
   dialogError.value = "";
   dialogBusy.value = false;
   dialogTitle.value =
@@ -948,7 +1419,7 @@ function openDialog(type: string, tracks: Track[] = []) {
   importValue.value = "";
   formTarget.value = "favorites";
   pendingTracks.value = tracks;
-  dialog.value?.showModal();
+  void nextTick(() => dialog.value?.showModal());
 }
 async function submitDialog() {
   if (dialogBusy.value) return;
@@ -959,7 +1430,7 @@ async function submitDialog() {
     return;
   }
   if (dialogType.value === "create") {
-    const id = crypto.randomUUID();
+    const id = newId();
     library.playlists.push({ id, name, tracks: [] });
     navigate("playlist", id);
   } else if (
@@ -975,51 +1446,75 @@ async function submitDialog() {
     try {
       await addTracks(formTarget.value, [...pendingTracks.value], {
         signal: controller.signal,
-        progress: (done, total) => { favoriteBatchProgress.value = `检查收藏 ${done} / ${total}`; },
+        progress: (done, total) => {
+          favoriteBatchProgress.value = `检查收藏 ${done} / ${total}`;
+        },
       });
     } finally {
       if (favoriteBatchController.value === controller) {
-        dialogBusy.value = false; favoriteBatchController.value = null;
+        dialogBusy.value = false;
+        favoriteBatchController.value = null;
       }
     }
     if (controller.signal.aborted) return;
-  } else if (
-    dialogType.value === "delete" &&
-    activePlaylist.value?.id !== "favorites"
-  ) {
-    library.playlists = library.playlists.filter(
-      (p) => p.id !== activePlaylistId.value,
-    );
+  } else if (dialogType.value === "delete" && activePlaylist.value?.id !== "favorites") {
+    library.playlists = library.playlists.filter((p) => p.id !== activePlaylistId.value);
     navigate("playlist", "favorites");
   } else if (dialogType.value === "import") {
     if (!importValue.value.trim()) {
       dialogError.value = "请输入歌单链接或分享码";
       return;
     }
+    const controller = new AbortController();
+    favoriteBatchController.value = controller;
     dialogBusy.value = true;
+    favoriteBatchProgress.value = "正在读取歌单…";
     try {
-      const data = await call(source.value, "importMusicSheet", [
-        importValue.value.trim(),
-      ]);
-      const tracks = normalize(
-        Array.isArray(data) ? data : data.musicList || [],
-        source.value,
+      const data = await call(importSource.value, "importMusicSheet", [importValue.value.trim()], controller.signal);
+      const candidates = uniqueTracks(normalize(Array.isArray(data) ? data : data.musicList || [], importSource.value));
+      if (!candidates.length) throw new Error("未获取到歌曲，请确认链接与当前音源匹配");
+      let playableTracks: Track[] = [];
+      await verifyRanking(
+        candidates,
+        (track) =>
+          api(
+            "check-track",
+            { source: track.source, item: track, quality: library.quality },
+            controller.signal,
+          ),
+        () => !controller.signal.aborted,
+        (passed, checked) => {
+          playableTracks = passed;
+          favoriteBatchProgress.value = `检测可听歌曲 ${checked} / ${candidates.length}`;
+        },
       );
-      if (!tracks.length)
-        throw new Error("未获取到歌曲，请确认链接与当前音源匹配");
-      const id = crypto.randomUUID();
-      library.playlists.push({ id, name, tracks: uniqueTracks(tracks) });
+      if (controller.signal.aborted) return;
+      if (!playableTracks.length) throw new Error("该歌单内没有通过可听检测的歌曲");
+      const removed = candidates.length - playableTracks.length;
+      const id = newId();
+      library.playlists.push({ id, name, tracks: playableTracks });
       navigate("playlist", id);
+      if (removed > 0) notify(`已导入 ${playableTracks.length} 首可听歌曲，自动移除 ${removed} 首不可听曲目`);
+    } catch (err) {
+      if (!controller.signal.aborted) dialogError.value = (err as Error).message;
+      return;
+    } finally {
+      if (favoriteBatchController.value === controller) {
+        dialogBusy.value = false;
+        favoriteBatchController.value = null;
+        favoriteBatchProgress.value = "";
+      }
+    }
+  } else if (dialogType.value === "restore" && backup.value) {
+    try {
+      applyImportedLibrary(backup.value.library, backup.value.lyricBindings);
     } catch (err) {
       dialogError.value = (err as Error).message;
       return;
-    } finally {
-      dialogBusy.value = false;
     }
-  } else if (dialogType.value === "restore" && backup.value) {
-    try { applyImportedLibrary(backup.value.library, backup.value.lyricBindings); }
-    catch (err) { dialogError.value = (err as Error).message; return; }
     stop();
+    cache.clear();
+    history.value = future.value = [];
     backup.value = null;
     navigate("playlist", "favorites");
     notify("备份已恢复");
@@ -1033,13 +1528,22 @@ function removeTrack(track: Track) {
     );
 }
 function exportBackup() {
-  try { downloadJson(serializeLibraryBackup(library, lyricBindings.value), "music-web-backup"); }
-  catch (err) { notify((err as Error).message); }
+  try {
+    downloadJson(serializeLibraryBackup(library, lyricBindings.value), "music-web-backup");
+  } catch (err) {
+    notify((err as Error).message);
+  }
 }
 function exportPlaylist() {
   if (!activePlaylist.value) return;
-  try { downloadJson(serializePlaylists([activePlaylist.value], lyricBindings.value), activePlaylist.value.name); }
-  catch (err) { notify((err as Error).message); }
+  try {
+    downloadJson(
+      serializePlaylists([activePlaylist.value], lyricBindings.value),
+      activePlaylist.value.name,
+    );
+  } catch (err) {
+    notify((err as Error).message);
+  }
 }
 function downloadJson(json: string, name: string) {
   const blob = new Blob([json], {
@@ -1061,11 +1565,17 @@ async function importPlaylistJson(event: Event) {
     if (file.size > 10 * 1024 * 1024) throw new Error("歌单文件不能超过 10 MB");
     const incoming = parsePlaylistBundle(await file.text());
     const playlists = incoming.playlists;
-    applyImportedLibrary({ ...library, playlists: mergePlaylists(library.playlists, playlists) },
-      incoming.lyricBindings === undefined ? undefined : { ...lyricBindings.value, ...incoming.lyricBindings });
+    applyImportedLibrary(
+      { ...library, playlists: mergePlaylists(library.playlists, playlists) },
+      incoming.lyricBindings === undefined
+        ? undefined
+        : { ...lyricBindings.value, ...incoming.lyricBindings },
+    );
     navigate("playlist", playlists[0].id);
     const hasLocal = playlists.some((list) => list.tracks.some((track) => track.source === "local"));
-    notify(`已导入 ${playlists.length} 个歌单及 ${Object.keys(incoming.lyricBindings || {}).length} 首歌词关联，保留已有歌曲${hasLocal ? "；JSON 不含本地音频文件" : ""}`);
+    notify(
+      `已导入 ${playlists.length} 个歌单及 ${Object.keys(incoming.lyricBindings || {}).length} 首歌词关联，保留已有歌曲${hasLocal ? "；JSON 不含本地音频文件" : ""}`,
+    );
   } catch (err) {
     notify((err as Error).message);
   } finally {
@@ -1091,16 +1601,19 @@ async function readBackup(event: Event) {
 async function importLocal(event: Event) {
   const input = event.target as HTMLInputElement;
   const files = [...(input.files || [])];
+  input.value = "";
+  await importFiles(files);
+}
+async function importFiles(files: File[]) {
+  if (!files.length || localBusy.value) return;
   localBusy.value = true;
   const tracks: Track[] = [];
   try {
     for (const file of files) {
-      if (
-        !file.type.startsWith("audio/") &&
-        !/\.(mp3|wav|flac|m4a|ogg|aac|opus)$/i.test(file.name)
-      )
+      if (!file.type.startsWith("audio/") && !/\.(mp3|wav|flac|m4a|ogg|aac|opus)$/i.test(file.name))
         continue;
       const id = `${file.name}:${file.size}:${file.lastModified}`;
+      localProgress.value = "正在导入 " + (tracks.length + 1) + " / " + files.length;
       await storeAudio(id, file);
       tracks.push({
         id,
@@ -1121,10 +1634,11 @@ async function importLocal(event: Event) {
         library.playlists.push(p);
       }
       p.tracks = uniqueTracks([...p.tracks, ...tracks]);
-      navigate("local");
+      navigate("local", undefined, true);
     }
+    if (!tracks.length && !notification.value) notify("未找到支持的音频文件");
     localBusy.value = false;
-    input.value = "";
+    localProgress.value = "";
   }
 }
 async function refreshInfo() {
@@ -1138,53 +1652,6 @@ async function refreshInfo() {
     notify((err as Error).message);
   }
 }
-function closeTrackMenus() {
-  document
-    .querySelectorAll<HTMLDetailsElement>(".track-menu[open]")
-    .forEach((menu) => {
-      menu.open = false;
-    });
-}
-function toggleTrackMenu(event: MouseEvent) {
-  const menu = (event.currentTarget as HTMLElement).closest("details");
-  if (!menu) return;
-  const open = !menu.open;
-  closeTrackMenus();
-  menu.open = open;
-}
-function dismissTrackMenus(event: MouseEvent) {
-  if (
-    !(event.target instanceof Element) ||
-    !event.target.closest(".track-menu")
-  ) {
-    closeTrackMenus();
-  }
-}
-function keyboard(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    const menu =
-      document.querySelector<HTMLDetailsElement>(".track-menu[open]");
-    if (menu) {
-      event.preventDefault();
-      closeTrackMenus();
-      menu.querySelector("summary")?.focus();
-      return;
-    }
-  }
-  const target = event.target as HTMLElement;
-  if (
-    ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY"].includes(
-      target.tagName,
-    ) ||
-    target.isContentEditable ||
-    dialog.value?.open
-  )
-    return;
-  if (event.code === "Space") {
-    event.preventDefault();
-    void togglePlay();
-  }
-}
 watch(
   () => current.value && trackKey(current.value),
   () => {
@@ -1196,149 +1663,138 @@ watch(
       detailPanel.value === "comments"
     )
       detailPanel.value = "queue";
-    reloadLyrics();
+    if (!following.value && !lyric.value) reloadLyrics(true);
     if (detailPanel.value === "comments") void loadComments();
   },
 );
-watch([activeLyric, () => lyricLines.value.length, page], async () => {
-  if (page.value !== "now-playing") return;
-  await nextTick();
-  const viewport = lyricViewport.value;
-  const line = viewport?.querySelector<HTMLElement>("[data-active='true']");
-  if (viewport && line)
-    viewport.scrollTo({
-      top: line.offsetTop - viewport.clientHeight / 2 + line.clientHeight / 2,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
-});
-function reloadLyrics() {
+function reloadLyrics(defer = false) {
   void fetchLyric({
+    defer,
     native: Boolean(currentProvider.value?.capabilities.includes("getLyric")),
   });
 }
 function showPanel(panel: string) {
   detailPanel.value = panel;
-  if (
-    panel === "lyrics" &&
-    current.value &&
-    !lyric.value &&
-    !lyricLoading.value
-  )
-    reloadLyrics();
   if (panel === "comments" && current.value) void loadComments();
 }
-onMounted(async () => {
-  window.addEventListener("keydown", keyboard);
-  document.addEventListener("click", dismissTrackMenus);
-  try {
-    providers.value = activeProviders(await api("providers"));
-    saveSearchPreferences();
-    providerEvents = new EventSource("/api/providers/events");
-    providerEvents.addEventListener("providers", (event) => {
+// Only views displaying live diagnostics need the room-wide provider activity feed.
+watch(() => page.value === "sources" || (isSearch.value && sourcePicker.value && parallelSearch.value),
+  (visible, _, cleanup) => {
+    if (!visible) return;
+    const events = new EventSource("/api/providers/events");
+    events.addEventListener("providers", (event) => {
       try {
-        providers.value = activeProviders(
-          JSON.parse((event as MessageEvent).data),
-        );
+        providers.value = activeProviders(JSON.parse(event.data));
         eventsConnected.value = true;
       } catch {
         eventsConnected.value = false;
       }
     });
-    providerEvents.onerror = () => {
+    events.onerror = () => { eventsConnected.value = false; };
+    cleanup(() => {
+      events.close();
       eventsConnected.value = false;
-    };
+    });
+  },
+);
+onMounted(async () => {
+  document.addEventListener("fullscreenchange", onFullScreen);
+  window.addEventListener("keydown", onKeyboard);
+  desktop.addEventListener("change", mediaChanged);
+  phone.addEventListener("change", mediaChanged);
+  window.visualViewport?.addEventListener("resize", syncViewport);
+  syncViewport();
+  try {
+    providers.value = activeProviders(await api("providers"));
+    saveSearchPreferences();
   } catch (err) {
     error.value = `本地服务连接失败：${(err as Error).message}`;
   }
 });
 onUnmounted(() => {
+  recommendAbort?.abort();
   rankAbort?.abort();
   favoriteBatchController.value?.abort();
-  window.removeEventListener("keydown", keyboard);
-  document.removeEventListener("click", dismissTrackMenus);
-  providerEvents?.close();
+  document.removeEventListener("fullscreenchange", onFullScreen);
+  window.removeEventListener("keydown", onKeyboard);
+  desktop.removeEventListener("change", mediaChanged);
+  phone.removeEventListener("change", mediaChanged);
+  window.visualViewport?.removeEventListener("resize", syncViewport);
+  clearTimeout(sourceSelectionTimer);
 });
 watch(playing, (value) => {
-  if (value && current.value && current.value.source !== "local")
+  if (value && !following.value && current.value && !["request", "local"].includes(current.value.source))
     void api("playback-report", {
-      source: current.value.source,
+      source: matchedStream.value?.source ?? current.value.source,
       state: "playing",
     }).catch(() => {});
 });
 watch(playbackError, (value) => {
   if (
+    !following.value &&
     current.value &&
-    current.value.source !== "local" &&
+    !["request", "local"].includes(current.value.source) &&
     /^(音频加载失败|流媒体播放失败)/.test(value)
   )
     void api("playback-report", {
-      source: current.value.source,
+      source: matchedStream.value?.source ?? current.value.source,
       state: "error",
     }).catch(() => {});
 });
 </script>
 
 <template>
-  <div class="app-shell">
+  <div
+    class="app-shell"
+    :style="{ height: chatHeight ? chatHeight + 'px' : undefined }"
+    :class="{
+      immersive,
+      'with-panel': panelOpen,
+      'compact-rows': compactRows,
+      'mobile-menu-open': mobileNav,
+      'studio-open': panelOpen && rosterOpen && studio,
+      'chat-following': room.open && following,
+    }"
+  >
     <aside class="sidebar" :class="{ expanded: mobileNav }">
-      <a class="brand" href="#" @click.prevent="navigate('search')"
-        ><Disc3 :size="29" /><span
-          >MUSIC<span class="brand-light">WEB</span><i></i></span
-      ></a>
-      <button
-        class="mobile-menu icon-button"
-        aria-label="展开导航"
-        @click="mobileNav = !mobileNav"
-      >
-        <Menu />
-      </button>
+      <a class="brand" href="#" @click.prevent="navigate('search')">
+        <span class="brand-mark"><Disc3 :size="19" /></span>
+        <span>Music<span class="brand-light">Web</span></span>
+      </a>
+      <div v-if="mobile && room.me" class="profile-line">
+        <RoomAvatar :avatar="room.me.avatar" />
+        <div>
+          <strong>{{ room.me.name }}</strong
+          ><small>{{ room.me.ip }}</small>
+        </div>
+        <UiButton variant="ghost" size="sm" @click="openMembers(true)">
+          {{ following ? "在线用户" : "我的演播厅" }}
+        </UiButton>
+      </div>
       <div class="nav-body">
         <nav aria-label="音乐导航">
-          <button
-            :class="{ active: page === 'now-playing' }"
-            :disabled="!current"
-            @click="navigate('now-playing')"
-          >
-            <Headphones />正在播放
-          </button>
-          <button
-            :class="{ active: page === 'search' }"
-            @click="navigate('search')"
-          >
+          <button :class="{ active: page === 'search' }" @click="navigate('search')">
             <Search />搜索音乐
           </button>
-          <button
-            :class="{ active: page === 'rank' }"
-            :disabled="!has('getTopLists')"
-            @click="navigate('rank')"
-          >
+          <button :class="{ active: page === 'rank' }" :disabled="!hasRank" @click="navigate('rank')">
             <Radio />排行榜
           </button>
           <button
             :class="{ active: page === 'recommend' }"
-            :disabled="!has('getRecommendSheetsByTag')"
+            :disabled="!canRecommend"
             @click="navigate('recommend')"
           >
             <Disc3 />推荐歌单
           </button>
-          <button
-            :class="{ active: page === 'local' }"
-            @click="navigate('local')"
-          >
-            <Headphones />本地音乐
+          <button :class="{ active: page === 'local' }" @click="navigate('local')">
+            <Music2 />本地音乐
           </button>
         </nav>
         <div class="nav-heading">
           <span>我的歌单</span
-          ><button
-            class="icon-button small"
-            aria-label="新建歌单"
-            @click="openDialog('create')"
-          >
+          ><UiButton variant="icon" size="xs" aria-label="新建歌单" @click="openDialog('create')">
             <Plus :size="16" />
-          </button>
+          </UiButton>
         </div>
         <nav class="playlists" aria-label="我的歌单">
           <button
@@ -1362,187 +1818,206 @@ watch(playbackError, (value) => {
           <button :disabled="playlistImportBusy" @click="playlistInput?.click()">
             <Upload />{{ playlistImportBusy ? "导入中…" : "导入 JSON 歌单" }}
           </button>
-          <button
-            :disabled="!has('importMusicSheet')"
-            @click="openDialog('import')"
-          >
+          <button :disabled="!importProviders.length" @click="openDialog('import')">
             <ArrowDownToLine />导入在线歌单
           </button>
-          <button
-            :class="{ active: page === 'sources' }"
-            @click="navigate('sources')"
-          >
+          <button :class="{ active: page === 'sources' }" @click="navigate('sources')">
             <Server />音源管理
           </button>
-          <button
-            :class="{ active: page === 'settings' }"
-            @click="navigate('settings')"
-          >
+          <button :class="{ active: page === 'settings' }" @click="navigate('settings')">
             <Settings />设置
           </button>
         </div>
       </div>
     </aside>
 
-    <div class="workspace">
-      <header class="topbar">
-        <form class="search-box" @submit.prevent="search">
-          <Search :size="19" /><input
-            v-model="keyword"
-            aria-label="搜索关键词"
-            placeholder="歌曲、专辑、歌手…"
-            maxlength="200"
-          /><button type="submit" aria-label="搜索">
-            <ChevronRight :size="19" />
-          </button>
-        </form>
-        <button
-          class="icon-button import-shortcut"
-          title="导入本地音频"
-          aria-label="导入本地音频"
-          @click="localInput?.click()"
-        >
-          <Upload :size="20" />
-        </button>
-      </header>
-      <main :class="{ 'immersive-main': page === 'now-playing' }">
-        <section v-if="page === 'now-playing'" class="now-playing-view">
-          <div
-            class="cover-backdrop"
-            :style="coverBackground"
-            aria-hidden="true"
-          ></div>
-          <div class="cover-shade" aria-hidden="true"></div>
-          <div class="lyrics-header">
-            <button
-              class="icon-button"
-              aria-label="返回搜索"
-              @click="navigate('search')"
+    <div
+      class="workspace"
+      @dragover.prevent="draggingFiles = !!$event.dataTransfer?.types.includes('Files')"
+      @dragleave.self="draggingFiles = false"
+      @drop.prevent="dropAudio"
+    >
+      <div
+        v-if="!immersive"
+        class="ambient-glow"
+        :class="{ 'ambient-default': !ambientImage }"
+        :style="ambientImage ? { backgroundImage: 'url(' + JSON.stringify(ambientImage) + ')' } : undefined"
+        aria-hidden="true"
+      ></div>
+      <div class="dropzone" v-if="draggingFiles" @dragleave="draggingFiles = false">
+        <Upload />松开导入本地音频
+      </div>
+      <header class="topbar" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
+        <template v-if="immersive">
+          <UiButton variant="ghost" size="sm" class="collapse-player" @click="togglePlayer">
+            <ChevronLeft :size="18" />返回{{ isSearch && results.length ? "搜索结果" : "列表" }}
+          </UiButton>
+          <span class="playing-heading">正在播放</span>
+        </template>
+        <template v-else>
+          <div class="history-buttons">
+            <UiButton
+              variant="icon"
+              size="md"
+              aria-label="后退"
+              :disabled="!history.length"
+              @click="travel(true)"
             >
-              <ChevronLeft :size="22" />
-            </button>
-            <div>
-              <h1>{{ current?.title || "正在播放" }}</h1>
-              <p>
-                {{ current?.artist
-                }}<span v-if="current?.album"> · {{ current.album }}</span
-                ><span v-if="currentProvider">
-                  · {{ currentProvider.name }} /
-                  {{ currentProvider.pluginName }}</span
-                >
-              </p>
-            </div>
-            <button
-              v-if="current"
-              class="icon-button"
-              :class="{ loved: liked(current) }"
-              :aria-label="liked(current) ? '取消喜欢当前歌曲' : '喜欢当前歌曲'"
-              :aria-pressed="liked(current)"
-              :disabled="checkingLike(current)"
-              :aria-busy="checkingLike(current)"
-              @click="toggleLike(current)"
+              <ChevronLeft :size="20" />
+            </UiButton>
+            <UiButton
+              variant="icon"
+              size="md"
+              aria-label="前进"
+              :disabled="!future.length"
+              @click="travel(false)"
             >
-              <LoaderCircle v-if="checkingLike(current)" class="spin" :size="22" />
-              <Heart v-else
-                :size="22"
-                :fill="liked(current) ? 'currentColor' : 'none'"
-              />
-            </button>
+              <ChevronRight :size="20" />
+            </UiButton>
           </div>
-          <LyricTools />
-          <div
-            ref="lyricViewport"
-            class="scrolling-lyrics"
-            aria-label="滚动歌词"
+          <form class="search-box" @submit.prevent="search">
+            <button type="submit" aria-label="搜索"><Search :size="18" /></button>
+            <input
+              ref="searchInput"
+              v-model="keyword"
+              aria-label="搜索关键词"
+              placeholder="搜索歌曲、专辑、歌手…"
+              maxlength="200"
+              enterkeyhint="search"
+            />
+            <button v-if="keyword" type="button" aria-label="清空搜索" @click="clearSearch">
+              <X :size="17" />
+            </button>
+          </form>
+          <UiButton
+            variant="icon"
+            size="md"
+            class="import-shortcut"
+            aria-label="导入本地音频"
+            title="导入本地音频"
+            @click="localInput?.click()"
           >
-            <div v-if="lyricLoading && !lyricLines.length" class="lyric-empty">
-              <LoaderCircle class="spin" :size="25" /><span>正在获取歌词</span>
-            </div>
-            <div v-else-if="!lyricLines.length" class="lyric-empty">
-              <Music2 :size="32" /><span>{{ lyricError || "暂无歌词" }}</span
-              ><button v-if="current" @click="reloadLyrics">重试</button>
-            </div>
-            <template v-else
-              ><button
-                v-for="(line, index) in lyricLines"
-                :key="index"
-                :data-active="index === activeLyric"
-                :class="{ 'current-lyric': index === activeLyric }"
-                :disabled="line.time < 0 || !duration"
-                @click="seekLyric(line.time)"
-              >
-                {{ line.text || "♪" }}
-              </button></template
-            >
-          </div>
-        </section>
-        <template v-else-if="page === 'sources'">
+            <Upload :size="18" />
+          </UiButton>
+          <UiButton
+            v-if="isSearch"
+            variant="icon"
+            size="md"
+            class="mobile-filters"
+            :active="sourcePicker"
+            aria-label="音源筛选"
+            @click="
+              sourcePicker = !sourcePicker;
+              scrollTo();
+            "
+          >
+            <SlidersHorizontal :size="19" />
+          </UiButton>
+        </template>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          class="chat-toggle"
+          :active="room.open"
+          aria-label="聊天室"
+          :title="room.status"
+          @click="room.showMessages()"
+        >
+          <Headphones :size="18" />一起听<span v-if="room.unread" class="unread">{{
+            room.unread
+          }}</span>
+        </UiButton>
+        <UiButton
+          v-if="immersive && canFullScreen"
+          variant="icon"
+          size="md"
+          :aria-label="fullScreen ? '退出全屏' : '全屏'"
+          @click="toggleFullScreen"
+        >
+          <Minimize2 v-if="fullScreen" :size="18" /><Maximize2 v-else :size="18" />
+        </UiButton>
+        <UiButton
+          variant="icon"
+          size="md"
+          class="panel-toggle"
+          :aria-label="panelOpen ? '收起右栏' : '展开右栏'"
+          @click="panelOpen = !panelOpen"
+        >
+          <PanelRightClose v-if="panelOpen" :size="18" /><PanelRightOpen v-else :size="18" />
+        </UiButton>
+      </header>
+      <NowPlaying
+        v-if="immersive"
+        :provider="currentProvider"
+        @reload="reloadLyrics"
+        @refresh="refreshInfo"
+        @touchstart.passive="
+          ($event.target as HTMLElement).closest('.record-info') && touchStart($event)
+        "
+        @touchend.passive="touchEnd"
+      />
+      <main ref="mainView" v-show="!immersive" class="browse-view">
+        <template v-if="page === 'sources'">
           <div class="page-heading">
             <div>
-              <h1>音源管理<span class="title-dot">.</span></h1>
+              <h1>音源管理</h1>
               <div class="heading-meta">
                 <span>{{ providers.length }} 个插件</span
-                ><span>{{
-                  eventsConnected ? "状态实时更新" : "连接状态更新中…"
-                }}</span>
+                ><span>{{ eventsConnected ? "状态实时更新" : "连接状态更新中…" }}</span>
               </div>
             </div>
-            <button
-              :disabled="checkingSources.length > 0"
-              @click="checkAllProviders"
-            >
-              <RefreshCw
-                :size="16"
-                :class="{ spin: checkingSources.length > 0 }"
-              />全部检测
-            </button>
+            <UiButton :loading="checkingSources.length > 0" @click="checkAllProviders">
+              <RefreshCw v-if="!checkingSources.length" :size="15" />全部检测
+            </UiButton>
           </div>
           <div class="source-manager-toolbar">
-            <span>参与并行搜索：{{ selectedSources.length }} 个</span
-            ><button @click="selectSearchSources('all')">全选</button
-            ><button @click="selectSearchSources('clear')">全不选</button
-            ><button @click="selectSearchSources('ready')">
-              选择已配置音源
-            </button>
+            <span>参与并行搜索 {{ selectedSources.length }} 个</span
+            ><UiButton size="xs" @click="selectSearchSources('all')">全选</UiButton
+            ><UiButton size="xs" @click="selectSearchSources('clear')">全不选</UiButton
+            ><UiButton size="xs" @click="selectSearchSources('ready')">选择已配置音源</UiButton>
+          </div>
+          <div class="setting-row">
+            <UiCheckbox
+              :checked="selectedSources.includes(lrclib.id)"
+              @change="changeSearchSource(lrclib.id)"
+            >
+              LRCLIB · 独立歌词服务
+            </UiCheckbox>
           </div>
           <div class="provider-list">
             <section v-for="p in providers" :key="p.id" class="provider-row">
               <div class="provider-main">
-                <label class="provider-select"
-                  ><input
-                    type="checkbox"
-                    :checked="selectedSources.includes(p.id)"
-                    :aria-label="`参与搜索 ${p.name}`"
-                    @change="changeSearchSource(p.id)"
-                  /><strong>{{ p.name }}</strong></label
+                <UiCheckbox
+                  class="provider-select"
+                  :checked="selectedSources.includes(p.id)"
+                  :aria-label="`参与搜索 ${p.name}`"
+                  @change="changeSearchSource(p.id)"
+                >
+                  <strong>{{ p.name }}</strong>
+                </UiCheckbox
                 ><span
                   class="provider-state"
                   :class="{
-                    bad:
-                      p.loadError ||
-                      !p.configured ||
-                      latestActivity(p)?.state === 'error',
+                    bad: p.loadError || !p.configured || latestActivity(p)?.state === 'error',
                     pending: latestActivity(p)?.state === 'loading',
                   }"
                   >{{ sourceStateText(p) }}</span
                 >
                 <div class="provider-actions">
-                  <button
-                    :disabled="
-                      checkingSources.includes(p.id) || Boolean(p.loadError)
-                    "
+                  <UiButton
+                    size="xs"
+                    :loading="checkingSources.includes(p.id)"
+                    :disabled="Boolean(p.loadError)"
                     @click="checkProvider(p)"
                   >
-                    <LoaderCircle
-                      v-if="checkingSources.includes(p.id)"
-                      class="spin"
-                      :size="13"
-                    />检测</button
-                  ><button
+                    检测</UiButton
+                  ><UiButton
                     v-if="p.configFields.length"
+                    size="xs"
+                    :active="providerConfigId === p.id"
                     @click="openProviderConfig(p)"
                   >
-                    配置</button
+                    配置</UiButton
                   ><a
                     :href="p.pluginUrl"
                     target="_blank"
@@ -1553,48 +2028,48 @@ watch(playbackError, (value) => {
                 </div>
               </div>
               <div class="provider-meta">
-                <span
-                  >{{ p.pluginName }} · {{ p.author }} · v{{ p.version }}</span
+                <span>{{ p.pluginName }} · {{ p.author }} · v{{ p.version }}</span
                 ><span>{{ p.playbackService }}</span
-                ><span>{{
-                  p.searchTypes.map((t) => searchNames[t]).join(" / ")
-                }}</span>
+                ><span>{{ p.searchTypes.map((t) => searchNames[t]).join(" / ") }}</span>
               </div>
               <p v-if="p.loadError" class="form-error">{{ p.loadError }}</p>
               <p v-else-if="!p.configured" class="provider-config-needed">
                 待填写：{{ p.missingConfig.join("、") }}
               </p>
-              <div class="provider-activities">
-                <div
-                  v-for="op in ['search', 'play', 'lyric', 'check']"
-                  :key="op"
-                  :class="{
-                    bad: p.activities[op as 'search']?.state === 'error',
-                  }"
-                >
-                  <span>{{ operationNames[op] }}</span
-                  ><LoaderCircle
-                    v-if="p.activities[op as 'search']?.state === 'loading'"
-                    class="spin"
-                    :size="12"
-                  /><strong>{{
-                    !p.playable && op === "play"
-                      ? "仅歌词"
-                      : p.activities[op as "search"]?.message || "未检测"
-                  }}</strong
-                  ><small v-if="p.activities[op as 'search']"
-                    >{{
-                      p.activities[op as "search"]?.elapsedMs != null
-                        ? `${p.activities[op as "search"]?.elapsedMs} ms · `
-                        : ""
-                    }}{{
-                      new Date(
-                        p.activities[op as "search"]!.updatedAt,
-                      ).toLocaleTimeString("zh-CN", { hour12: false })
-                    }}</small
+              <details class="provider-detail">
+                <summary>请求详情</summary>
+                <div class="provider-activities">
+                  <div
+                    v-for="op in ['search', 'play', 'lyric', 'check']"
+                    :key="op"
+                    :class="{
+                      bad: p.activities[op as 'search']?.state === 'error',
+                    }"
                   >
+                    <span>{{ operationNames[op] }}</span
+                    ><LoaderCircle
+                      v-if="p.activities[op as 'search']?.state === 'loading'"
+                      class="spin"
+                      :size="12"
+                    /><strong>{{
+                      !p.playable && op === "play"
+                        ? "仅歌词"
+                        : p.activities[op as "search"]?.message || "未检测"
+                    }}</strong
+                    ><small v-if="p.activities[op as 'search']"
+                      >{{
+                        p.activities[op as "search"]?.elapsedMs != null
+                          ? `${p.activities[op as "search"]?.elapsedMs} ms · `
+                          : ""
+                      }}{{
+                        new Date(p.activities[op as "search"]!.updatedAt).toLocaleTimeString("zh-CN", {
+                          hour12: false,
+                        })
+                      }}</small
+                    >
+                  </div>
                 </div>
-              </div>
+              </details>
               <form
                 v-if="providerConfigId === p.id"
                 class="provider-config"
@@ -1605,15 +2080,9 @@ watch(playbackError, (value) => {
                   }}<input
                     v-model="providerConfigValues[field.key]"
                     :type="
-                      field.type === 'password'
-                        ? 'password'
-                        : field.key === 'url'
-                          ? 'url'
-                          : 'text'
+                      field.type === 'password' ? 'password' : field.key === 'url' ? 'url' : 'text'
                     "
-                    :required="
-                      field.required && !savedSecrets.includes(field.key)
-                    "
+                    :required="field.required && !savedSecrets.includes(field.key)"
                     :placeholder="
                       savedSecrets.includes(field.key)
                         ? '已保存，留空保留'
@@ -1625,20 +2094,16 @@ watch(playbackError, (value) => {
                 /></label>
                 <p v-if="configError" class="form-error">{{ configError }}</p>
                 <div class="button-row">
-                  <button class="primary" :disabled="configSaving">
-                    保存配置</button
-                  ><button type="button" @click="providerConfigId = ''">
-                    取消
-                  </button>
+                  <UiButton type="submit" variant="primary" size="sm" :loading="configSaving">
+                    保存配置
+                  </UiButton
+                  ><UiButton size="sm" @click="providerConfigId = ''">取消</UiButton>
                 </div>
               </form>
             </section>
           </div>
         </template>
-        <section
-          v-else-if="page === 'lyric-preview'"
-          class="lyric-preview-view"
-        >
+        <section v-else-if="page === 'lyric-preview'" class="lyric-preview-view">
           <div class="page-heading">
             <div>
               <h1>{{ lyricPreview?.title }}</h1>
@@ -1647,443 +2112,633 @@ watch(playbackError, (value) => {
                 ><span>{{ providerName(lyricPreview?.source || "") }}</span>
               </div>
             </div>
-            <button @click="navigate('search')">返回搜索</button>
+            <UiButton @click="navigate('search')">返回搜索</UiButton>
           </div>
-          <LoaderCircle v-if="previewLoading" class="spin" />
-          <div v-else-if="previewError" class="notice error">
-            {{ previewError
-            }}<button @click="lyricPreview && activateTrack(lyricPreview)">
-              重试
-            </button>
-          </div>
-          <template v-else
-            ><button v-if="current && previewText" @click="applyPreviewLyric">
-              用于当前歌曲
-            </button>
-            <pre class="lyric-preview-text">{{
-              previewText.replace(/\[(\d+:\d+(?:\.\d+)?)\]/g, "\n[$1]")
-            }}</pre>
-          </template>
+          <LyricResults v-if="lyricPreview" :items="[lyricPreview]" @applied="togglePlayer" />
         </section>
         <template v-else-if="page === 'settings'">
           <div class="page-heading">
-            <h1>设置<span class="title-dot">.</span></h1>
+            <h1>设置</h1>
           </div>
           <section class="settings-section">
-            <h2>播放</h2>
-            <label class="setting-row"
-              >默认音质<select v-model="library.quality">
-                <option value="320k">320 kbps</option>
-                <option value="128k">128 kbps</option>
-              </select></label
-            >
-            <p class="muted">音质变更在下一次播放时生效。</p>
+            <h2>当前登录</h2>
+            <div class="setting-row">
+              <span class="truncate">{{ room.me?.name || room.status }}</span>
+              <UiButton size="sm" @click="logout">退出登录</UiButton>
+            </div>
           </section>
           <section class="settings-section">
-            <h2>备份</h2>
+            <h2>播放</h2>
+            <div class="setting-row">
+              <span>播放模式</span>
+              <UiSelect v-model="library.mode" :options="modeOptions" aria-label="播放模式" />
+            </div>
+            <div class="setting-row">
+              <span>默认音质</span>
+              <UiSelect v-model="library.quality" :options="qualityOptions" aria-label="默认音质" />
+            </div>
+            <p class="muted">下次播放时生效。高音质无法播放时，自动尝试同一首歌的较低音质。</p>
+          </section>
+          <section class="settings-section">
+            <h2>外观</h2>
+            <div class="setting-row">
+              <span>紧凑歌曲列表</span>
+              <UiSwitch v-model="compactRows" aria-label="紧凑歌曲列表" />
+            </div>
+          </section>
+          <section class="settings-section">
+            <h2>歌词</h2>
             <div class="button-row">
-              <button @click="exportBackup">
-                <Download :size="16" />导出全部备份（JSON）</button
-              ><button @click="backupInput?.click()">
-                <Upload :size="16" />恢复备份
-              </button>
+              <UiCheckbox
+                v-for="item in lyricSources"
+                :key="item.id"
+                :checked="selectedLyricSources.includes(item.id)"
+                @change="changeLyrics(item.id, $event)"
+              >
+                {{ item.name }}
+              </UiCheckbox>
             </div>
             <p class="muted">
-              备份包含歌单、收藏、队列和关联歌词（含时间偏移），不包含本地音频文件。
+              {{
+                selectedLyricSources.length
+                  ? "自动补全和手动匹配将使用选中的歌词源。"
+                  : "已关闭自动补全。"
+              }}
             </p>
+          </section>
+          <section class="settings-section">
+            <h2>一起听</h2>
+            <div class="button-row">
+              <UiButton @click="openMembers(true)">
+                <Radio :size="16" />{{ following ? "跟听成员" : "我的演播厅" }}
+              </UiButton>
+              <UiButton @click="room.showMessages()"><MessagesSquare :size="16" />公共聊天室</UiButton>
+            </div>
+            <p class="muted">播放时自动共享当前歌曲。本地音频临时上传，切歌或离线后清除。</p>
+          </section>
+          <section class="settings-section">
+            <h2>数据与备份</h2>
+            <div class="button-row">
+              <UiButton @click="exportBackup"><Download :size="16" />导出全部备份（JSON）</UiButton
+              ><UiButton @click="backupInput?.click()"><Upload :size="16" />恢复备份</UiButton>
+            </div>
+            <p class="muted">备份包含歌单、收藏、队列和关联歌词（含时间偏移），不包含本地音频文件。</p>
           </section>
           <section class="settings-section">
             <h2>音源能力</h2>
             <div class="capability-table">
               <div v-for="p in providers" :key="p.id">
                 <strong>{{ p.name }}</strong
-                ><span>{{
-                  p.searchTypes.map((t) => searchNames[t]).join(" / ")
-                }}</span
+                ><span>{{ p.searchTypes.map((t) => searchNames[t]).join(" / ") }}</span
                 ><small>{{ p.pluginName }} · {{ p.version }}</small>
               </div>
             </div>
           </section>
         </template>
         <template v-else>
-          <div class="page-heading">
-            <div>
-              <h1>{{ heading }}<span class="title-dot">.</span></h1>
-              <div class="heading-meta">
-                <span>{{
-                  page === "playlist" || page === "local"
-                    ? `${visibleTracks.length} 首歌曲`
-                    : parallelActive
-                      ? resultSourceFilter
-                        ? `${providerName(resultSourceFilter)} · ${displayedResults.length} 个结果`
-                        : `${searchStates.length} 个音源 · ${results.length} 个结果`
-                      : page === "rank" ? (resultType === "rank" ? "独立音源音乐榜单" : providerName(request?.source || "")) : provider?.name
-                }}</span
-                ><span
+          <section v-if="isCollectionHero" class="collection-hero">
+            <div
+              class="hero-cover"
+              :class="{
+                'is-artist': Boolean(artist),
+                'is-favorites': page === 'playlist' && activePlaylistId === 'favorites',
+                'is-local': page === 'local',
+              }"
+            >
+              <img
+                v-if="heroPrimaryCover"
+                :src="heroPrimaryCover"
+                alt=""
+                referrerpolicy="no-referrer"
+                @error="coverFailed"
+              />
+              <div v-else-if="heroCollageCovers.length >= 4" class="hero-collage">
+                <img
+                  v-for="(src, idx) in heroCollageCovers"
+                  :key="idx"
+                  :src="src"
+                  alt=""
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  @error="coverFailed"
+                />
+              </div>
+              <img
+                v-else-if="heroCollageCovers.length"
+                :src="heroCollageCovers[0]"
+                alt=""
+                referrerpolicy="no-referrer"
+                @error="coverFailed"
+              />
+              <div v-else class="hero-emblem">
+                <Heart
                   v-if="page === 'playlist' && activePlaylistId === 'favorites'"
-                  >点击爱心收藏</span
-                >
+                  :size="46"
+                  class="filled"
+                />
+                <Music2 v-else-if="page === 'local'" :size="46" />
+                <Disc3 v-else :size="48" />
               </div>
             </div>
-            <div class="heading-actions">
-              <button v-if="page === 'playlist'" @click="exportPlaylist">
-                <Download :size="16" />导出 JSON
-              </button>
-              <button
-                v-if="page === 'local'"
-                :disabled="localBusy"
-                @click="localInput?.click()"
-              >
-                <Upload :size="16" />{{
-                  localBusy ? "导入中…" : "导入音频"
-                }}</button
-              ><template
-                v-if="page === 'playlist' && activePlaylistId !== 'favorites'"
-                ><button
-                  class="icon-button"
-                  aria-label="重命名歌单"
-                  @click="openDialog('rename')"
+            <div class="hero-body">
+              <div class="hero-title-row">
+                <div>
+                  <h1>{{ heading }}</h1>
+                  <div v-if="page === 'recommend' && request" class="heading-meta">
+                    <span>{{ providerName(request.source) }} · {{ results.length }} 首</span>
+                    <span v-if="needsMatch(request.source)">播放时自动匹配，优先原唱</span>
+                    <span v-if="request.source === 'kugou' && results.length === 30"
+                      >酷狗网页版可能仅展示前 30 首</span
+                    >
+                  </div>
+                  <div v-else class="heading-meta">
+                    <span>{{
+                      page === "playlist" || page === "local"
+                        ? `${visibleTracks.length} 首歌曲`
+                        : `${providerName(request?.source || artist?.source || source)} · ${visibleTracks.length || displayedResults.length} 项`
+                    }}</span>
+                    <span v-if="page === 'playlist' && activePlaylistId === 'favorites'"
+                      >点击爱心收藏</span
+                    >
+                    <span v-if="page === 'local'">播放时自动上传当前音频供跟听</span>
+                  </div>
+                </div>
+                <div class="heading-actions">
+                  <UiButton
+                    v-if="page === 'recommend' && !recommendedSheets"
+                    size="sm"
+                    @click="navigate('recommend')"
+                  >
+                    <ChevronLeft :size="16" />返回歌单
+                  </UiButton>
+                  <UiButton v-if="page === 'playlist'" size="sm" @click="exportPlaylist">
+                    <Download :size="16" />导出 JSON
+                  </UiButton>
+                  <UiButton
+                    v-if="page === 'local'"
+                    size="sm"
+                    :loading="localBusy"
+                    @click="localInput?.click()"
+                  >
+                    <Upload v-if="!localBusy" :size="16" />{{ localBusy ? localProgress : "导入音频" }}
+                  </UiButton>
+                  <template v-if="page === 'playlist' && activePlaylistId !== 'favorites'">
+                    <UiButton variant="icon" size="md" aria-label="重命名歌单" @click="openDialog('rename')">
+                      <Pencil :size="17" />
+                    </UiButton>
+                    <UiButton variant="icon" size="md" aria-label="删除歌单" @click="openDialog('delete')">
+                      <Trash2 :size="17" />
+                    </UiButton>
+                  </template>
+                </div>
+              </div>
+              <div v-if="isTrackView && (visibleTracks.length || filter)" class="hero-toolbar">
+                <UiButton
+                  v-if="playableVisibleTracks.length"
+                  variant="primary"
+                  pill
+                  @click="
+                    playTrack(playableVisibleTracks[0], playableVisibleTracks, { skipOnFailure: true })
+                  "
                 >
-                  <Pencil :size="18" /></button
-                ><button
-                  class="icon-button"
-                  aria-label="删除歌单"
-                  @click="openDialog('delete')"
+                  <Play :size="15" fill="currentColor" />播放全部
+                </UiButton>
+                <UiButton v-if="visibleTracks.length" pill @click="openDialog('add', visibleTracks)">
+                  <FolderPlus :size="16" />加入歌单
+                </UiButton>
+                <div v-if="playableVisibleTracks.length" class="playback-mode-control">
+                  <UiSelect
+                    v-model="library.mode"
+                    :options="modeOptions"
+                    size="sm"
+                    aria-label="列表播放模式"
+                  />
+                </div>
+                <input
+                  v-if="page === 'playlist' || page === 'local'"
+                  v-model="filter"
+                  class="hero-filter"
+                  aria-label="筛选歌单"
+                  placeholder="筛选歌曲…"
+                />
+              </div>
+            </div>
+          </section>
+          <div v-else class="page-heading">
+            <div>
+              <h1>
+                {{
+                  isSearch && (request || parallelActive)
+                    ? parallelActive
+                      ? searchRun.query
+                      : request?.args[0]
+                    : heading
+                }}
+                <small v-if="isSearch && (request || parallelActive)"
+                  >搜索结果 · {{ displayedResults.length }}</small
                 >
-                  <Trash2 :size="18" /></button
-              ></template>
+              </h1>
+              <div v-if="recommendedSheets" class="heading-meta" role="status">
+                {{ recommendNotice || (busy && !results.length ? "正在加载歌单…" : results.length ? `${results.length} 个精选歌单` : "可手动切换音源") }}
+              </div>
+              <div v-else-if="!isSearch" class="heading-meta">
+                <span>{{
+                  parallelActive
+                    ? resultSourceFilter
+                      ? `${providerName(resultSourceFilter)} · ${displayedResults.length} 个结果`
+                      : `${searchStates.length} 个音源 · ${results.length} 个结果`
+                    : page === "rank" && resultType === "rank"
+                      ? "独立音源音乐榜单"
+                      : providerName(request?.source || source)
+                }}</span>
+              </div>
             </div>
           </div>
-          <div v-if="page === 'rank'" class="notice" role="status" style="flex-wrap: wrap">
+          <div
+            v-if="page === 'rank' || (request?.method === 'getMusicSheetInfo' && (rankChecking || rankChecked || rankPending.length))"
+            class="notice rank-status"
+            role="status"
+          >
             <LoaderCircle v-if="rankChecking" class="spin" :size="16" />
-            <span>{{ rankChecking ? `正在检查：${rankChecked} 首，跳过 ${rankFailed} 首` : rankNotice }}<small v-if="!rankChecking && rankChecked"> · 已检查 {{ rankChecked }} 首，跳过 {{ rankFailed }} 首</small></span>
-            <button v-if="resultType === 'music'" @click="navigate('rank')">选择其他榜单</button>
-            <button v-if="rankPending.length" :disabled="rankChecking" @click="checkNextRankBatch">检查接下来 {{ Math.min(20, rankPending.length) }} 首</button>
+            <span
+              >{{ rankChecking ? `正在检查可听性：已测 ${rankChecked} 首，已移除 ${rankFailed} 首不可听` : rankNotice
+              }}<small v-if="!rankChecking && rankChecked">
+                · 已检查 {{ rankChecked }} 首，已移除 {{ rankFailed }} 首不可听</small
+              ></span
+            >
+            <UiButton v-if="page === 'rank' && resultType === 'music'" size="xs" @click="navigate('rank', undefined, true)">
+              选择其他榜单
+            </UiButton>
+            <UiButton
+              v-if="rankPending.length"
+              size="xs"
+              :loading="rankChecking"
+              @click="checkNextRankBatch"
+            >
+              检查接下来 {{ Math.min(20, rankPending.length) }} 首
+            </UiButton>
           </div>
-          <div v-if="page === 'search' && !artist" class="search-controls">
-            <button
-              class="parallel-switch"
-              role="switch"
-              :aria-checked="parallelSearch"
+          <UiTabs
+            v-if="mobile && ['rank', 'recommend'].includes(page)"
+            class="view-tabs"
+            :model-value="page"
+            :items="discoverTabItems"
+            variant="segmented"
+            stretch
+            aria-label="发现分类"
+            @change="navigate($event)"
+          />
+          <UiTabs
+            v-if="isSearch"
+            class="view-tabs search-tabs"
+            :model-value="searchType"
+            :items="searchTabItems"
+            variant="underline"
+            aria-label="搜索分类"
+            @change="onSearchTabChange"
+          >
+            <template #trailing>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                class="source-filter"
+                :active="sourcePicker"
+                :aria-expanded="sourcePicker"
+                @click="sourcePicker = !sourcePicker"
+              >
+                {{
+                  parallelSearch ? "多音源 · " + selectedSources.length : provider?.name || "音源筛选"
+                }}
+                <SlidersHorizontal :size="15" />
+              </UiButton>
+            </template>
+          </UiTabs>
+          <div v-if="isSearch && sourcePicker" class="search-controls">
+            <UiSelect
+              v-if="!parallelSearch"
+              v-model="source"
+              :options="searchProviderOptions"
+              size="sm"
+              aria-label="搜索音源"
+              @change="changeSource"
+            />
+
+            <UiSwitch
+              :model-value="parallelSearch"
+              size="sm"
               aria-label="并行搜索"
-              @click="changeSearchMode"
+              @change="changeSearchMode"
             >
-              <span class="switch-track" :class="{ on: parallelSearch }"
-                ><i></i></span
-              >并行搜索
-            </button>
+              并行搜索
+            </UiSwitch>
             <div v-if="parallelSearch" class="source-selection-tools">
-              <span
-                >已选 {{ selectedSources.length }} /
-                {{ providers.length }}</span
-              ><button @click="selectSearchSources('all')">全选</button
-              ><button @click="selectSearchSources('clear')">全不选</button
-              ><button @click="navigate('sources')">音源管理</button>
+              <span>已选 {{ selectedSources.length }} / {{ searchProviders.length }}</span
+              ><UiButton variant="ghost" size="xs" @click="selectSearchSources('all')">全选</UiButton
+              ><UiButton variant="ghost" size="xs" @click="selectSearchSources('clear')">全不选</UiButton
+              ><UiButton variant="ghost" size="xs" @click="navigate('sources')">音源管理</UiButton>
             </div>
-            <div
-              v-if="parallelSearch"
-              class="source-chips"
-              aria-label="参与搜索的音源"
-            >
-              <button
-                v-for="p in providers"
+            <div v-if="parallelSearch" class="source-chips" aria-label="参与搜索的音源">
+              <UiChip
+                v-for="p in searchProviders"
                 :key="p.id"
-                :class="{ chosen: selectedSources.includes(p.id) }"
-                :aria-pressed="selectedSources.includes(p.id)"
+                :active="selectedSources.includes(p.id)"
                 :disabled="Boolean(p.loadError)"
                 :title="
-                  p.searchTypes.includes(searchType)
+                  !('activities' in p) ? '独立歌词服务' : p.searchTypes.includes(searchType)
                     ? `${p.pluginName} · ${sourceStateText(p)}`
                     : '当前搜索类型不支持；切换类型后参与搜索'
                 "
                 @click="changeSearchSource(p.id)"
               >
-                <Check v-if="selectedSources.includes(p.id)" :size="12" />{{
-                  p.name
+                <Check v-if="selectedSources.includes(p.id)" :size="12" />{{ p.name
                 }}<small class="chip-kind">{{
                   p.kind === "lyrics" ? "歌词" : !p.configured ? "待配置" : ""
                 }}</small>
-              </button>
+              </UiChip>
             </div>
           </div>
           <div v-if="parallelActive" class="source-progress" aria-live="polite">
-            <button
-              type="button"
-              :class="{ selected: resultSourceFilter === null }"
-              :aria-pressed="resultSourceFilter === null"
+            <UiChip
+              :active="resultSourceFilter === null"
               @click="resultSourceFilter = null"
-            >全部结果 · {{ results.length }} 条</button
             >
-            <button
+              全部结果 · {{ results.length }} 条
+            </UiChip>
+            <UiChip
               v-for="state in searchStates"
               :key="state.source"
-              type="button"
-              :class="{
-                failed: state.error,
-                selected: resultSourceFilter === state.source,
-              }"
-              :aria-pressed="resultSourceFilter === state.source"
+              :tone="state.error ? 'error' : 'default'"
+              :active="resultSourceFilter === state.source"
               :title="`只看${providerName(state.source)}的搜索结果，再次点击恢复全部`"
-              @click="
-                resultSourceFilter = resultSourceFilter === state.source ? null : state.source
-              "
-              ><LoaderCircle
-                v-if="state.loading"
+              @click="resultSourceFilter = resultSourceFilter === state.source ? null : state.source"
+            >
+              <LoaderCircle v-if="state.loading" :size="12" class="spin" /><AlertCircle
+                v-else-if="state.error"
                 :size="12"
-                class="spin"
-              /><AlertCircle v-else-if="state.error" :size="12" /><Check
-                v-else
-                :size="12"
-              />{{ providerName(state.source) }} ·
+              /><Check v-else :size="12" />{{ providerName(state.source) }} ·
               {{
                 state.loading
                   ? "搜索中"
                   : state.error
                     ? "失败"
                     : `${sourceResultCounts[state.source] || 0} 条`
-              }}</button
-            >
+              }}
+            </UiChip>
           </div>
-          <div
-            v-if="parallelActive && parallelErrors.length"
-            class="parallel-errors"
-          >
+          <div v-if="parallelActive && parallelErrors.length" class="parallel-errors">
             <div v-for="state in parallelErrors" :key="state.source">
               <span>{{ providerName(state.source) }}：{{ state.error }}</span
-              ><button
+              ><UiButton
+                variant="subtle"
+                size="xs"
                 :disabled="state.loading"
                 @click="retrySource(state.source)"
               >
                 重试此音源
-              </button>
+              </UiButton>
             </div>
           </div>
-          <div v-if="page === 'search' && !artist" class="tabs">
-            <button
-              v-for="type in availableSearchTypes"
-              :key="type"
-              :class="{ selected: searchType === type }"
-              @click="
-                searchType = type;
-                keyword.trim() ? search() : (resultType = type);
-              "
-            >
-              {{ searchNames[type] }}
-            </button>
+          <UiTabs
+            v-if="artist"
+            class="view-tabs"
+            :model-value="artistType"
+            :items="artistTabItems"
+            variant="segmented"
+            aria-label="歌手作品分类"
+            @change="artistWorks"
+          />
+          <div v-if="recommendedSheets" class="tag-selector">
+            <div class="tag-field">
+              <span>歌单来源</span>
+              <UiSelect
+                :model-value="recommendId"
+                :options="recommendProviderOptions"
+                aria-label="推荐歌单音源"
+                @change="recommendations($event)"
+              />
+            </div>
+            <div v-if="tags.length" class="tag-field">
+              <span>分类</span>
+              <UiSelect
+                v-model="selectedTag"
+                :options="recommendTagOptions"
+                aria-label="歌单分类"
+                @change="recommendations(recommendId, currentTag())"
+              />
+            </div>
           </div>
-          <div v-if="artist" class="tabs">
-            <button
-              :class="{ selected: artistType === 'music' }"
-              @click="artistWorks('music')"
-            >
-              热门歌曲</button
-            ><button
-              :class="{ selected: artistType === 'album' }"
-              @click="artistWorks('album')"
-            >
-              歌手专辑
-            </button>
-          </div>
-          <div v-if="page === 'recommend' && tags.length" class="tag-selector">
-            <label
-              >分类<select v-model="selectedTag" @change="chooseTag">
-                <option value="">全部歌单</option>
-                <option
-                  v-for="tag in tags"
-                  :key="tag.id"
-                  :value="String(tag.id)"
-                >
-                  {{ tag.title }}
-                </option>
-              </select></label
-            >
-          </div>
-          <div v-if="isTrackView && visibleTracks.length" class="list-toolbar">
-            <button
+          <section v-if="isSearch && !parallelActive && !request && recent.length" class="recent">
+            <header>
+              <History :size="16" />最近搜索<UiButton variant="ghost" size="xs" @click="remember()">
+                清空
+              </UiButton>
+            </header>
+            <div class="recent-chips">
+              <UiChip
+                v-for="query in recent"
+                :key="query"
+                size="md"
+                @click="
+                  keyword = query;
+                  search();
+                "
+              >
+                {{ query }}
+              </UiChip>
+            </div>
+          </section>
+          <p v-if="isLyricSearch && visibleTracks.length" class="muted">
+            {{ following ? "跟听中，退出跟听后可关联歌词" : current ? "点击歌名预览，关联到「" + current.title + "」" : "可点击歌名预览。先播放一首歌，再关联歌词。" }}
+          </p>
+          <div v-else-if="!isCollectionHero && isTrackView && (visibleTracks.length || filter)" class="list-toolbar">
+            <UiButton
               v-if="playableVisibleTracks.length"
-              class="primary"
+              variant="primary"
+              pill
               @click="
                 playTrack(playableVisibleTracks[0], playableVisibleTracks, { skipOnFailure: true })
               "
             >
-              <Play :size="15" fill="currentColor" />播放全部</button
-            ><button @click="openDialog('add', visibleTracks)">
-              <FolderPlus :size="17" />加入歌单</button>
-            <label v-if="playableVisibleTracks.length" class="playback-mode-control">
-              播放模式
-              <select v-model="library.mode" aria-label="列表播放模式">
-                <option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option>
-              </select>
-            </label>
-            <input
-              v-if="page === 'playlist' || page === 'local'"
-              v-model="filter"
-              aria-label="筛选歌单"
-              placeholder="筛选歌曲"
-            />
+              <Play :size="15" fill="currentColor" />播放全部</UiButton
+            ><UiButton v-if="visibleTracks.length" pill @click="openDialog('add', visibleTracks)">
+              <FolderPlus :size="16" />加入歌单
+            </UiButton>
+            <div v-if="playableVisibleTracks.length" class="playback-mode-control">
+              <UiSelect
+                v-model="library.mode"
+                :options="modeOptions"
+                size="sm"
+                aria-label="列表播放模式"
+              />
+            </div>
           </div>
           <div v-if="error" class="notice error" role="alert">
             <AlertCircle :size="21" />
             <div>
               {{ error
-              }}<button v-if="request" class="text-button" @click="retry">
+              }}<UiButton
+                v-if="request || page === 'rank' || page === 'recommend'"
+                variant="subtle"
+                size="xs"
+                class="notice-retry"
+                @click="retry"
+              >
                 重试
-              </button>
+              </UiButton>
             </div>
           </div>
-          <div
-            v-if="displayedResultsLoading && !displayedResults.length"
-            class="empty-state"
-          >
+          <div v-if="displayedResultsLoading && !displayedResults.length" class="empty-state">
             <LoaderCircle class="spin" :size="32" />
             <p>正在加载</p>
           </div>
-          <template v-else-if="isTrackView && visibleTracks.length">
-            <div class="track-table-scroll">
-              <div class="track-table" role="table" aria-label="歌曲列表">
-                <div class="track-row table-head" role="row">
-                  <span>歌曲 / 歌手</span><span class="album-col">专辑</span
-                  ><span>来源</span><span>操作</span>
-                </div>
-                <div
-                  v-for="(track, index) in visibleTracks"
-                  :key="`${trackKey(track)}:${index}`"
-                  class="track-row"
-                  :class="{
-                    'is-current':
-                      current && trackKey(current) === trackKey(track),
-                  }"
-                  role="row"
-                  @dblclick="activateTrack(track, visibleTracks)"
-                >
-                  <div class="track-title">
-                    <button
-                      class="row-play"
-                      :aria-label="`${playable(track) ? '播放' : '查看歌词'} ${track.title}`"
-                      @click="activateTrack(track, visibleTracks)"
-                    >
-                      <span class="track-number">{{
-                        String(index + 1).padStart(2, "0")
-                      }}</span
-                      ><LoaderCircle
-                        v-if="loading && current && trackKey(current) === trackKey(track)"
-                        class="spin" :size="15"
-                      /><Play
-                        v-else-if="playable(track)"
-                        class="row-play-icon"
-                        :size="15"
-                        fill="currentColor"
-                      /><FileText v-else class="row-play-icon" :size="15" />
-                    </button>
-                    <div class="mini-cover">
-                      <Music2 :size="19" /><img
-                        v-if="artwork(track)"
-                        :src="artwork(track)"
-                        alt=""
-                        loading="lazy"
-                        referrerpolicy="no-referrer"
-                        @error="coverFailed"
-                      />
-                    </div>
-                    <div>
-                      <button
-                        class="song-name"
-                        @click="activateTrack(track, visibleTracks)"
-                      >
-                        {{ track.title }}</button
-                      ><span>{{ track.artist || "未知歌手" }}</span>
-                    </div>
-                  </div>
-                  <span class="album-col truncate">{{
-                    track.album || "—"
-                  }}</span>
-                  <span class="source-cell" :title="sourceLabel(track.source)"
-                    ><strong>{{ providerName(track.source) }}</strong
-                    ><small v-if="sourcePluginName(track.source)">{{
-                      sourcePluginName(track.source)
-                    }}</small></span
-                  >
-                  <div class="row-actions">
-                    <button
-                      class="icon-button"
-                      :class="{ loved: liked(track) }"
-                      :aria-label="
-                        liked(track)
-                          ? `取消喜欢 ${track.title}`
-                          : `喜欢 ${track.title}`
-                      "
-                      :aria-pressed="liked(track)"
-                      :disabled="checkingLike(track)"
-                      :aria-busy="checkingLike(track)"
-                      @click="toggleLike(track)"
-                    >
-                      <LoaderCircle v-if="checkingLike(track)" class="spin" :size="17" />
-                      <Heart v-else
-                        :size="17"
-                        :fill="liked(track) ? 'currentColor' : 'none'"
-                      />
-                    </button>
-                    <details class="track-menu" @dblclick.stop>
-                      <summary
-                        :aria-label="`${track.title} 更多操作`"
-                        @click.prevent="toggleTrackMenu"
-                      >
-                        <MoreHorizontal :size="18" />
-                      </summary>
-                      <div class="menu-popover" @click="closeTrackMenus()">
-                        <button @click="queueNext(track)">下一首播放</button
-                        ><button @click="openDialog('add', [track])">
-                          加入歌单</button
-                        ><button
-                          v-if="page === 'playlist'"
-                          @click="removeTrack(track)"
-                        >
-                          从歌单移除
-                        </button>
-                      </div>
-                    </details>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </template>
-          <div
-            v-else-if="!isTrackView && displayedResults.length"
-            class="result-grid"
-          >
+          <LyricResults v-else-if="isLyricSearch && visibleTracks.length" :items="visibleTracks" @applied="togglePlayer" />
+          <TrackList
+            v-else-if="isTrackView && visibleTracks.length"
+            :tracks="visibleTracks"
+            :requesting="room.requesting"
+            @request="room.requestSong($event)"
+            :playable="playable"
+            :source-label="sourceLabel"
+            :provider-name="providerName"
+            :removable="page === 'playlist'"
+            @select="activateTrack($event, visibleTracks)"
+            @expand="expandTrack"
+            @remove="removeTrack"
+            @add="openDialog('add', [$event])"
+          />
+          <div v-else-if="filter" class="empty-state">
+            <h2>未找到匹配歌曲</h2>
+            <UiButton @click="filter = ''">清除筛选</UiButton>
+          </div>
+          <div v-else-if="!isTrackView && displayedResults.length" class="result-grid">
             <button
               v-for="(item, index) in displayedResults"
               :key="`${item.source}:${item.id}:${index}`"
               class="result-card"
               @click="openResult(item)"
             >
-              <div
-                class="result-art"
-                :class="{ 'artist-art': resultType === 'artist' }"
-              >
-                <Disc3 :size="58" /><img
+              <div class="result-art" :class="{ 'artist-art': resultType === 'artist' }">
+                <Disc3 :size="54" :stroke-width="1.3" /><img
                   v-if="artwork(item)"
                   :src="artwork(item)"
                   alt=""
                   loading="lazy"
                   referrerpolicy="no-referrer"
                   @error="coverFailed"
-                /><span class="card-play"><ChevronRight :size="23" /></span>
+                /><span
+                  v-if="resultType !== 'artist'"
+                  class="art-badge"
+                  :title="`来源：${sourceLabel(item.source)}`"
+                  >{{ providerName(item.source) }}</span
+                ><span class="card-play"
+                  ><ChevronRight v-if="resultType === 'artist'" :size="20" /><Play
+                    v-else
+                    :size="16"
+                    fill="currentColor"
+                /></span>
               </div>
               <strong>{{ item.title }}</strong
-              ><span v-if="item.artist || item.group">{{
-                item.artist || item.group
+              ><span v-if="item.artist || item.group">{{ item.artist || item.group }}</span>
+              <span v-else-if="resultType === 'artist'" class="artist-origin">{{
+                providerName(item.source)
               }}</span>
-              <small
-                class="resource-origin"
-                :title="`来源：${sourceLabel(item.source)}`"
-                ><Radio :size="11" aria-hidden="true" /><span
-                  class="origin-name"
-                  >来源：{{ sourceLabel(item.source) }}</span
-                ></small
-              >
             </button>
           </div>
+          <section
+            v-else-if="isSearch && !parallelActive && !request && !error"
+            class="discover-hub"
+            aria-label="音乐探索入口"
+          >
+            <div class="hub-grid">
+              <button
+                type="button"
+                class="hub-card hub-card--coral"
+                :disabled="!canRecommend"
+                @click="navigate('recommend')"
+              >
+                <span class="hub-card__icon"><Disc3 :size="22" /></span>
+                <span class="hub-card__copy">
+                  <strong>推荐歌单</strong>
+                  <small>多平台精选分类歌单</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="hub-card hub-card--amber"
+                :disabled="!hasRank"
+                @click="navigate('rank')"
+              >
+                <span class="hub-card__icon"><Radio :size="22" /></span>
+                <span class="hub-card__copy">
+                  <strong>热门排行榜</strong>
+                  <small>实时校验可播放曲目</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="hub-card hub-card--rose"
+                @click="navigate('playlist', 'favorites')"
+              >
+                <span class="hub-card__icon"><Heart :size="21" class="filled" /></span>
+                <span class="hub-card__copy">
+                  <strong>我爱听的</strong>
+                  <small>{{ favoritesCount ? `${favoritesCount} 首红心收藏` : "收藏喜爱的歌曲" }}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="hub-card hub-card--indigo"
+                @click="localTracks.length ? navigate('local') : room.showMessages()"
+              >
+                <span class="hub-card__icon">
+                  <Music2 v-if="localTracks.length" :size="21" />
+                  <Headphones v-else :size="21" />
+                </span>
+                <span class="hub-card__copy">
+                  <strong>{{ localTracks.length ? "本地音乐" : "一起听音乐室" }}</strong>
+                  <small>{{
+                    localTracks.length
+                      ? `${localTracks.length} 首本地音频`
+                      : room.me
+                        ? `${room.users.length} 人在线同步听歌`
+                        : "实时群聊与演播厅跟听"
+                  }}</small>
+                </span>
+              </button>
+            </div>
+            <div v-if="hubQuickTracks.length" class="hub-section">
+              <header class="hub-section__head">
+                <h2>继续收听</h2>
+                <UiButton
+                  variant="ghost"
+                  size="xs"
+                  @click="
+                    playTrack(hubQuickTracks[0], hubQuickTracks, { skipOnFailure: true })
+                  "
+                >
+                  <Play :size="13" fill="currentColor" />全部播放
+                </UiButton>
+              </header>
+              <div class="quick-tracks">
+                <button
+                  v-for="item in hubQuickTracks"
+                  :key="trackKey(item)"
+                  type="button"
+                  class="quick-track"
+                  @click="activateTrack(item, hubQuickTracks)"
+                >
+                  <TrackCover :track="item" />
+                  <span class="quick-track__copy">
+                    <strong class="truncate">{{ item.title }}</strong>
+                    <small class="truncate">{{ item.artist || providerName(item.source) }}</small>
+                  </span>
+                  <span class="quick-track__play" aria-hidden="true">
+                    <Play :size="14" fill="currentColor" />
+                  </span>
+                </button>
+              </div>
+            </div>
+          </section>
           <div v-else-if="!error" class="empty-state">
             <div class="empty-disc"><Disc3 :size="60" stroke-width="1" /></div>
             <h2>
@@ -2112,133 +2767,63 @@ watch(playbackError, (value) => {
                         : "搜索歌曲、专辑或歌手"
               }}
             </p>
-            <button v-if="page === 'playlist'" @click="navigate('search')">
-              <Search :size="16" />搜索音乐</button
-            ><button
-              v-if="page === 'local'"
-              class="primary"
-              @click="localInput?.click()"
-            >
+            <UiButton v-if="page === 'playlist'" @click="navigate('search')">
+              <Search :size="16" />搜索音乐</UiButton
+            ><UiButton v-if="page === 'local'" variant="primary" @click="localInput?.click()">
               <Plus :size="16" />选择音频文件
-            </button>
+            </UiButton>
           </div>
-          <div
-            v-if="(request || parallelActive) && hasMoreResults && !error"
-            class="load-more"
-          >
-            <button :disabled="busy" @click="more">
-              <LoaderCircle v-if="busy" class="spin" :size="16" />{{
-                busy ? "加载中…" : "加载更多"
-              }}
-            </button>
+          <div v-if="(request || parallelActive) && hasMoreResults && !error" class="load-more">
+            <UiButton :loading="busy" @click="more">
+              {{ busy ? "加载中…" : "加载更多" }}
+            </UiButton>
           </div>
         </template>
       </main>
     </div>
 
-    <aside class="right-panel" :class="{ open: panelOpen }">
+    <button
+      v-if="panelOpen && !wide && !mobile"
+      class="drawer-mask"
+      aria-label="关闭侧栏"
+      @click="panelOpen = false"
+    ></button>
+    <aside v-if="panelOpen" class="right-panel" aria-label="音乐与聊天面板">
       <div class="panel-tabs">
-        <button
-          :class="{ selected: detailPanel === 'queue' }"
-          @click="showPanel('queue')"
+        <UiTabs
+          :model-value="detailPanel"
+          :items="panelTabItems"
+          variant="underline"
+          stretch
+          aria-label="侧栏切换"
+          @change="onPanelTabChange"
         >
-          播放队列 <span>{{ library.queue.length }}</span></button
-        ><button
-          :class="{ selected: detailPanel === 'lyrics' }"
-          @click="showPanel('lyrics')"
-        >
-          歌词</button
-        ><button
-          v-if="currentProvider?.capabilities.includes('getMusicComments')"
-          :class="{ selected: detailPanel === 'comments' }"
-          @click="showPanel('comments')"
-        >
-          评论
-        </button>
-        <button
-          class="panel-close icon-button"
-          aria-label="关闭播放面板"
-          @click="panelOpen = false"
-        >
-          <X :size="17" />
-        </button>
+          <template v-if="!wide" #trailing>
+            <UiButton variant="icon" size="sm" aria-label="关闭播放面板" @click="panelOpen = false">
+              <X :size="18" />
+            </UiButton>
+          </template>
+        </UiTabs>
       </div>
-      <div class="record-art" :class="{ rotating: playing }">
-        <img
-          v-if="current && artwork(current)"
-          :src="artwork(current)"
-          alt="当前歌曲封面"
-          referrerpolicy="no-referrer"
-          @error="coverFailed"
-        />
-        <div v-else class="record-label">
-          <span>M</span><small>MUSIC WEB</small>
-        </div>
-        <i></i>
-      </div>
-      <div class="now-title">
-        <strong>{{ current?.title || "未在播放" }}</strong
-        ><span>{{ current?.artist || "选择一首音乐" }}</span
-        ><small v-if="currentProvider" class="current-source"
-          >{{ currentProvider.name }} · {{ currentProvider.pluginName }}<br />{{
-            currentProvider.playbackService
-          }}<br />{{
-            currentProvider.activities.play?.message || "未播放"
-          }}</small
-        >
-        <button
-          v-if="
-            current &&
-            providers
-              .find((p) => p.id === current?.source)
-              ?.capabilities.includes('getMusicInfo')
-          "
-          class="text-button"
-          @click="refreshInfo"
-        >
-          更新歌曲信息
-        </button>
-      </div>
-      <template v-if="detailPanel === 'queue'"
-        ><div v-if="library.queue.length" class="queue-heading">
-          <select v-model="library.mode" class="queue-playback-mode" aria-label="队列播放模式">
-            <option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option>
-          </select>
-          <button
-            class="text-button"
-            @click="library.queue = current ? [current] : []"
-          >
-            清空队列
-          </button>
-        </div>
-        <div class="queue-list">
-          <div
-            v-for="(track, index) in library.queue"
-            :key="trackKey(track)"
-            class="queue-item"
-            :class="{
-              'is-current': current && trackKey(current) === trackKey(track),
-            }"
-          >
-            <span>{{ String(index + 1).padStart(2, "0") }}</span
-            ><button @click="playTrack(track)">
-              <strong>{{ track.title }}</strong
-              ><small>{{ track.artist }}</small></button
-            ><button
-              class="icon-button"
-              :aria-label="`移出队列 ${track.title}`"
-              @click="library.queue.splice(index, 1)"
-            >
-              <X :size="14" />
-            </button>
-          </div>
-          <div v-if="!library.queue.length" class="queue-empty">
-            <ListMusic :size="24" />
-            <p>播放队列为空</p>
-          </div>
-        </div></template
-      >
+      <RoomMembers
+        v-if="rosterOpen"
+        :key="String(studio)"
+        :room="room"
+        :studio="studio"
+        @switch="studio = !studio"
+        @close="rosterOpen = false"
+      />
+      <ChatRoom
+        v-else-if="detailPanel === 'chat'"
+        :room="room"
+        @roster="openMembers()"
+        @studio="openMembers(true)"
+        @pick="pickSong"
+      />
+      <PlayQueue v-else-if="detailPanel === 'queue' && !queueHidden" />
+      <LyricsView v-else-if="detailPanel === 'lyrics'" compact @reload="reloadLyrics" />
       <div v-else-if="detailPanel === 'comments'" class="comments-panel">
+        <p v-if="!commentsLoading && !comments.length && !commentsError" class="muted">暂无评论</p>
         <LoaderCircle v-if="commentsLoading" class="spin" />
         <p v-if="commentsError">{{ commentsError }}</p>
         <article v-for="comment in comments" :key="comment.id">
@@ -2249,171 +2834,64 @@ watch(playbackError, (value) => {
             {{ reply.nickName }}：{{ reply.comment }}
           </blockquote>
         </article>
-        <button v-if="!commentsLoading" @click="loadComments">刷新评论</button>
-      </div>
-      <div v-else class="lyrics">
-        <LyricTools compact />
-        <LoaderCircle v-if="lyricLoading" class="spin" :size="22" />
-        <p v-if="lyricError">{{ lyricError }}</p>
-        <p v-if="!current">播放歌曲后查看歌词</p>
-        <button
-          v-for="(line, index) in lyricLines"
-          :key="index"
-          :class="{ 'active-line': index === activeLyric }"
-          :disabled="line.time < 0 || !duration"
-          @click="seekLyric(line.time)"
-        >
-          {{ line.text || "♪" }}</button
-        ><button
-          v-if="current && !lyricLoading"
-          class="text-button"
-          @click="reloadLyrics"
-        >
-          重新获取歌词
-        </button>
+        <UiButton v-if="!commentsLoading" size="sm" @click="loadComments">刷新评论</UiButton>
       </div>
     </aside>
-
-    <footer class="player">
-      <div v-if="playbackError" class="playback-error" role="alert">
-        <AlertCircle :size="17" /><span>{{ playbackError }}</span
-        ><button v-if="current" @click="playTrack(current)">重试</button
-        ><button
-          class="icon-button"
-          aria-label="关闭播放错误"
-          @click="playbackError = ''"
-        >
-          <X :size="16" />
-        </button>
-      </div>
-      <div class="player-track" @dblclick="current && navigate('now-playing')">
-        <button
-          type="button"
-          class="mini-cover large player-cover-button"
-          :disabled="!current"
-          aria-label="打开当前歌曲播放页"
-          title="打开播放页"
-          @click="navigate('now-playing')"
-        >
-          <Disc3 :size="27" /><img
-            v-if="current && artwork(current)"
-            :src="artwork(current)"
-            alt=""
-            referrerpolicy="no-referrer"
-            @error="coverFailed"
-          />
-        </button>
-        <div>
-          <strong>{{ current?.title || "选择一首音乐" }}</strong
-          ><span>{{ current?.artist || "—" }}</span>
-        </div>
-        <button
-          class="icon-button"
-          :disabled="!current || checkingLike(current)"
-          :aria-busy="Boolean(current && checkingLike(current))"
-          :class="{ loved: current && liked(current) }"
-          aria-label="收藏当前歌曲"
-          :aria-pressed="Boolean(current && liked(current))"
-          @click="current && toggleLike(current)"
-        >
-          <LoaderCircle v-if="current && checkingLike(current)" class="spin" :size="19" />
-          <Heart v-else
-            :size="19"
-            :fill="current && liked(current) ? 'currentColor' : 'none'"
-          />
-        </button>
-      </div>
-      <div class="transport">
-        <div class="transport-buttons">
-          <button
-            class="icon-button mode-button"
-            :aria-label="modeLabels[library.mode]"
-            :title="modeLabels[library.mode]"
-            @click="
-              library.mode =
-                modes[(modes.indexOf(library.mode) + 1) % modes.length]
-            "
-          >
-            <component :is="modeIcon" :size="17" /></button
-          ><button
-            class="icon-button"
-            :disabled="!library.queue.length"
-            aria-label="上一首"
-            @click="previous"
-          >
-            <SkipBack :size="21" fill="currentColor" /></button
-          ><button
-            class="main-play"
-            :aria-label="loading ? '取消加载' : playing ? '暂停' : '播放'"
-            @click="togglePlay"
-          >
-            <LoaderCircle v-if="loading" class="spin" :size="21" /><Pause
-              v-else-if="playing"
-              :size="21"
-              fill="currentColor"
-            /><Play v-else :size="21" fill="currentColor" /></button
-          ><button
-            class="icon-button"
-            :disabled="!library.queue.length"
-            aria-label="下一首"
-            @click="next(false)"
-          >
-            <SkipForward :size="21" fill="currentColor" /></button
-          ><span class="quality-label">{{
-            current?.source === "local"
-              ? "本地"
-              : currentProvider && currentProvider.kind !== "huibq"
-                ? "标准"
-                : library.quality
-          }}</span>
-        </div>
-        <div class="progress-row">
-          <span>{{ formatTime(time) }}</span
-          ><input
-            type="range"
-            aria-label="播放进度"
-            min="0"
-            :max="duration || 1"
-            step="0.1"
-            :value="time"
-            :disabled="!duration"
-            :style="{
-              '--progress': `${duration ? (time / duration) * 100 : 0}%`,
-            }"
-            @input="seek(Number(($event.target as HTMLInputElement).value))"
-          /><span>{{ formatTime(duration) }}</span>
-        </div>
-      </div>
-      <div class="volume">
-        <Volume2 :size="19" /><input
-          v-model.number="library.volume"
-          type="range"
-          aria-label="音量"
-          min="0"
-          max="1"
-          step="0.01"
-          :style="{ '--progress': `${library.volume * 100}%` }"
-        /><button
-          class="icon-button queue-toggle"
-          aria-label="显示播放队列"
-          @click="
-            panelOpen = !panelOpen;
-            mobileNav = false;
-          "
-        >
-          <ListMusic :size="21" />
-        </button>
-      </div>
-    </footer>
+    <GiftStage v-if="room.giftQueue.length" :key="room.giftQueue[0].id"
+      :message="room.giftQueue[0]" :waiting="room.giftQueue.length - 1" @done="room.giftQueue.shift()" />
+    <PlayerBar
+      :expanded="immersive"
+      @expand="togglePlayer"
+      @queue="openPanel('queue')"
+      @leave="room.leave()"
+    />
+    <nav v-if="!immersive" class="mobile-tabs" aria-label="底部导航">
+      <button
+        :class="{ active: !panelOpen && !mobileNav && ['rank', 'recommend'].includes(page) }"
+        @click="navigate('rank')"
+      >
+        <House :size="21" />发现
+      </button>
+      <button
+        :class="{ active: !panelOpen && !mobileNav && page === 'search' }"
+        @click="navigate('search')"
+      >
+        <Search :size="21" />搜索
+      </button>
+      <button :class="{ active: panelOpen }" @click="room.showMessages()">
+        <Headphones :size="21" />一起听<span v-if="room.unread" class="unread">{{ room.unread }}</span>
+      </button>
+      <button
+        :class="{
+          active:
+            mobileNav || (!panelOpen && ['settings', 'sources', 'local', 'playlist'].includes(page)),
+        }"
+        @click="
+          panelOpen = false;
+          mobileNav = !mobileNav;
+        "
+      >
+        <UserRound :size="21" />我的
+      </button>
+    </nav>
+    <aside v-if="room.banner && !room.open" class="message-alert" aria-live="polite">
+      <button class="jump-message" @click="room.showMessages()">
+        <RoomAvatar :avatar="room.banner.author.avatar" />
+        <span>
+          <strong class="truncate">{{ room.banner.author.name }}{{ room.banner.song ? (room.banner.song.hostId === room.me?.id ? ' 向你点歌' : ' 向 ' + room.banner.song.hostName + ' 点歌') : ' 发来新消息' }}</strong>
+          <small class="truncate">{{ room.banner.song && room.hiddenHosts.has(room.banner.song.hostId) ? "点歌 · 歌名已隐藏" : room.banner.text }}</small>
+        </span>
+        <span class="unread">{{ room.unread }}</span>
+      </button>
+      <UiButton variant="icon" size="xs" aria-label="关闭消息提醒" @click="room.dismiss()">
+        <X :size="16" />
+      </UiButton>
+    </aside>
     <div v-if="notification" class="toast" role="status">
       <Check :size="17" />{{ notification
-      }}<button
-        class="icon-button"
-        aria-label="关闭通知"
-        @click="notification = ''"
-      >
+      }}<UiButton variant="icon" size="xs" aria-label="关闭通知" @click="notification = ''">
         <X :size="15" />
-      </button>
+      </UiButton>
     </div>
     <input
       ref="localInput"
@@ -2423,13 +2901,7 @@ watch(playbackError, (value) => {
       multiple
       @change="importLocal"
     />
-    <input
-      ref="backupInput"
-      hidden
-      type="file"
-      accept="application/json,.json"
-      @change="readBackup"
-    />
+    <input ref="backupInput" hidden type="file" accept="application/json,.json" @change="readBackup" />
     <input
       ref="playlistInput"
       hidden
@@ -2437,20 +2909,13 @@ watch(playbackError, (value) => {
       accept="application/json,.json"
       @change="importPlaylistJson"
     />
-    <dialog ref="dialog" @cancel.prevent="closeDialog">
+    <UiModal
+      ref="dialog"
+      :title="dialogTitle"
+      :close-disabled="dialogBusy && !favoriteBatchController"
+      @close="closeDialog"
+    >
       <form @submit.prevent="submitDialog">
-        <div class="dialog-heading">
-          <h2>{{ dialogTitle }}</h2>
-          <button
-            type="button"
-            class="icon-button"
-            :disabled="dialogBusy && !favoriteBatchController"
-            aria-label="关闭对话框"
-            @click="closeDialog"
-          >
-            <X :size="20" />
-          </button>
-        </div>
         <label v-if="['create', 'rename', 'import'].includes(dialogType)"
           >歌单名称<input
             v-model="formName"
@@ -2461,13 +2926,16 @@ watch(playbackError, (value) => {
             :disabled="dialogBusy"
         /></label>
         <template v-if="dialogType === 'import'"
-          ><label
-            >音源<select v-model="source" :disabled="dialogBusy">
-              <option v-for="p in providers" :key="p.id" :value="p.id">
-                {{ p.name }}
-              </option>
-            </select></label
-          ><label
+          ><div class="form-field">
+            <span class="field-label">音源</span>
+            <UiSelect
+              v-model="importSource"
+              :options="importProviderOptions"
+              :disabled="dialogBusy"
+              aria-label="导入歌单音源"
+            />
+          </div>
+          <label
             >歌单链接 / 分享码<input
               v-model="importValue"
               required
@@ -2475,48 +2943,55 @@ watch(playbackError, (value) => {
               :disabled="dialogBusy"
               placeholder="粘贴歌单链接或分享码"
           /></label>
-          <p class="muted" v-for="hint in provider?.hints" :key="hint">
+          <p class="muted" v-for="hint in selectedImport?.hints" :key="hint">
             {{ hint }}
           </p></template
         >
-        <label v-if="dialogType === 'add'"
-          >选择歌单<select v-model="formTarget">
-            <option
-              v-for="list in library.playlists"
-              :key="list.id"
-              :value="list.id"
-            >
-              {{ list.name }}
-            </option>
-          </select></label
-        >
+        <div v-if="dialogType === 'add'" class="form-field">
+          <span class="field-label">选择歌单</span>
+          <UiSelect
+            v-model="formTarget"
+            :options="playlistTargetOptions"
+            aria-label="选择目标歌单"
+          />
+        </div>
         <p v-if="dialogType === 'delete'">
           删除「{{ activePlaylist?.name }}」？其他歌单中的歌曲会保留。
         </p>
         <p v-if="dialogType === 'restore'">
           用备份中的
           {{ backup?.library.playlists.length }}
-          个歌单替换当前数据？{{ backup?.lyricBindings === undefined ? '旧备份未含歌词关联，保留当前关联。' : `同时替换为备份中的 ${Object.keys(backup.lyricBindings).length} 首歌词关联。` }}建议先导出当前备份。本地音频文件不会随备份恢复。
+          个歌单替换当前数据？{{
+            backup?.lyricBindings === undefined
+              ? "旧备份未含歌词关联，保留当前关联。"
+              : `同时替换为备份中的 ${Object.keys(backup.lyricBindings).length} 首歌词关联。`
+          }}建议先导出当前备份。本地音频文件不会随备份恢复。
         </p>
         <p v-if="dialogError" class="form-error" role="alert">
           {{ dialogError }}
         </p>
         <div class="dialog-actions">
-          <button type="button" :disabled="dialogBusy && !favoriteBatchController" @click="closeDialog">
-            取消</button
-          ><button class="primary" :disabled="dialogBusy">
-            <LoaderCircle v-if="dialogBusy" class="spin" :size="16" />{{
+          <UiButton :disabled="dialogBusy && !favoriteBatchController" @click="closeDialog">
+            取消</UiButton
+          ><UiButton
+            type="submit"
+            :variant="dialogType === 'delete' ? 'danger' : 'primary'"
+            :loading="dialogBusy"
+          >
+            {{
               dialogBusy
-                ? (favoriteBatchController ? favoriteBatchProgress : "导入中…")
+                ? favoriteBatchController
+                  ? favoriteBatchProgress
+                  : "导入中…"
                 : dialogType === "delete"
                   ? "删除"
                   : dialogType === "restore"
                     ? "替换并恢复"
                     : "确定"
             }}
-          </button>
+          </UiButton>
         </div>
       </form>
-    </dialog>
+    </UiModal>
   </div>
 </template>

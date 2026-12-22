@@ -1,0 +1,53 @@
+name: music-web
+services:
+  music-web:
+    image: music-web:local
+    build: .
+    pull_policy: never
+    container_name: music-web
+    restart: unless-stopped
+    init: true
+    environment:
+      MUSIC_LAN_HOST: "${MUSIC_LAN_HOST:-192.168.3.32}"
+      MUSIC_HTTPS_HOST: "${MUSIC_HTTPS_HOST:?Set MUSIC_HTTPS_HOST to the issued hostname}"
+      MUSIC_PORT: "${MUSIC_PORT:-3210}"
+    ports:
+      - "${MUSIC_LAN_HOST:-192.168.3.32}:${MUSIC_PORT:-3210}:3210"
+    volumes:
+      - music-data:/app/.local
+      - type: volume
+        source: lancert
+        target: /run/music-tls
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: "lancert/certs/${MUSIC_HTTPS_HOST}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+  renew:
+    image: music-web:lancert-0.7.0
+    build: ./issuer
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    volumes:
+      - lancert:/var/lib/music-certs
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: "1m"
+        max-file: "3"
+volumes:
+  lancert:
+    name: music-web_lancert
+    external: true
+  music-data:

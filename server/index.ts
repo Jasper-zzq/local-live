@@ -1,32 +1,43 @@
-import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
 import { getRequestListener } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { createServer } from "node:http";
-import { app } from "./app.js";
 import { fileURLToPath } from "node:url";
+import { app } from "./app.js";
+import { secureListener } from "./https.js";
+import { allowedClient, externalHost, httpsHost, lanAddresses, lanEnabled } from "./access.js";
+import { attachRoom } from "./room.js";
 import { startMenuLyrics } from "./menu-lyrics-native.js";
+
 process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 const port = Number(process.env.PORT || 3210);
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.once(signal, () => process.exit(0));
-function onListening() {
-  console.log(`Music Web: http://127.0.0.1:${port}`);
-  startMenuLyrics(port);
-}
+
+const secure = httpsHost ? secureListener(httpsHost, externalHost, Number(process.env.MUSIC_PORT || port),
+  process.env.MUSIC_TLS_DIR || "/run/music-tls") : null;
+const server = secure?.server ?? createServer();
+if (!secure) server.on("connection", (socket) => {
+  if (!allowedClient(socket.remoteAddress || "")) socket.destroy();
+});
+const api = getRequestListener(app.fetch);
 if (process.env.NODE_ENV === "production") {
   app.use("/*", serveStatic({ root: "./dist" }));
-  serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, onListening);
+  server.on("request", api);
 } else {
   const { createServer: createVite } = await import("vite");
-  const server = createServer();
   const vite = await createVite({
     server: { middlewareMode: true, hmr: { server } },
     appType: "spa",
   });
-  const api = getRequestListener(app.fetch);
   server.on("request", (req, res) => {
     if (req.url?.startsWith("/api/")) void api(req, res);
     else vite.middlewares(req, res);
   });
-  server.listen(port, "127.0.0.1", onListening);
 }
+attachRoom(server);
+(secure?.listener ?? server).listen(port, lanEnabled ? "0.0.0.0" : "127.0.0.1", () => {
+  if (secure) return console.log(`Music Web: ${secure.destination}`);
+  console.log(`Music Web: http://127.0.0.1:${port}`);
+  for (const address of lanAddresses) console.log(`局域网一起听: http://${address}:${port}`);
+  startMenuLyrics(port);
+});

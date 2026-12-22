@@ -19,6 +19,15 @@ axios.interceptors.request.use((config) => {
   if (signal) config.signal = signal;
   return config;
 });
+// Plugins load Axios via CommonJS, which has its own interceptors in production.
+// Scope this deadline to the recommendation endpoints only.
+export const recommendationContext = new AsyncLocalStorage<AbortSignal>();
+const pluginClient = require("axios") as typeof axios;
+pluginClient.interceptors.request.use((config) => {
+  const signal = recommendationContext.getStore();
+  if (signal) config.signal = signal;
+  return config;
+});
 // Plugins are fixed upstream snapshots, loaded with a per-plugin MusicFree env.
 // The injected console deliberately omits upstream credential/debug logging.
 export const providers: Record<
@@ -159,7 +168,9 @@ export async function runProvider(
     const { plugin } = ensureProvider(source);
     if (typeof plugin[method] !== "function")
       throw new Error("此插件不支持该功能");
-    const value = await requestContext.run(AbortSignal.timeout(25000), () =>
+    const recommends = method === "getRecommendSheetsByTag" || method === "getRecommendSheetTags";
+    const context = recommends ? recommendationContext : requestContext;
+    const value = await context.run(AbortSignal.timeout(recommends ? 4000 : 25000), () =>
       plugin[method](...args),
     );
     if (value == null) throw new Error("插件未返回数据");

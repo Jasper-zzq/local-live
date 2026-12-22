@@ -1,0 +1,137 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from "vue";
+import { X } from "lucide-vue-next";
+import { gifts, comboWindow } from "../shared/gifts";
+import { following } from "./player";
+import type { Room } from "./room";
+import { UiButton, UiSelect, type SelectOption } from "./ui";
+
+const props = defineProps<{ room: Room }>();
+defineEmits<{ close: [] }>();
+const target = ref(following.value?.id || "");
+const choices = [...gifts.filter(gift => "scene" in gift), ...gifts.filter(gift => !("scene" in gift))];
+const selected = ref<(typeof gifts)[number]>();
+const available = computed(() => props.room.others.filter(user => user.publicKey));
+const valid = computed(() => !target.value || available.value.some(user => user.id === target.value));
+const recipientOptions = computed<SelectOption[]>(() => [
+  { value: "", label: "全场" },
+  ...(!valid.value ? [{ value: target.value, label: "对方已离线", disabled: true }] : []),
+  ...available.value.map((user) => ({ value: user.id, label: user.name })),
+]);
+const canGive = computed(() => !!selected.value && props.room.chatReady && valid.value);
+function give() {
+  if (canGive.value && selected.value) props.room.give(selected.value.id, target.value || null);
+}
+function choose(item: (typeof gifts)[number]) {
+  if (selected.value?.id === item.id) give();
+  else selected.value = item;
+}
+
+const hot = ref(false);
+const combo = computed(() => {
+  const gift = props.room.combo?.gift;
+  return hot.value && gift && gift.kind === selected.value?.id && (gift.recipient?.id || "") === target.value ? gift.count : 0;
+});
+let timeout = 0;
+watch(() => props.room.combo, () => {
+  hot.value = true;
+  clearTimeout(timeout);
+  timeout = window.setTimeout(() => hot.value = false, comboWindow);
+});
+onUnmounted(() => clearTimeout(timeout));
+</script>
+
+<template>
+  <section class="gift-tray" aria-label="赠送礼物" @keydown.esc.stop="$emit('close')">
+    <header>
+      <span class="target-label">送给</span>
+      <UiSelect
+        v-model="target"
+        class="target-select"
+        :options="recipientOptions"
+        size="sm"
+        aria-label="赠送对象"
+      />
+      <a href="/gifts/credits.txt" target="_blank" rel="noopener">素材来源</a>
+      <UiButton variant="icon" size="xs" aria-label="关闭礼物" @click="$emit('close')">
+        <X :size="16" />
+      </UiButton>
+    </header>
+    <div class="choices">
+      <button v-for="item in choices" :key="item.id" type="button" :aria-pressed="selected?.id === item.id"
+        :title="selected?.id === item.id ? '再次点击赠送' : item.name"
+        :class="{ scene: 'scene' in item }"
+        :style="{ '--tint': item.color }" @click="choose(item)">
+        <img :src="'/gifts/' + item.id + '.png'" alt="" draggable="false" />{{ item.name }}
+      </button>
+    </div>
+    <footer>
+      <span v-if="!selected">免费 · 点选后再点一次赠送</span>
+      <span v-else-if="room.giftQueue.length > 1">排队中 {{ room.giftQueue.length - 1 }} 组</span>
+      <span v-else-if="combo">2 秒内再点可连击</span>
+      <span v-else>{{ 'scene' in selected ? '大场景' : '已选中' }} · 再点图标赠送</span>
+      <UiButton variant="primary" size="sm" class="give" :disabled="!canGive" @click="give">
+        {{ combo ? '连击 ×' + combo : '赠送' }}
+        <i v-if="combo" :key="combo" :style="{ animationDuration: comboWindow + 'ms' }" />
+      </UiButton>
+    </footer>
+  </section>
+</template>
+
+<style scoped>
+.gift-tray {
+  position: absolute; bottom: 0; inset-inline: 9px; z-index: 2;
+  padding: 10px; border-radius: 10px; background: #222427;
+  box-shadow: 0 6px 32px #0008; border: 1px solid #47494d;
+  display: flex; flex-direction: column; max-height: 100%; overflow: hidden;
+  transform-origin: left bottom;
+  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@starting-style { .gift-tray { opacity: 0; transform: scale(.95); } }
+header, footer { flex: none; display: flex; align-items: center; gap: 9px; font-size: 12px; }
+.target-label { color: var(--muted); }
+.target-select { flex: 1; min-width: 0; }
+a { color: var(--muted); text-underline-offset: 3px; }
+.choices {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 10px 0 12px;
+  overflow-y: auto; overscroll-behavior: contain; min-height: 0;
+}
+.choices button {
+  padding: 6px 0; font-size: 11px; white-space: nowrap; display: grid; justify-items: center; gap: 4px;
+  border-color: transparent; background: none; color: #cbccd1;
+}
+.choices img { display: block; width: clamp(34px, 4vw, 46px); aspect-ratio: 1; }
+.choices .scene {
+  color: var(--tint);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--tint) 9%, transparent));
+}
+.scene img { width: min(100%, 52px); }
+.choices button[aria-pressed=true] {
+  color: white; border-color: var(--tint); background: color-mix(in srgb, var(--tint) 13%, #1c1d21);
+}
+footer { justify-content: space-between; color: var(--muted); }
+.give { min-width: 104px; position: relative; overflow: hidden; }
+.give, .choices button {
+  touch-action: manipulation; user-select: none;
+  transition: transform 125ms cubic-bezier(0.23, 1, 0.32, 1); }
+.give:active, .choices button:active { transform: scale(.96); }
+i { position: absolute; inset: auto 0 0; height: 3px; background: white; transform-origin: left; animation: combo linear; }
+@keyframes combo { to { transform: scaleX(0); } }
+@media (max-width: 760px) {
+  .gift-tray {
+    padding: 8px;
+    max-height: min(100%, max(184px, 100dvh - 188px - 84vw));
+  }
+  .choices { margin: 7px 0 9px; }
+  .choices button { gap: 2px; padding: 3px 0; line-height: 15px; }
+  .choices img { width: min(100%, 40px); }
+  .give { min-width: 94px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .choices button:hover { background: #393b41; }
+}
+@media (prefers-reduced-motion: reduce) {
+  i { display: none; }
+  .give:active, .choices button:active, .gift-tray { transform: none; transition: opacity 150ms ease; }
+}
+</style>

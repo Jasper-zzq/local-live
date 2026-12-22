@@ -8,20 +8,28 @@ test("LRCLIB 映射、缓存、纯音乐过滤与 ID 校验", async () => {
   let requests = 0;
   axios.defaults.adapter = async (config) => {
     requests++;
-    assert.match(String(config.headers["User-Agent"]), /CustomMusic/);
+    assert.match(String(config.headers["User-Agent"]), /LocalLive\/1\.0 .*Jasper-zzq\/local-live/);
     return { config, headers: {}, status: 200, statusText: "OK", data: config.url?.includes("/search?")
       ? [{ id: 12, trackName: "测试", artistName: "歌手", syncedLyrics: "[00:01]歌词" },
         { id: 13, trackName: "纯音乐", instrumental: true }]
       : { syncedLyrics: "[00:01]歌词", plainLyrics: "歌词" } };
   };
   try {
-    const results = await callLrclib("search", "测试");
+    const [results, duplicate] = await Promise.all([
+      callLrclib("search", "测试"), callLrclib("search", "测试"),
+    ]);
+    assert.deepEqual(results, duplicate);
+    assert.equal(results.isEnd, true);
+    assert.equal(results.data[0].syncedLyrics, undefined);
     assert.equal(results.data.length, 1);
     assert.equal(results.data[0].source, "lrclib");
     assert.equal(results.data[0].synced, true);
     await callLrclib("search", "测试");
     assert.equal(requests, 1);
     assert.equal((await callLrclib("getLyric", 12)).rawLrc, "[00:01]歌词");
+    assert.equal(requests, 1, "并发搜索、预览和关联可共用一次上游响应");
+    assert.equal((await callLrclib("getLyric", 14)).rawLrc, "[00:01]歌词");
+    assert.equal(requests, 2);
     await assert.rejects(callLrclib("getLyric", "../search"), /参数错误/);
     await assert.rejects(callLrclib("unknown", "test"), /参数错误/);
   } finally { axios.defaults.adapter = original; }

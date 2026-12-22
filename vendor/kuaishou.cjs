@@ -165,6 +165,18 @@ module.exports = {
             return;
         }
         const adaptationSet = musicItem.manifest.adaptationSet;
+        if (quality === "super") {
+            const variants = adaptationSet.flatMap(group => (group.representation || []).map(it => {
+                const audio = group.contentType === "audio" || /^audio\//i.test(it.mimeType || group.mimeType);
+                return {
+                    url: it.url,
+                    bitrate: it.audioBitrate || (audio ? it.bandwidth : undefined),
+                    codec: it.audioCodec || (audio ? it.codecs : undefined),
+                    rank: it.avgBitrate || it.bandwidth || it.maxBitrate,
+                };
+            }));
+            return { variants };
+        }
         const representation = adaptationSet[0].representation;
         return {
             url: representation[0].url
