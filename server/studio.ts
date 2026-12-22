@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { studioQueueLimit, type StudioOptions, type StudioPlan, type StudioEvent } from "../shared/studio.js";
 import type { Broadcast } from "../shared/room.js";
+import { studioArtwork } from "../shared/room-artwork.js";
 import { needsMatch, sourceDefinitions } from "../shared/sources.js";
 import { reserveAudio } from "./room-audio.js";
 import { isRegisteredMedia } from "./media.js";
@@ -128,6 +129,7 @@ export class StudioQueue {
       const track: Broadcast = {
         id: randomUUID(), url, hls, playing: true, position: 0, offset: 0,
         title: hidden ? "歌名已隐藏" : item.title, artist: hidden ? "" : item.artist,
+        artwork: !hidden && item.online ? studioArtwork(item.online.item) : undefined,
         hideTitle: hidden, hideLyrics: previous.hideLyrics, lyrics: "",
         index: hidden ? -1 : index, queueStart: 0, total: hidden ? 0 : items.length,
         queue: hidden ? [] : items.map(entry => entry.title),

@@ -35,6 +35,7 @@ export interface SongCard {
   votes: SongVotes;
   title: string;
   artist: string;
+  artwork?: string;
   source: string;
   hostId: string;
   hostName: string;
@@ -81,6 +82,7 @@ export interface Broadcast extends Clock {
   hls: boolean;
   title: string;
   artist: string;
+  artwork?: string;
   hideTitle: boolean;
   hideLyrics: boolean;
   lyrics: string;

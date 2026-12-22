@@ -104,13 +104,16 @@ test("在线音源同步播放、暂停、换歌及独立隐藏设置，其他�
   const { connect } = await fixture(t);
   const a = await connect(), b = await connect(), c = await connect();
   const url = registerMedia("bilibili", { url: "https://example.org/music.mp3" });
-  const shared = { ...track, url, hideTitle: true, index: 42, total: 103, queueStart: 41 };
+  const artwork = "https://i0.hdslb.com/bfs/test/cover.jpg";
+  const shared = { ...track, url, artwork, hideTitle: true, index: 42, total: 103, queueStart: 41 };
   a.send({ type: "publish", track: shared });
   while (!(await b.take("online")).users.some((user) => user.title === "歌名已隐藏")) { /* await publish */ }
   b.send({ type: "join", hostId: a.me.id });
   const joined = await b.take("broadcast");
   assert.equal(joined.track?.url, url);
   assert.equal(joined.track?.playing, true);
+  assert.equal(joined.track?.artwork, undefined);
+  assert.ok(!JSON.stringify(joined).includes(artwork));
   assert.ok(joined.track!.position >= 13);
   assert.ok(!/歌名甲|歌手甲|歌名乙/.test(JSON.stringify(joined)));
   assert.match(joined.track!.lyrics, /第一句歌词/);
@@ -124,12 +127,16 @@ test("在线音源同步播放、暂停、换歌及独立隐藏设置，其他�
   const next = await b.take("broadcast");
   assert.equal(next.track?.id, "two");
   assert.equal(next.track?.title, "歌名甲");
+  assert.equal(next.track?.artwork, artwork);
   assert.equal(next.track?.lyrics, "");
   assert.deepEqual(next.track?.queue, track.queue);
   assert.equal(next.track?.index, 42);
   assert.equal(next.track?.total, 103);
   assert.ok(!JSON.stringify(c.events).includes(url));
   assert.ok(!JSON.stringify(c.events).includes("第一句歌词"));
+  assert.ok(!JSON.stringify(c.events).includes(artwork));
+  a.send({ type: "publish", track: { ...shared, hideTitle: false, artwork: "https://127.0.0.1/image" } });
+  assert.equal((await b.take("broadcast")).track?.artwork, undefined);
   c.send({ type: "join", hostId: b.me.id });
   await c.take("error");
   b.events.length = 0;

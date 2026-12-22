@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { historyLimit, reloadGrace, songRequestLifetime, type SongVote, type ChatBox, type Broadcast, type Clock, type Listener,
   type GiftMessage, type Profile, type RoomCommand, type RoomEvent } from "../shared/room.js";
 import { comboWindow, findGift } from "../shared/gifts.js";
+import { studioArtwork } from "../shared/room-artwork.js";
 import { getSession, offlineActivity, type Session } from "./session.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
@@ -71,6 +72,7 @@ function sanitize(track: Broadcast, host: Peer): Broadcast | null {
     id: track.id, url: track.url, hls: track.url !== "local" && track.hls === true,
     title: hideTitle ? "歌名已隐藏" : track.title.slice(0, 200),
     artist: hideTitle ? "" : track.artist.slice(0, 100),
+    artwork: hideTitle ? undefined : studioArtwork({ artwork: track.artwork }),
     hideTitle, hideLyrics,
     lyrics: hideLyrics ? "" : hideTitle ? track.lyrics.replace(/\[(ti|ar|al|by):[^\]]*\]/gi, "") : track.lyrics,
     offset: Math.max(-30, Math.min(track.offset, 30)),

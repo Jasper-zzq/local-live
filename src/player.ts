@@ -754,7 +754,8 @@ export function receiveBroadcast(host: Profile, track: Broadcast | null) {
     updateMetadata(null);
     return;
   }
-  current.value = { id: track.id, source: "room", title: track.title, artist: track.artist };
+  current.value = { id: track.id, source: "room", title: track.title, artist: track.artist,
+    artwork: track.hideTitle ? undefined : track.artwork };
   updateMetadata(current.value);
   lyric.value = track.lyrics;
   lyricOffset.value = track.offset;

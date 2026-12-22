@@ -14,7 +14,7 @@ defineProps<{ track?: Track | null }>();
       alt=""
       loading="lazy"
       referrerpolicy="no-referrer"
-      @error="coverFailed"
+      @error="coverFailed($event, track)"
     />
   </span>
 </template>

@@ -160,7 +160,7 @@ function select(user: Listener) {
             <UiSwitch v-model="room.hideLyrics" aria-label="隐藏歌词" />
           </div>
         </div>
-        <p>隐藏歌名时，听众也看不到跟听队列和点歌卡片里的曲名。</p>
+        <p>隐藏歌名时，听众看到的是随机封面，跟听队列和点歌卡片也不会显示曲名。</p>
         <h3>跟听成员</h3>
       </section>
       <div class="people">

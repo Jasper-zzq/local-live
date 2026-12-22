@@ -1,4 +1,5 @@
 import { ListOrdered, Repeat, Repeat1, Shuffle } from "lucide-vue-next";
+import { ref } from "vue";
 import type { Track } from "./types";
 import { formatTime } from "./player";
 
@@ -11,12 +12,28 @@ export const modeLabels = {
 export const modes = Object.keys(modeLabels) as (keyof typeof modeLabels)[];
 export const modeIcons = { sequence: ListOrdered, list: Repeat, single: Repeat1, random: Shuffle };
 
+const roomCovers = ["whale", "phoenix", "racer", "express", "castle"];
+const failedRoomCover = ref("");
+
+// The broadcast ID is random per play and shared by all listeners. Use it
+// instead of picking a new cover on each render, seek or lyrics update.
+function fallbackCover(id: Track["id"]) {
+  let hash = 0;
+  for (const ch of String(id)) hash = (Math.imul(hash, 31) + ch.charCodeAt(0)) >>> 0;
+  return "/covers/" + roomCovers[hash % roomCovers.length] + ".png";
+}
+
 export function artwork(item: Track) {
   const url = item.artwork || item.coverImg || item.avatar || "";
-  return typeof url === "string" && /^https?:\/\//.test(url) ? url.replace("{size}", "400") : "";
+  const src = typeof url === "string" && /^https?:\/\//.test(url) ? url.replace("{size}", "400") : "";
+  if (item.source === "room" && (!src || src === failedRoomCover.value)) return fallbackCover(item.id);
+  return src;
 }
-export function coverFailed(event: Event) {
-  (event.target as HTMLImageElement).hidden = true;
+export function coverFailed(event: Event, track?: Track | null) {
+  const image = event.target as HTMLImageElement;
+  if (track?.source === "room" && track.artwork && image.getAttribute("src") === track.artwork) {
+    failedRoomCover.value = track.artwork;
+  } else image.hidden = true;
 }
 export function trackLength(track: Track) {
   const seconds = Number(track.duration);

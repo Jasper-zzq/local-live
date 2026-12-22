@@ -18,6 +18,7 @@ import {
 import { current, duration, following, formatTime, time } from "./player";
 import type { Room } from "./room";
 import RoomAvatar from "./RoomAvatar.vue";
+import TrackCover from "./TrackCover.vue";
 import SongRequestCard from "./SongRequestCard.vue";
 import GiftTray from "./GiftTray.vue";
 import { UiButton, UiSwitch } from "./ui";
@@ -189,7 +190,8 @@ function onKey(event: KeyboardEvent) {
       <p v-if="room.busy" role="status">正在更新通知设置…</p>
     </section>
     <div v-if="host" class="listen">
-      <RoomAvatar :avatar="host.avatar" />
+      <TrackCover v-if="following && current?.source === 'room'" :track="current" class="listen-cover" />
+      <RoomAvatar v-else :avatar="host.avatar" />
       <div>
         <strong>{{ following ? "正在跟听 " : "" }}{{ host.name }}{{ unattended ? " · 无人值守" : "" }} <AudioLines :size="15" /></strong>
         <small class="truncate"
@@ -560,6 +562,7 @@ small {
   line-height: 22px;
 }
 .gift-line { display: flex; gap: 7px; align-items: center; color: #ffe2ad; }
+.listen .listen-cover { width: 36px; }
 .gift-toggle { color: var(--highlight); }
 @media (max-width: 760px) {
   .composer {

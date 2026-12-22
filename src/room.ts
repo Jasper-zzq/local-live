@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } fr
 import { historyLimit, maxAudioBytes, songRequestLifetime, type ChatMessage, type Listener, type Profile,
   type GiftMessage, type RoomCommand, type RoomEvent, type SongVote } from "../shared/room";
 import { findGift, type GiftId } from "../shared/gifts";
+import { studioArtwork } from "../shared/room-artwork";
 import { audio, broadcastSource, current, currentIndex, following, lyric, lyricOffset, duration, loading,
   playTrack, playing, playbackSnapshot, restorePlayback, receiveBroadcast, receiveClock, leaveRoom, stop } from "./player";
 import { clearReload, readReload, saveReload } from "./reload";
@@ -101,9 +102,11 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
       sourceDefinitions.find((entry) => entry.id === track.source && entry.kind === "independent")?.name ??
       sheetSources.find(entry => entry.id === track.source)?.name;
     if (!source) return notify("该来源不支持点歌");
-    const text = JSON.stringify({
+    const details = {
       title: track.title.slice(0, 160), artist: String(track.artist || "").slice(0, 80), source,
-    });
+    };
+    let text = JSON.stringify({ ...details, artwork: studioArtwork(track) });
+    if (text.length > 500) text = JSON.stringify(details);
     if (text.length > 500) return notify("歌曲信息过长，无法点歌");
     const controller = new AbortController();
     pending = { controller, hostId: host.id, timeout: window.setTimeout(() => {
@@ -158,7 +161,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     if (!song?.url || song.hostId !== me.value?.id || following.value) return;
     if (song.expires <= Date.now()) return notify("点歌已过期，请听众重新点歌");
     void playTrack({ id: message.id, source: "request", title: song.title, artist: song.artist,
-      requestUrl: song.url, requestHls: song.hls });
+      artwork: song.artwork, requestUrl: song.url, requestHls: song.hls });
   }
   function join(hostId: string) {
     if (send({ type: "join", hostId })) requestedHost = hostId;
@@ -206,6 +209,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
       url: typeof source.media === "string" ? source.media : "local",
       title: hideTitle.value ? "" : track.title.slice(0, 200),
       artist: hideTitle.value ? "" : String(track.artist || "").slice(0, 100),
+      artwork: hideTitle.value ? undefined : studioArtwork(track),
       hideTitle: hideTitle.value, hideLyrics: hideLyrics.value,
       lyrics: hideLyrics.value ? "" : lyric.value, offset: lyricOffset.value,
       index, total, queueStart, queue, ...initial,
@@ -336,17 +340,18 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         if (!text) return;
         const message: ChatMessage = { ...event.message, text };
         if (event.type !== "message") {
-          const song = {
+          const song: NonNullable<ChatMessage["song"]> = {
             title: "", artist: "", source: "", hostId: event.host.id, hostName: event.host.name,
             url: "", hls: false, votes: { up: 0, down: 0, mine: null }, expires: Date.now() + songRequestLifetime,
           };
           if (event.type === "song") {
             try {
-              const { title, artist, source } = JSON.parse(text);
+              const { title, artist, source, artwork } = JSON.parse(text);
               if (!title || ![title, artist, source].every(v => typeof v === "string") ||
                   (event.host.id === me.value?.id && !/^\/api\/(media|room\/audio)\/[a-f0-9-]+$/.test(event.url))) return;
               song.title = title.slice(0, 160);
               song.artist = artist.slice(0, 80);
+              song.artwork = studioArtwork({ artwork });
               song.source = source.slice(0, 24);
               song.url = event.url;
               song.hls = event.hls;
