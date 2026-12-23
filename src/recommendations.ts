@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from "./abort";
 import { call } from "./api";
 import type { Provider } from "./types";
 import { sheetSources } from "../shared/sources";
@@ -32,7 +33,7 @@ export async function loadRecommendedPage(
     const { tag, page } = source.id === request.source ? request : { tag: {}, page: 1 };
     try {
       const response = await fetchData(source.id, "getRecommendSheetsByTag", [tag, page],
-        AbortSignal.any([signal, AbortSignal.timeout(4500)]));
+        anySignal([signal, timeoutSignal(4500)]));
       signal.throwIfAborted();
       const list = Array.isArray(response) ? response : response?.data;
       if (!Array.isArray(list)) continue;
@@ -53,7 +54,7 @@ export async function loadRecommendationTags(source: Source, signal: AbortSignal
   if (!source.capabilities.includes("getRecommendSheetTags")) return [];
   try {
     const response = await fetchData(source.id, "getRecommendSheetTags", [],
-      AbortSignal.any([signal, AbortSignal.timeout(4500)]));
+      anySignal([signal, timeoutSignal(4500)]));
     return response.data.flatMap((group: any) => group.data || [group])
       .filter((tag: RecommendationTag) => tag?.id != null && tag.title);
   } catch {

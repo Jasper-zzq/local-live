@@ -1,9 +1,11 @@
 import { watch } from "vue";
+import { timeoutSignal } from "./abort";
+import { newId } from "./id";
 import type { MenuLyricsState } from "../server/menu-lyrics-state";
 
 export function connectMenuLyrics(read: () => MenuLyricsState) {
   if (typeof window === "undefined" || !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) return () => {};
-  const owner = crypto.randomUUID();
+  const owner = newId();
   let revision = 0;
   let closed = false;
   let sending = false;
@@ -21,7 +23,7 @@ export function connectMenuLyrics(read: () => MenuLyricsState) {
         try {
           await fetch("/api/menu-lyrics", {
             method: "POST", headers: { "Content-Type": "application/json" }, body,
-            signal: AbortSignal.timeout(4000),
+            signal: timeoutSignal(4000),
           });
         } catch { /* The next state change or heartbeat retries after a service restart. */ }
       }

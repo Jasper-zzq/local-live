@@ -593,10 +593,19 @@ async function attachSource(ticket: number, url: string, hls: boolean) {
 }
 
 function updateMetadata(track: Track | null) {
-  if ("mediaSession" in navigator) {
-    navigator.mediaSession.metadata = track ? new MediaMetadata({
-      title: track.title, artist: track.artist || "", album: track.album || "",
-    }) : null;
+  if ("mediaSession" in navigator && navigator.mediaSession) {
+    try {
+      navigator.mediaSession.metadata =
+        track && typeof MediaMetadata === "function"
+          ? new MediaMetadata({
+              title: track.title,
+              artist: track.artist || "",
+              album: track.album || "",
+            })
+          : null;
+    } catch {
+      /* Partial MediaSession implementation on mobile WebViews. */
+    }
   }
 }
 
@@ -986,6 +995,14 @@ export const activeLyric = computed(() => {
   }
   return lo > 0 && lines[lo - 1].time >= 0 ? lo - 1 : -1;
 });
+function setMediaAction(action: MediaSessionAction, handler: MediaSessionActionHandler | null) {
+  if (!("mediaSession" in navigator) || !navigator.mediaSession) return;
+  try {
+    navigator.mediaSession.setActionHandler(action, handler);
+  } catch {
+    /* Unsupported MediaSessionAction in some mobile browsers. */
+  }
+}
 const disconnectMenuLyrics = connectMenuLyrics(() => ({
   title: current.value?.title || "",
   artist: current.value?.artist || "",
@@ -1025,15 +1042,14 @@ const owner = {
       disconnectMenuLyrics();
       focus.dispose();
       if (playerScope.__musicWebPlayer === owner) {
-        if ("mediaSession" in navigator)
-          for (const action of [
-            "play",
-            "pause",
-            "previoustrack",
-            "nexttrack",
-            "seekto",
-          ] as const)
-            navigator.mediaSession.setActionHandler(action, null);
+        for (const action of [
+          "play",
+          "pause",
+          "previoustrack",
+          "nexttrack",
+          "seekto",
+        ] as const)
+          setMediaAction(action, null);
         delete playerScope.__musicWebPlayer;
       }
     }
@@ -1041,18 +1057,14 @@ const owner = {
 };
 playerScope.__musicWebPlayer = owner;
 if (import.meta.hot) import.meta.hot.dispose(owner.dispose);
-if ("mediaSession" in navigator) {
-  navigator.mediaSession.setActionHandler("play", () => {
-    if (following.value && roomMuted.value) audio.muted = roomMuted.value = false;
-    else if (!playing.value && !following.value) void togglePlay();
-  });
-  navigator.mediaSession.setActionHandler("pause", pausePlayback);
-  navigator.mediaSession.setActionHandler("previoustrack", previous);
-  navigator.mediaSession.setActionHandler("nexttrack", () => void next());
-  navigator.mediaSession.setActionHandler("seekto", (details) =>
-    seek(details.seekTime || 0),
-  );
-}
+setMediaAction("play", () => {
+  if (following.value && roomMuted.value) audio.muted = roomMuted.value = false;
+  else if (!playing.value && !following.value) void togglePlay();
+});
+setMediaAction("pause", pausePlayback);
+setMediaAction("previoustrack", previous);
+setMediaAction("nexttrack", () => void next());
+setMediaAction("seekto", (details) => seek(details.seekTime || 0));
 export function formatTime(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 }

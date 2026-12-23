@@ -1,3 +1,5 @@
+import { anySignal, timeoutSignal } from "./abort";
+
 export async function api<T = any>(
   path: string,
   body?: unknown,
@@ -8,8 +10,8 @@ export async function api<T = any>(
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
-      : AbortSignal.timeout(30000),
+      ? anySignal([signal, timeoutSignal(30000)])
+      : timeoutSignal(30000),
   });
   if (response.status === 401 && path !== "session" && typeof window !== "undefined")
     window.location.reload();

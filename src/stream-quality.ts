@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import { anySignal, timeoutSignal } from "./abort";
 import { api } from "./api";
 import { audioFromFormat, metadataOptions, type AudioInfo, type AudioChoice, type StreamDetails } from "../shared/audio-quality";
 
@@ -40,7 +41,7 @@ function readDetails(stream: PlaybackStream) {
   if (!pending) {
     controller = new AbortController();
     pending = api<StreamDetails>(stream.url.slice(5) + "/info", undefined,
-      AbortSignal.any([controller.signal, AbortSignal.timeout(3000)])).catch(() => ({}));
+      anySignal([controller.signal, timeoutSignal(3000)])).catch(() => ({}));
   }
   return pending;
 }
