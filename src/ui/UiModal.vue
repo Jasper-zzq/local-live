@@ -75,14 +75,15 @@ defineExpose({
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 36px);
   max-height: calc(100dvh - 36px);
-  background: rgba(24, 27, 35, 0.94);
-  backdrop-filter: blur(26px) saturate(150%);
-  color: var(--fg, #f3f2ee);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 18px;
+  background: var(--glass-floating, rgba(28, 30, 37, 0.74));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  color: var(--fg, #f5f5f7);
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 20px;
   box-shadow:
-    0 28px 72px rgba(0, 0, 0, 0.68),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
   overflow-y: auto;
   overscroll-behavior: contain;
   transition:
@@ -121,8 +122,9 @@ defineExpose({
 }
 
 .ui-modal::backdrop {
-  background: rgba(8, 9, 12, 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(5, 6, 9, 0.56);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   transition:
     opacity 170ms ease,
     overlay 170ms allow-discrete,

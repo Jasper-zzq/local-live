@@ -37,9 +37,10 @@ const props = withDefaults(
   align-items: center;
   gap: 5px;
   border-radius: 999px;
-  border: 1px solid var(--line, #35383e);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--muted, #a4a7ac);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--muted, rgba(235, 235, 245, 0.58));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   font-family: inherit;
   font-weight: 500;
   white-space: nowrap;
@@ -66,9 +67,9 @@ const props = withDefaults(
 }
 
 .ui-chip:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: #4c5058;
-  color: var(--fg, #ecebe7);
+  background: rgba(255, 255, 255, 0.088);
+  border-color: var(--glass-border-strong, rgba(255, 255, 255, 0.18));
+  color: var(--fg, #f5f5f7);
 }
 
 .ui-chip:active:not(:disabled) {
@@ -86,14 +87,15 @@ const props = withDefaults(
 }
 
 .ui-chip.is-active {
-  background: rgba(240, 90, 70, 0.16);
-  border-color: rgba(240, 90, 70, 0.52);
-  color: #ffcabf;
+  background: rgba(255, 255, 255, 0.155);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 
 .ui-chip.is-active:hover:not(:disabled) {
-  background: rgba(240, 90, 70, 0.23);
-  border-color: rgba(240, 90, 70, 0.68);
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 @media (max-width: 760px) {

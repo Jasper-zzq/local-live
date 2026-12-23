@@ -26,7 +26,7 @@ const props = withDefaults(
   defineProps<{
     avatar?: number;
     src?: string;
-    size?: "sm" | "md" | "lg" | "xl";
+    size?: "sm" | "md" | "chat" | "lg" | "xl";
     user?: AvatarSubject | null;
     previewable?: boolean;
   }>(),
@@ -62,7 +62,15 @@ const effectiveSrc = computed(() => liveMedia.value.src);
 const preset = computed(() => presetAvatars[idx.value]);
 const icon = computed(() => icons[idx.value]);
 const iconSize = computed(() =>
-  props.size === "sm" ? 15 : props.size === "lg" ? 22 : props.size === "xl" ? 30 : 19,
+  props.size === "sm"
+    ? 15
+    : props.size === "chat"
+      ? 21
+      : props.size === "lg"
+        ? 22
+        : props.size === "xl"
+          ? 30
+          : 19,
 );
 
 const failed = ref(false);
@@ -109,7 +117,7 @@ onBeforeUnmount(() => {
         'room-avatar--zoomable': canPreviewLarge,
       },
     ]"
-    :style="{ background: preset.gradient, '--avatar-glow': preset.glow }"
+    :style="{ background: preset.gradient }"
     :title="props.user ? '' : undefined"
     :aria-hidden="canPreviewLarge ? undefined : 'true'"
     :role="canPreviewLarge ? 'img' : undefined"
@@ -139,11 +147,11 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   border-radius: 50%;
   overflow: hidden;
-  color: #fffaf5;
+  color: rgba(245, 245, 247, 0.92);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    0 4px 12px rgba(0, 0, 0, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.28);
   transition:
     transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 150ms ease;
@@ -157,7 +165,7 @@ onBeforeUnmount(() => {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.36),
     inset 0 0 0 1.5px rgba(255, 255, 255, 0.26),
-    0 6px 16px var(--avatar-glow, rgba(0, 0, 0, 0.38));
+    0 6px 16px rgba(0, 0, 0, 0.36);
 }
 
 .room-avatar--zoomable:hover {
@@ -174,18 +182,23 @@ onBeforeUnmount(() => {
   height: 36px;
 }
 
-.room-avatar--lg {
+.room-avatar--chat {
   width: 42px;
   height: 42px;
+}
+
+.room-avatar--lg {
+  width: 44px;
+  height: 44px;
 }
 
 .room-avatar--xl {
   width: 60px;
   height: 60px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
     inset 0 0 0 1.5px rgba(255, 255, 255, 0.18),
-    0 8px 22px var(--avatar-glow, rgba(0, 0, 0, 0.35));
+    0 8px 22px rgba(0, 0, 0, 0.34);
 }
 
 .room-avatar__icon {

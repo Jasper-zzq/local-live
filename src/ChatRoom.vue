@@ -515,15 +515,15 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             title="点击切换到该成员的演播厅"
             @click="selectedId = message.author.id"
           >
-            <RoomAvatar :avatar="message.author.avatar" :src="message.author.avatarUrl" :user="message.author" size="sm" />
-            <span class="avatar-join__badge" aria-hidden="true"><Headphones :size="10" /></span>
+            <RoomAvatar :avatar="message.author.avatar" :src="message.author.avatarUrl" :user="message.author" size="chat" />
+            <span class="avatar-join__badge" aria-hidden="true"><Headphones :size="11" /></span>
           </button>
           <RoomAvatar
             v-else
             :avatar="message.author.avatar"
             :src="message.author.avatarUrl"
             :user="message.author"
-            size="sm"
+            size="chat"
             class="msg-avatar"
           />
 
@@ -627,7 +627,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             @mouseenter="mentionIndex = idx"
             @click="chooseMention(user)"
           >
-            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="sm" />
+            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="md" />
             <span class="mention-option__main">
               <strong class="truncate">{{ user.name }}</strong>
               <ListeningLevel :level="user.level" />
@@ -786,10 +786,10 @@ h2 {
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 560;
-  color: #a7f3d0;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(52, 211, 153, 0.22);
+  font-weight: 550;
+  color: rgba(235, 235, 245, 0.68);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   white-space: nowrap;
 }
 
@@ -835,20 +835,23 @@ h2 {
 
 .online-dot.is-live {
   background: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
 }
 
 .alerts-panel {
   margin: 8px 12px 4px;
   padding: 12px 13px;
-  background: #1b1e27;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 13px;
+  background: var(--glass-floating, rgba(28, 30, 37, 0.74));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.16));
+  border-radius: 14px;
   font-size: 12.5px;
   max-height: 45%;
   overflow-y: auto;
   flex: none;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.36),
+    var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
 }
 
 .alerts-panel p {
@@ -910,10 +913,9 @@ h2 {
 }
 
 .listen.is-following {
-  background:
-    radial-gradient(120% 120% at 0% 0%, rgba(242, 87, 73, 0.16) 0%, transparent 65%),
-    rgba(255, 255, 255, 0.042);
-  border-color: rgba(242, 87, 73, 0.28);
+  background: rgba(255, 255, 255, 0.068);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
 }
 
 .listen .listen-cover {
@@ -957,8 +959,8 @@ h2 {
 }
 
 .listen__tag.is-active {
-  color: #ffd6cc;
-  background: rgba(242, 87, 73, 0.22);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .listen__info small {
@@ -1022,8 +1024,8 @@ h2 {
 article {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
-  padding-top: 14px;
+  gap: 11px;
+  padding-top: 15px;
 }
 
 article.is-mine {
@@ -1032,7 +1034,7 @@ article.is-mine {
 
 .msg-avatar,
 .avatar-join {
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .avatar-join {
@@ -1051,21 +1053,21 @@ article.is-mine {
 
 .avatar-join__badge {
   position: absolute;
-  right: -3px;
+  right: -2px;
   bottom: -2px;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   color: #fff;
-  background: #e25345;
-  border: 1.5px solid #12141a;
+  background: var(--accent, #fa2d48);
+  border: 1.5px solid #14161c;
 }
 
 .msg-col {
   min-width: 0;
-  max-width: calc(100% - 38px);
+  max-width: calc(100% - 54px);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1077,7 +1079,7 @@ article.is-mine .msg-col {
 
 .msg-col.request {
   width: min(100%, 306px);
-  max-width: calc(100% - 38px);
+  max-width: calc(100% - 54px);
   align-items: stretch;
 }
 
@@ -1103,7 +1105,7 @@ article.is-mine .msg-head {
 .mine {
   max-width: 120px;
   font-weight: 600;
-  color: var(--highlight);
+  color: #f5f5f7;
 }
 
 .author-mention-btn {
@@ -1133,24 +1135,26 @@ time {
   white-space: pre-wrap;
   font-size: 13.5px;
   line-height: 1.56;
-  margin-top: 4px;
-  padding: 8px 12px;
-  border-radius: 5px 15px 15px 15px;
-  background: rgba(255, 255, 255, 0.056);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  color: #f1f0ec;
+  margin-top: 5px;
+  padding: 9px 13px;
+  border-radius: 6px 16px 16px 16px;
+  background: rgba(255, 255, 255, 0.062);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
 }
 
 article.is-mine .msg-bubble {
-  border-radius: 15px 5px 15px 15px;
-  background: linear-gradient(145deg, rgba(242, 87, 73, 0.3) 0%, rgba(214, 65, 53, 0.19) 100%);
-  border-color: rgba(255, 134, 120, 0.34);
-  color: #fffaf9;
+  border-radius: 16px 6px 16px 16px;
+  background: rgba(255, 255, 255, 0.135);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #ffffff;
 }
 
 article.mentions-me .msg-bubble {
-  background: linear-gradient(140deg, rgba(242, 87, 73, 0.16) 0%, rgba(245, 158, 11, 0.09) 100%);
-  border-color: rgba(251, 146, 60, 0.44);
+  background: rgba(250, 45, 72, 0.11);
+  border-color: rgba(250, 45, 72, 0.3);
 }
 
 article.newest .msg-bubble,
@@ -1160,7 +1164,7 @@ article.newest .gift-card {
 
 @keyframes incoming-bubble {
   0% {
-    box-shadow: 0 0 0 2px rgba(242, 87, 73, 0.42);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
   }
   100% {
     box-shadow: none;
@@ -1174,12 +1178,11 @@ article.newest .gift-card {
   gap: 10px;
   margin-top: 5px;
   padding: 7px 12px 7px 8px;
-  border-radius: 13px;
-  background:
-    radial-gradient(110% 120% at 0% 0%, rgba(251, 191, 36, 0.18) 0%, transparent 65%),
-    rgba(255, 255, 255, 0.048);
-  border: 1px solid rgba(251, 191, 36, 0.28);
-  color: #fde6b8;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.068);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #f5f5f7;
 }
 
 .gift-card__icon {
@@ -1210,9 +1213,9 @@ article.newest .gift-card {
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
-  font-weight: 700;
-  color: #fff5e6;
-  background: linear-gradient(135deg, #f25749 0%, #f59e0b 100%);
+  font-weight: 650;
+  color: #ffffff;
+  background: var(--accent, #fa2d48);
 }
 
 .mention-chip {
@@ -1221,8 +1224,8 @@ article.newest .gift-card {
   margin: 0 1px;
   border-radius: 5px;
   font-weight: 600;
-  color: #ffa292;
-  background: rgba(242, 87, 73, 0.16);
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.11);
 }
 
 .mention-chip.is-clickable {
@@ -1231,12 +1234,12 @@ article.newest .gift-card {
 }
 
 .mention-chip.is-clickable:hover {
-  background: rgba(242, 87, 73, 0.26);
-  color: #ffc5ba;
+  background: rgba(255, 255, 255, 0.19);
+  color: #ffffff;
 }
 
 article.is-mine .mention-chip {
-  color: #ffe8c7;
+  color: #ffffff;
   background: rgba(255, 255, 255, 0.16);
 }
 
@@ -1246,23 +1249,26 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .mention-chip.is-me {
-  color: #fff3de;
-  background: linear-gradient(135deg, rgba(242, 87, 73, 0.42), rgba(245, 158, 11, 0.34));
-  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.38);
+  color: #ffd5dc;
+  background: rgba(250, 45, 72, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(250, 45, 72, 0.38);
 }
 
 .missed {
   position: absolute;
   bottom: 10px;
   align-self: center;
-  color: var(--highlight);
+  color: #f5f5f7;
+  background: var(--glass-floating, rgba(28, 30, 37, 0.76));
+  -webkit-backdrop-filter: var(--glass-blur, blur(32px) saturate(180%));
+  backdrop-filter: var(--glass-blur, blur(32px) saturate(180%));
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
 }
 
 .missed.has-mention {
-  color: #fff7ed;
-  background: linear-gradient(135deg, #f25749 0%, #ea580c 100%);
-  border-color: rgba(253, 186, 116, 0.45);
+  color: #ffffff;
+  background: var(--accent, #fa2d48);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .mention-picker {
@@ -1273,13 +1279,15 @@ article.is-mine .mention-chip.is-clickable:hover {
   z-index: 3;
   display: flex;
   flex-direction: column;
-  max-height: min(252px, calc(100% - 8px));
-  background: rgba(20, 23, 31, 0.97);
-  border: 1px solid rgba(255, 255, 255, 0.115);
-  border-radius: 14px;
+  max-height: min(264px, calc(100% - 8px));
+  background: var(--glass-floating, rgba(28, 30, 37, 0.76));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 16px;
   box-shadow:
-    0 16px 42px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
   overflow: hidden;
   animation: mention-pop 150ms var(--ease-out);
 }
@@ -1340,8 +1348,8 @@ article.is-mine .mention-chip.is-clickable:hover {
 
 .mention-option:hover,
 .mention-option.is-active {
-  background: rgba(242, 87, 73, 0.14);
-  border-color: rgba(242, 87, 73, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .mention-option__main {
@@ -1406,9 +1414,11 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .composer:focus-within {
-  border-color: rgba(242, 87, 73, 0.58);
-  background: rgba(255, 255, 255, 0.068);
-  box-shadow: 0 0 0 3px rgba(242, 87, 73, 0.13);
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.075);
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .composer textarea,
@@ -1468,13 +1478,13 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .tool-btn.is-active {
-  color: #ffd5cb;
-  background: rgba(242, 87, 73, 0.18);
-  border-color: rgba(242, 87, 73, 0.36);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .tool-btn--gift svg {
-  color: var(--highlight);
+  color: rgba(245, 245, 247, 0.85);
 }
 
 .composer__submit {
@@ -1506,12 +1516,12 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .send-pill.is-ready {
-  background: var(--accent);
-  border-color: rgba(255, 148, 134, 0.45);
-  color: #18110f;
+  background: var(--accent, #fa2d48);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
   box-shadow:
-    0 4px 12px rgba(242, 87, 73, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 4px 12px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .send-pill.is-ready:hover:not(:disabled) {

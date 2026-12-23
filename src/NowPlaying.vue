@@ -85,7 +85,7 @@ const background = computed(() =>
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: #0c0e14;
+  background: #090a0d;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -104,8 +104,8 @@ const background = computed(() =>
   position: absolute;
   inset: -10%;
   background: center / cover no-repeat;
-  filter: blur(48px) saturate(1.45);
-  opacity: 0.5;
+  filter: blur(68px) saturate(1.22);
+  opacity: 0.36;
   transform: translateZ(0);
 }
 .cover-vignette {

@@ -77,7 +77,7 @@ function select(user: Listener) {
     </header>
     <div class="member-body">
       <div v-if="room.me" class="identity">
-        <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" />
+        <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="chat" />
         <div>
           <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong><small>{{ room.me.ip }}</small>
         </div>
@@ -178,7 +178,7 @@ function select(user: Listener) {
             @click="select(user)"
             :aria-label="following?.id === user.id ? '退出跟听' : '加入 ' + user.name + ' 的演播厅'"
           >
-            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" />
+            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="chat" />
             <div>
               <strong>{{ user.name }} <ListeningLevel :level="user.level" /> <AudioLines v-if="user.playing" :size="14" /></strong
               ><small class="truncate">{{ description(user) }}</small>
@@ -186,7 +186,7 @@ function select(user: Listener) {
             <span>{{ following?.id === user.id ? "退出" : "加入" }}</span>
           </button>
           <div v-else class="identity member">
-            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" />
+            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="chat" />
             <div>
               <strong>{{ user.name }} <ListeningLevel :level="user.level" /></strong
               ><small>{{ description(user) }}</small>
@@ -268,10 +268,13 @@ button.member:hover {
   background: rgba(255, 255, 255, 0.055);
 }
 .member > span:last-child {
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
   font-size: 12px;
-  background: rgba(240, 90, 70, 0.14);
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .session,
 .progress {

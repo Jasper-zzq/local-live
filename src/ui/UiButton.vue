@@ -132,75 +132,77 @@ defineExpose({
 
 /* Variants */
 .ui-btn--default {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.1);
-  color: var(--fg, #f3f2ee);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: var(--glass-control, rgba(255, 255, 255, 0.068));
+  border-color: var(--glass-border, rgba(255, 255, 255, 0.11));
+  color: var(--fg, #f5f5f7);
+  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
 }
 
 .ui-btn--default:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.105);
-  border-color: rgba(255, 255, 255, 0.17);
+  background: var(--glass-control-hover, rgba(255, 255, 255, 0.118));
+  border-color: var(--glass-border-strong, rgba(255, 255, 255, 0.18));
   color: #fff;
 }
 
 .ui-btn--default.is-active {
-  background: var(--accent-soft, rgba(242, 87, 73, 0.16));
-  border-color: var(--accent-border, rgba(242, 87, 73, 0.48));
-  color: #ffc2b8;
+  background: rgba(255, 255, 255, 0.145);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #fff;
+  box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 
 .ui-btn--primary {
-  background: linear-gradient(180deg, #f86455 0%, #eb4d3e 100%);
-  border-color: rgba(255, 160, 146, 0.36);
-  color: #fff9f8;
+  background: var(--accent, #fa2d48);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
   font-weight: 600;
   box-shadow:
-    0 6px 18px rgba(242, 87, 73, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 6px 16px rgba(0, 0, 0, 0.28);
 }
 
 .ui-btn--primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ff7365 0%, #f45849 100%);
-  border-color: rgba(255, 182, 170, 0.5);
+  background: var(--accent-hover, #ff455d);
+  border-color: rgba(255, 255, 255, 0.28);
   box-shadow:
-    0 8px 22px rgba(242, 87, 73, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 8px 20px rgba(0, 0, 0, 0.34);
 }
 
 .ui-btn--subtle {
-  background: var(--accent-soft, rgba(240, 90, 70, 0.13));
-  border-color: var(--accent-border, rgba(240, 90, 70, 0.34));
-  color: var(--highlight, #ff8a78);
+  background: rgba(255, 255, 255, 0.082);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f5f5f7;
+  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
 }
 
 .ui-btn--subtle:hover:not(:disabled) {
-  background: rgba(240, 90, 70, 0.22);
-  border-color: rgba(240, 90, 70, 0.55);
-  color: #ffb2a5;
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 
 .ui-btn--subtle.is-active {
-  background: rgba(240, 90, 70, 0.24);
-  border-color: var(--accent, #f05a46);
-  color: #ffc2b8;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
 .ui-btn--ghost {
   background: transparent;
   border-color: transparent;
-  color: var(--muted, #a4a7ac);
+  color: var(--muted, rgba(235, 235, 245, 0.56));
   padding-inline: 10px;
 }
 
 .ui-btn--ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--fg, #f2f1ed);
+  background: rgba(255, 255, 255, 0.068);
+  color: var(--fg, #f5f5f7);
 }
 
 .ui-btn--ghost.is-active {
-  background: rgba(240, 90, 70, 0.14);
-  color: var(--highlight, #ff8a78);
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
 }
 
 .ui-btn--danger {

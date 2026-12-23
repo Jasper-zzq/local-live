@@ -137,17 +137,19 @@ img { width: 27%; }
   position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
   width: max-content; max-width: calc(100vw - 24px);
   display: flex; align-items: center; gap: 16px; text-align: center;
-  padding: 9px 18px 8px; border-radius: 10px; color: white;
-  background: #13141b;
-  background: linear-gradient(110deg, color-mix(in srgb, var(--gift-color) 18%, #101018), #13141b 82%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border: 1px solid color-mix(in srgb, var(--gift-color) 52%, #333);
-  box-shadow: 0 8px 28px #08071866;
+  padding: 9px 20px 8px; border-radius: 999px; color: #f5f5f7;
+  background: var(--glass-floating, rgba(28, 30, 37, 0.76));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.18));
+  box-shadow:
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 .caption div { min-width: 0; }
 p { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 p span { color: #c6c6cd; margin: 0 3px; }
-strong { font-size: 17px; color: var(--gift-color); }
+strong { font-size: 17px; color: #ffffff; }
 b { font: italic 700 27px "Barlow Condensed", sans-serif; display: inline-block; margin-left: 10px; }
 small { flex: none; color: #dedee6; }
 @media (orientation: portrait) and (min-height: 520px) {

@@ -337,13 +337,14 @@ watch(current, () => {
   padding: 8px clamp(16px, 2vw, 28px);
   align-items: center;
   gap: 24px;
-  background: linear-gradient(180deg, rgba(24, 27, 36, 0.88) 0%, rgba(16, 18, 25, 0.94) 100%);
-  backdrop-filter: blur(28px) saturate(150%);
+  background: var(--glass-bar, rgba(24, 25, 31, 0.62));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
   border-radius: var(--radius-xl);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.11));
   box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    0 14px 36px rgba(0, 0, 0, 0.4),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.22));
   position: relative;
   isolation: isolate;
   z-index: 6;
@@ -364,8 +365,8 @@ watch(current, () => {
   width: 300px;
   height: 160px;
   background: center / cover no-repeat;
-  filter: blur(30px) saturate(1.4);
-  opacity: 0.2;
+  filter: blur(52px) saturate(1.15);
+  opacity: 0.09;
   transform: translateZ(0);
   mask-image: linear-gradient(90deg, rgba(0, 0, 0, 1) 0%, transparent 100%);
 }
@@ -517,12 +518,15 @@ watch(current, () => {
   bottom: calc(100% + 8px);
   padding: 8px 14px;
   gap: 10px;
-  border-radius: 12px;
-  background: rgba(58, 28, 25, 0.92);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(242, 87, 73, 0.38);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-  color: #ffd3c7;
+  border-radius: 14px;
+  background: rgba(42, 24, 27, 0.76);
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1px solid rgba(250, 45, 72, 0.32);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #ffd8de;
   font-size: 13px;
 }
 .playback-error span {
@@ -533,9 +537,9 @@ watch(current, () => {
   overflow-wrap: anywhere;
 }
 .monitor-paused {
-  background: rgba(24, 46, 36, 0.92);
-  border-color: rgba(110, 200, 148, 0.35);
-  color: #c7ecd5;
+  background: rgba(24, 38, 33, 0.76);
+  border-color: rgba(134, 224, 176, 0.28);
+  color: #d6f2e2;
   flex-wrap: wrap;
 }
 .monitor-paused span { min-width: 10em; }
@@ -594,7 +598,7 @@ watch(current, () => {
     bottom: auto;
     height: 2.5px;
     pointer-events: none;
-    background: linear-gradient(to right, var(--accent) var(--progress), #424447 var(--progress));
+    background: linear-gradient(to right, rgba(245, 245, 247, 0.88) var(--progress), rgba(255, 255, 255, 0.14) var(--progress));
   }
   .player:not(.expanded) .progress-row input {
     display: none;

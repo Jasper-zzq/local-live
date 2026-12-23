@@ -305,23 +305,24 @@ onBeforeUnmount(() => {
 .ui-tabs--segmented .ui-tabs__list {
   padding: 3px;
   gap: 2px;
-  background: rgba(8, 9, 13, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  border-radius: 11px;
 }
 
 .ui-tabs--segmented.ui-tabs--md .ui-tabs__tab {
   min-height: 32px;
   padding: 0 13px;
   font-size: 13px;
-  border-radius: 7px;
+  border-radius: 8px;
 }
 
 .ui-tabs--segmented.ui-tabs--sm .ui-tabs__tab {
   min-height: 28px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: 7px;
 }
 
 .ui-tabs--segmented .ui-tabs__indicator {
@@ -329,10 +330,12 @@ onBeforeUnmount(() => {
   left: 0;
   top: 3px;
   bottom: 3px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.11);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.145);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24)),
+    0 2px 8px rgba(0, 0, 0, 0.24);
   pointer-events: none;
 }
 

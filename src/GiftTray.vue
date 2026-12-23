@@ -86,12 +86,14 @@ onUnmounted(() => clearTimeout(timeout));
   right: 10px;
   z-index: 3;
   padding: 12px;
-  border-radius: 15px;
-  background: rgba(20, 23, 31, 0.97);
+  border-radius: 16px;
+  background: var(--glass-floating, rgba(28, 30, 37, 0.76));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
   box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.18));
   display: flex;
   flex-direction: column;
   max-height: 100%;
@@ -127,16 +129,15 @@ a { color: var(--muted); text-underline-offset: 3px; }
 }
 .choices img { display: block; width: clamp(34px, 4vw, 46px); aspect-ratio: 1; }
 .choices .scene {
-  color: var(--tint);
-  background: rgba(255, 255, 255, 0.04);
-  background: linear-gradient(transparent, color-mix(in srgb, var(--tint) 9%, transparent));
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.055);
 }
 .scene img { width: min(100%, 52px); }
 .choices button[aria-pressed=true] {
   color: white;
-  border-color: var(--tint);
-  background: rgba(255, 255, 255, 0.09);
-  background: color-mix(in srgb, var(--tint) 13%, #1c1d21);
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 footer { justify-content: space-between; color: var(--muted); }
 .give { min-width: 104px; position: relative; overflow: hidden; }

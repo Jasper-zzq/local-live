@@ -233,10 +233,10 @@ function select(event: MouseEvent, track: Track) {
   background: rgba(255, 255, 255, 0.052);
 }
 .track-row.is-current {
-  background: linear-gradient(90deg, rgba(242, 87, 73, 0.14) 0%, rgba(242, 87, 73, 0.05) 100%);
+  background: rgba(255, 255, 255, 0.072);
 }
 .track-row.is-current:hover {
-  background: linear-gradient(90deg, rgba(242, 87, 73, 0.19) 0%, rgba(242, 87, 73, 0.08) 100%);
+  background: rgba(255, 255, 255, 0.105);
 }
 .track-title {
   border: 0;
@@ -309,10 +309,14 @@ function select(event: MouseEvent, track: Track) {
   width: 232px;
   padding: 0;
   position: fixed;
-  background: #23252a;
-  border: 1px solid #3f434b;
-  border-radius: 12px;
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.56);
+  background: var(--glass-floating, rgba(28, 30, 37, 0.76));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 14px;
+  box-shadow:
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
   animation: menu-pop 140ms var(--ease-out);
 }
 @keyframes menu-pop {

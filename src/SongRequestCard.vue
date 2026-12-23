@@ -204,14 +204,12 @@ const approvalPct = computed(() =>
   width: 100%;
   margin-top: 5px;
   padding: 12px;
-  border-radius: 15px;
-  background:
-    radial-gradient(120% 95% at 0% 0%, rgba(242, 87, 73, 0.13) 0%, transparent 62%),
-    linear-gradient(165deg, rgba(30, 34, 46, 0.94) 0%, rgba(19, 22, 30, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.062);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.12));
   box-shadow:
-    0 10px 26px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    0 10px 26px rgba(0, 0, 0, 0.26),
+    var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.14));
   overflow-wrap: anywhere;
   transition:
     border-color 180ms var(--ease-out),
@@ -219,19 +217,17 @@ const approvalPct = computed(() =>
 }
 
 .song-card.is-recipient {
-  background:
-    radial-gradient(130% 100% at 0% 0%, rgba(242, 87, 73, 0.22) 0%, transparent 66%),
-    linear-gradient(165deg, rgba(34, 31, 41, 0.96) 0%, rgba(20, 22, 30, 0.97) 100%);
-  border-color: rgba(242, 87, 73, 0.36);
+  background: rgba(255, 255, 255, 0.088);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .song-card.is-playing {
-  border-color: rgba(255, 139, 125, 0.52);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .song-card.is-expired {
-  background: linear-gradient(165deg, rgba(24, 27, 36, 0.88) 0%, rgba(17, 19, 26, 0.92) 100%);
-  border-color: rgba(255, 255, 255, 0.065);
+  background: rgba(255, 255, 255, 0.038);
+  border-color: rgba(255, 255, 255, 0.075);
 }
 
 .song-card__top {
@@ -518,7 +514,7 @@ const approvalPct = computed(() =>
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #f25749 0%, #fb923c 100%);
+  background: rgba(245, 245, 247, 0.84);
   transition: width 220ms var(--ease-out);
 }
 

@@ -114,12 +114,12 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
 
 <style scoped>
 .listening-level {
-  --badge-bg: rgba(148, 163, 184, 0.14);
-  --badge-border: rgba(203, 213, 225, 0.26);
-  --badge-num-bg: rgba(255, 255, 255, 0.1);
-  --badge-num-fg: #e2e8f0;
-  --badge-title-fg: #cbd5e1;
-  --badge-glow: transparent;
+  --tier-tint: #cbd5e1;
+  --badge-bg: color-mix(in srgb, var(--tier-tint) 10%, rgba(255, 255, 255, 0.048));
+  --badge-border: color-mix(in srgb, var(--tier-tint) 24%, rgba(255, 255, 255, 0.1));
+  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 14%, rgba(255, 255, 255, 0.07));
+  --badge-num-fg: color-mix(in srgb, var(--tier-tint) 65%, #ffffff);
+  --badge-title-fg: color-mix(in srgb, var(--tier-tint) 48%, #f5f5f7);
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -130,9 +130,7 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
   padding: 1px;
   background: var(--badge-bg);
   border: 1px solid var(--badge-border);
-  box-shadow:
-    0 2px 10px var(--badge-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   overflow: hidden;
   user-select: none;
 }
@@ -183,263 +181,62 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
   font-size: 11.5px;
 }
 
-/* ── 第一篇：听众与乐迷 (Tiers 1–6) ── */
-.tier-1 {
-  --badge-bg: linear-gradient(120deg, rgba(148, 163, 184, 0.16), rgba(100, 116, 139, 0.12));
-  --badge-border: rgba(203, 213, 225, 0.25);
-  --badge-num-bg: rgba(226, 232, 240, 0.13);
-  --badge-num-fg: #f1f5f9;
-  --badge-title-fg: #d6dde8;
-}
-.tier-2 {
-  --badge-bg: linear-gradient(120deg, rgba(125, 211, 252, 0.16), rgba(56, 189, 248, 0.11));
-  --badge-border: rgba(125, 211, 252, 0.3);
-  --badge-num-bg: rgba(56, 189, 248, 0.2);
-  --badge-num-fg: #e0f2fe;
-  --badge-title-fg: #bae6fd;
-}
-.tier-3 {
-  --badge-bg: linear-gradient(120deg, rgba(16, 185, 129, 0.18), rgba(20, 184, 166, 0.12));
-  --badge-border: rgba(52, 211, 153, 0.36);
-  --badge-num-bg: rgba(16, 185, 129, 0.24);
-  --badge-num-fg: #a7f3d0;
-  --badge-title-fg: #d1fae5;
-  --badge-glow: rgba(16, 185, 129, 0.12);
-}
-.tier-4 {
-  --badge-bg: linear-gradient(120deg, rgba(45, 212, 191, 0.19), rgba(6, 182, 212, 0.14));
-  --badge-border: rgba(45, 212, 191, 0.4);
-  --badge-num-bg: rgba(20, 184, 166, 0.26);
-  --badge-num-fg: #ccfbf1;
-  --badge-title-fg: #99f6e4;
-  --badge-glow: rgba(20, 184, 166, 0.14);
-}
-.tier-5 {
-  --badge-bg: linear-gradient(120deg, rgba(217, 119, 6, 0.2), rgba(180, 83, 9, 0.14));
-  --badge-border: rgba(245, 158, 11, 0.4);
-  --badge-num-bg: rgba(217, 119, 6, 0.28);
-  --badge-num-fg: #fef3c7;
-  --badge-title-fg: #fde68a;
-  --badge-glow: rgba(217, 119, 6, 0.15);
-}
-.tier-6 {
-  --badge-bg: linear-gradient(120deg, rgba(234, 179, 8, 0.22), rgba(202, 138, 4, 0.15));
-  --badge-border: rgba(250, 204, 21, 0.44);
-  --badge-num-bg: rgba(234, 179, 8, 0.3);
-  --badge-num-fg: #fef9c3;
-  --badge-title-fg: #fef08a;
-  --badge-glow: rgba(234, 179, 8, 0.17);
-}
+/* ── Apple Liquid Glass 阳极氧化低饱和材质色阶 (Tiers 1–30) ── */
+/* 第一篇：石墨与冰银 (Tiers 1–6) */
+.tier-1 { --tier-tint: #94a3b8; }
+.tier-2 { --tier-tint: #a8b8cc; }
+.tier-3 { --tier-tint: #9cc5c9; }
+.tier-4 { --tier-tint: #93c5d8; }
+.tier-5 { --tier-tint: #cbb89d; }
+.tier-6 { --tier-tint: #d6c49e; }
 
-/* ── 第二篇：舞台与流派 (Tiers 7–14) ── */
-.tier-7 {
-  --badge-bg: linear-gradient(120deg, rgba(251, 113, 133, 0.2), rgba(244, 63, 94, 0.14));
-  --badge-border: rgba(251, 113, 133, 0.42);
-  --badge-num-bg: rgba(244, 63, 94, 0.28);
-  --badge-num-fg: #ffe4e6;
-  --badge-title-fg: #fecdd3;
-  --badge-glow: rgba(244, 63, 94, 0.16);
-}
-.tier-8 {
-  --badge-bg: linear-gradient(120deg, rgba(249, 115, 22, 0.22), rgba(239, 68, 68, 0.16));
-  --badge-border: rgba(251, 146, 60, 0.46);
-  --badge-num-bg: rgba(234, 88, 12, 0.32);
-  --badge-num-fg: #ffedd5;
-  --badge-title-fg: #fed7aa;
-  --badge-glow: rgba(249, 115, 22, 0.18);
-}
-.tier-9 {
-  --badge-bg: linear-gradient(120deg, rgba(6, 182, 212, 0.23), rgba(59, 130, 246, 0.18));
-  --badge-border: rgba(34, 211, 238, 0.48);
-  --badge-num-bg: rgba(6, 182, 212, 0.32);
-  --badge-num-fg: #cffafe;
-  --badge-title-fg: #a5f3fc;
-  --badge-glow: rgba(6, 182, 212, 0.2);
-}
-.tier-10 {
-  --badge-bg: linear-gradient(120deg, rgba(59, 130, 246, 0.24), rgba(99, 102, 241, 0.18));
-  --badge-border: rgba(96, 165, 250, 0.48);
-  --badge-num-bg: rgba(59, 130, 246, 0.32);
-  --badge-num-fg: #dbeafe;
-  --badge-title-fg: #bfdbfe;
-  --badge-glow: rgba(59, 130, 246, 0.2);
-}
-.tier-11 {
-  --badge-bg: linear-gradient(120deg, rgba(99, 102, 241, 0.25), rgba(129, 140, 248, 0.18));
-  --badge-border: rgba(129, 140, 248, 0.5);
-  --badge-num-bg: rgba(99, 102, 241, 0.34);
-  --badge-num-fg: #e0e7ff;
-  --badge-title-fg: #c7d2fe;
-  --badge-glow: rgba(99, 102, 241, 0.22);
-}
-.tier-12 {
-  --badge-bg: linear-gradient(120deg, rgba(139, 92, 246, 0.26), rgba(168, 85, 247, 0.18));
-  --badge-border: rgba(167, 139, 250, 0.52);
-  --badge-num-bg: rgba(139, 92, 246, 0.34);
-  --badge-num-fg: #ede9fe;
-  --badge-title-fg: #ddd6fe;
-  --badge-glow: rgba(139, 92, 246, 0.23);
-}
-.tier-13 {
-  --badge-bg: linear-gradient(120deg, rgba(168, 85, 247, 0.26), rgba(217, 70, 239, 0.19));
-  --badge-border: rgba(192, 132, 252, 0.52);
-  --badge-num-bg: rgba(168, 85, 247, 0.36);
-  --badge-num-fg: #f3e8ff;
-  --badge-title-fg: #f5d0fe;
-  --badge-glow: rgba(168, 85, 247, 0.24);
-}
-.tier-14 {
-  --badge-bg: linear-gradient(120deg, rgba(225, 29, 72, 0.25), rgba(16, 185, 129, 0.18));
-  --badge-border: rgba(251, 113, 133, 0.5);
-  --badge-num-bg: rgba(225, 29, 72, 0.34);
-  --badge-num-fg: #ffe4e6;
-  --badge-title-fg: #fde68a;
-  --badge-glow: rgba(225, 29, 72, 0.22);
-}
+/* 第二篇：钛蓝与雾紫 (Tiers 7–14) */
+.tier-7 { --tier-tint: #d9a7b0; }
+.tier-8 { --tier-tint: #deb499; }
+.tier-9 { --tier-tint: #9acbe0; }
+.tier-10 { --tier-tint: #9eb8e8; }
+.tier-11 { --tier-tint: #aeb6eb; }
+.tier-12 { --tier-tint: #bfb2e8; }
+.tier-13 { --tier-tint: #d0b2e6; }
+.tier-14 { --tier-tint: #d9aebc; }
 
-/* ── 第三篇：星光与传奇 (Tiers 15–19) ── */
-.tier-15 {
-  --badge-bg: linear-gradient(120deg, rgba(56, 189, 248, 0.26), rgba(129, 140, 248, 0.22));
-  --badge-border: rgba(125, 211, 252, 0.55);
-  --badge-num-bg: linear-gradient(135deg, rgba(14, 165, 233, 0.4), rgba(99, 102, 241, 0.38));
-  --badge-num-fg: #f0f9ff;
-  --badge-title-fg: #e0f2fe;
-  --badge-glow: rgba(56, 189, 248, 0.25);
-}
-.tier-16 {
-  --badge-bg: linear-gradient(120deg, rgba(245, 158, 11, 0.27), rgba(251, 191, 36, 0.19));
-  --badge-border: rgba(252, 211, 77, 0.56);
-  --badge-num-bg: linear-gradient(135deg, rgba(245, 158, 11, 0.42), rgba(217, 119, 6, 0.38));
-  --badge-num-fg: #fffbeb;
-  --badge-title-fg: #fde68a;
-  --badge-glow: rgba(245, 158, 11, 0.26);
-}
-.tier-17 {
-  --badge-bg: linear-gradient(120deg, rgba(236, 72, 153, 0.28), rgba(245, 158, 11, 0.22));
-  --badge-border: rgba(244, 114, 182, 0.58);
-  --badge-num-bg: linear-gradient(135deg, rgba(219, 39, 119, 0.44), rgba(234, 88, 12, 0.38));
-  --badge-num-fg: #fdf2f8;
-  --badge-title-fg: #fbcfe8;
-  --badge-glow: rgba(236, 72, 153, 0.28);
-}
-.tier-18 {
-  --badge-bg: linear-gradient(120deg, rgba(168, 85, 247, 0.28), rgba(245, 158, 11, 0.22));
-  --badge-border: rgba(216, 180, 254, 0.58);
-  --badge-num-bg: linear-gradient(135deg, rgba(147, 51, 234, 0.45), rgba(217, 119, 6, 0.4));
-  --badge-num-fg: #faf5ff;
-  --badge-title-fg: #fde68a;
-  --badge-glow: rgba(168, 85, 247, 0.28);
-}
-.tier-19 {
-  --badge-bg: linear-gradient(120deg, rgba(239, 68, 68, 0.3), rgba(245, 158, 11, 0.24));
-  --badge-border: rgba(252, 165, 165, 0.6);
-  --badge-num-bg: linear-gradient(135deg, rgba(220, 38, 38, 0.48), rgba(217, 119, 6, 0.44));
-  --badge-num-fg: #fef2f2;
-  --badge-title-fg: #fed7aa;
-  --badge-glow: rgba(239, 68, 68, 0.3);
-}
+/* 第三篇：香槟与玫瑰金 (Tiers 15–19) */
+.tier-15 { --tier-tint: #a6cde8; }
+.tier-16 { --tier-tint: #e2c999; }
+.tier-17 { --tier-tint: #e3b2c6; }
+.tier-18 { --tier-tint: #cbb8e8; }
+.tier-19 { --tier-tint: #e6b3a8; }
 
-/* ── 第四篇：国风雅韵与山水诗境 (Tiers 20–25) ── */
-.tier-20 {
-  --badge-bg: linear-gradient(115deg, rgba(52, 211, 153, 0.26), rgba(148, 163, 184, 0.22));
-  --badge-border: rgba(110, 231, 183, 0.56);
-  --badge-num-bg: linear-gradient(135deg, rgba(5, 150, 105, 0.44), rgba(71, 85, 105, 0.42));
-  --badge-num-fg: #ecfdf5;
-  --badge-title-fg: #a7f3d0;
-  --badge-glow: rgba(16, 185, 129, 0.26);
-}
-.tier-21 {
-  --badge-bg: linear-gradient(115deg, rgba(45, 212, 191, 0.27), rgba(56, 189, 248, 0.24));
-  --badge-border: rgba(94, 234, 212, 0.58);
-  --badge-num-bg: linear-gradient(135deg, rgba(13, 148, 136, 0.45), rgba(2, 132, 199, 0.44));
-  --badge-num-fg: #f0fdfa;
-  --badge-title-fg: #ccfbf1;
-  --badge-glow: rgba(45, 212, 191, 0.28);
-}
-.tier-22 {
-  --badge-bg: linear-gradient(115deg, rgba(56, 189, 248, 0.28), rgba(167, 243, 208, 0.22));
-  --badge-border: rgba(125, 211, 252, 0.6);
-  --badge-num-bg: linear-gradient(135deg, rgba(2, 132, 199, 0.46), rgba(16, 185, 129, 0.42));
-  --badge-num-fg: #f0f9ff;
-  --badge-title-fg: #d1fae5;
-  --badge-glow: rgba(56, 189, 248, 0.28);
-}
-.tier-23 {
-  --badge-bg: linear-gradient(115deg, rgba(244, 114, 182, 0.28), rgba(192, 132, 252, 0.25));
-  --badge-border: rgba(249, 168, 212, 0.6);
-  --badge-num-bg: linear-gradient(135deg, rgba(219, 39, 119, 0.46), rgba(147, 51, 234, 0.44));
-  --badge-num-fg: #fdf2f8;
-  --badge-title-fg: #fce7f3;
-  --badge-glow: rgba(236, 72, 153, 0.29);
-}
-.tier-24 {
-  --badge-bg: linear-gradient(115deg, rgba(251, 146, 60, 0.3), rgba(225, 29, 72, 0.26));
-  --badge-border: rgba(253, 186, 116, 0.62);
-  --badge-num-bg: linear-gradient(135deg, rgba(234, 88, 12, 0.48), rgba(190, 18, 60, 0.46));
-  --badge-num-fg: #fff7ed;
-  --badge-title-fg: #fed7aa;
-  --badge-glow: rgba(249, 115, 22, 0.3);
-}
-.tier-25 {
-  --badge-bg: linear-gradient(115deg, rgba(20, 184, 166, 0.29), rgba(245, 158, 11, 0.26));
-  --badge-border: rgba(94, 234, 212, 0.62);
-  --badge-num-bg: linear-gradient(135deg, rgba(13, 148, 136, 0.48), rgba(217, 119, 6, 0.46));
-  --badge-num-fg: #f0fdfa;
-  --badge-title-fg: #fef08a;
-  --badge-glow: rgba(20, 184, 166, 0.3);
-}
+/* 第四篇：青玉与月白 (Tiers 20–25) */
+.tier-20 { --tier-tint: #a8d5c5; }
+.tier-21 { --tier-tint: #a3d6d4; }
+.tier-22 { --tier-tint: #add2e6; }
+.tier-23 { --tier-tint: #dfbdd4; }
+.tier-24 { --tier-tint: #e5bfa6; }
+.tier-25 { --tier-tint: #d9cfa8; }
 
-/* ── 第五篇：仙乐神话与永恒大道 (Tiers 26–30) ── */
-.tier-26 {
-  --badge-bg: linear-gradient(115deg, rgba(236, 72, 153, 0.3), rgba(139, 92, 246, 0.28) 52%, rgba(6, 182, 212, 0.26));
-  --badge-border: rgba(244, 114, 182, 0.64);
-  --badge-num-bg: linear-gradient(135deg, rgba(236, 72, 153, 0.5), rgba(139, 92, 246, 0.48));
-  --badge-num-fg: #fdf2f8;
-  --badge-title-fg: #fbcfe8;
-  --badge-glow: rgba(217, 70, 239, 0.32);
-}
-.tier-27 {
-  --badge-bg: linear-gradient(115deg, rgba(251, 191, 36, 0.3), rgba(244, 63, 94, 0.27) 52%, rgba(236, 72, 153, 0.28));
-  --badge-border: rgba(253, 224, 71, 0.66);
-  --badge-num-bg: linear-gradient(135deg, rgba(245, 158, 11, 0.54), rgba(225, 29, 72, 0.5));
-  --badge-num-fg: #fffbeb;
-  --badge-title-fg: #fde68a;
-  --badge-glow: rgba(245, 158, 11, 0.34);
-}
-.tier-28 {
-  --badge-bg: linear-gradient(110deg, rgba(56, 189, 248, 0.32), rgba(139, 92, 246, 0.32) 50%, rgba(236, 72, 153, 0.28));
-  --badge-border: rgba(165, 243, 252, 0.68);
-  --badge-num-bg: linear-gradient(135deg, #0284c7 0%, #7c3aed 55%, #db2777 100%);
-  --badge-num-fg: #ffffff;
-  --badge-title-fg: #e0f2fe;
-  --badge-glow: rgba(56, 189, 248, 0.35);
-}
-.tier-29 {
-  --badge-bg: linear-gradient(110deg, rgba(45, 212, 191, 0.32), rgba(168, 85, 247, 0.32) 48%, rgba(251, 191, 36, 0.3));
-  --badge-border: rgba(196, 181, 253, 0.72);
-  --badge-num-bg: linear-gradient(135deg, #0d9488 0%, #9333ea 52%, #d97706 100%);
-  --badge-num-fg: #ffffff;
-  --badge-title-fg: #fef9c3;
-  --badge-glow: rgba(168, 85, 247, 0.36);
-}
+/* 第五篇：星光钛金与珍珠母贝 (Tiers 26–30) */
+.tier-26,
+.tier-27,
+.tier-28,
+.tier-29,
 .tier-30 {
-  --badge-bg: linear-gradient(115deg, rgba(251, 191, 36, 0.35), rgba(244, 63, 94, 0.32) 50%, rgba(168, 85, 247, 0.35));
-  --badge-border: rgba(253, 224, 71, 0.78);
-  --badge-num-bg: linear-gradient(135deg, #f59e0b 0%, #e11d48 52%, #9333ea 100%);
-  --badge-num-fg: #fffbeb;
-  --badge-title-fg: #fef08a;
-  --badge-glow: rgba(251, 191, 36, 0.4);
+  --badge-bg: color-mix(in srgb, var(--tier-tint) 15%, rgba(255, 255, 255, 0.068));
+  --badge-border: color-mix(in srgb, var(--tier-tint) 34%, rgba(255, 255, 255, 0.16));
+  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 20%, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
+.tier-26 { --tier-tint: #dfc2dc; }
+.tier-27 { --tier-tint: #ebd2a4; }
+.tier-28 { --tier-tint: #c7d9f0; }
+.tier-29 { --tier-tint: #dcd3f0; }
+.tier-30 { --tier-tint: #f0dbb0; }
 
 .has-sheen::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 16%;
-  width: 44%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
-  transform: skewX(-22deg);
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, transparent 60%);
   pointer-events: none;
 }
 </style>

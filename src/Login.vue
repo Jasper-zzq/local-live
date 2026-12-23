@@ -157,27 +157,26 @@ async function enter() {
   min-height: 100%;
   overflow: auto;
   padding: 28px 24px;
-  background: #0a0b0e;
+  background: var(--bg, #090a0d);
 }
 .entrance-glow {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(circle 420px at 36% 28%, rgba(242, 87, 73, 0.2), transparent 72%),
-    radial-gradient(circle 460px at 66% 72%, rgba(88, 108, 224, 0.14), transparent 75%);
+  background: radial-gradient(ellipse 80% 45% at 50% 0%, rgba(255, 255, 255, 0.045), transparent 72%);
 }
 .entrance form {
   width: min(100%, 400px);
   padding: 32px 28px;
-  background: rgba(20, 23, 31, 0.78);
-  backdrop-filter: blur(28px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--glass-floating, rgba(28, 30, 37, 0.72));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.16));
   border-radius: 22px;
   box-shadow:
-    0 28px 72px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 .wordmark {
   display: flex;
@@ -197,11 +196,12 @@ async function enter() {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  color: #fff;
-  background: linear-gradient(140deg, #ff7061 0%, #e44435 100%);
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
-    0 6px 18px rgba(242, 87, 73, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24)),
+    0 4px 12px rgba(0, 0, 0, 0.28);
 }
 h1 {
   margin: 20px 0 16px;

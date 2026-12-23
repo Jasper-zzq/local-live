@@ -158,10 +158,10 @@ async function remove() {
   }
 }
 const palettes = [
-  ["#8b3f4c", "#e4855c"],
-  ["#30496d", "#4a978e"],
-  ["#57466e", "#bc708d"],
-  ["#865d44", "#e2b766"],
+  ["#333845", "#1f232c"],
+  ["#2e3c48", "#1c252e"],
+  ["#3d3547", "#221e29"],
+  ["#423b34", "#24201c"],
 ];
 function palette(id: string) {
   const [a, b] = palettes[parseInt(id[0], 16) % palettes.length];
@@ -320,8 +320,9 @@ function palette(id: string) {
   font-style: normal;
   font-size: 11px;
   color: #fff;
-  background: rgba(12, 14, 20, 0.76);
-  backdrop-filter: blur(8px);
+  background: rgba(18, 20, 26, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.16);
   white-space: nowrap;
   opacity: 0;

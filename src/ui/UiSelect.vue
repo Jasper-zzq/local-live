@@ -341,19 +341,21 @@ onBeforeUnmount(() => {
 }
 
 .ui-select--default {
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: var(--glass-control, rgba(255, 255, 255, 0.068));
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.11));
+  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.14));
 }
 
 .ui-select--default:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.095);
-  border-color: rgba(255, 255, 255, 0.17);
+  background: var(--glass-control-hover, rgba(255, 255, 255, 0.118));
+  border-color: var(--glass-border-strong, rgba(255, 255, 255, 0.18));
 }
 
 .ui-select--default.is-open {
-  border-color: var(--accent, #f05a46);
-  box-shadow: 0 0 0 3px rgba(240, 90, 70, 0.16);
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.08),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.22));
 }
 
 .ui-select--ghost {
@@ -397,14 +399,15 @@ onBeforeUnmount(() => {
   padding: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: rgba(24, 27, 35, 0.92);
-  backdrop-filter: blur(24px) saturate(150%);
-  color: var(--fg, #f3f2ee);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
+  background: var(--glass-floating, rgba(28, 30, 37, 0.74));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  color: var(--fg, #f5f5f7);
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 14px;
   box-shadow:
-    0 18px 48px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -446,13 +449,13 @@ onBeforeUnmount(() => {
 }
 
 .ui-select-option.is-selected {
-  color: #fff4f1;
-  font-weight: 550;
-  background: rgba(240, 90, 70, 0.13);
+  color: #ffffff;
+  font-weight: 560;
+  background: rgba(255, 255, 255, 0.115);
 }
 
 .ui-select-option.is-selected.is-highlighted {
-  background: rgba(240, 90, 70, 0.2);
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .ui-select-option:disabled {
