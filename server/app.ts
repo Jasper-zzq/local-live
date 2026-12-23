@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { HttpBindings } from "@hono/node-server";
 import { getSession, sessionRoutes } from "./session.js";
-import { queryOwnerListeningStats } from "./listening-stats.js";
+import { queryOwnerListeningStats, querySiteSongLeaderboard } from "./listening-stats.js";
 import { isSharedAudio, playlistRoutes } from "./playlists.js";
 import { sharedFileSource } from "../shared/playlists.js";
 import { allowedHost, isLocal } from "./access.js";
@@ -74,6 +74,10 @@ app.use("/api/*", async (c, next) => {
 app.get("/api/listening-stats", (c) => {
   const session = getSession(c.req.header("cookie"))!;
   return c.json(queryOwnerListeningStats(session.owner, Date.now(), c.req.query("tz")));
+});
+app.get("/api/song-leaderboard", (c) => {
+  const session = getSession(c.req.header("cookie"))!;
+  return c.json(querySiteSongLeaderboard(session.owner, Date.now(), c.req.query("tz")));
 });
 app.put("/api/room/audio", (c) => uploadAudio(c.req.raw));
 app.get("/api/room/audio/:id", (c) => readSharedAudio(c.req.param("id"), c.req.header("range")));

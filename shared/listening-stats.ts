@@ -1,8 +1,10 @@
 import { compactSongTitle } from "./title.js";
 
 export type StatsRangeId = "yesterday" | "week" | "month" | "all";
+export type SiteSongRangeId = "today" | "week" | "month" | "all";
 
 export const maxStatSongs = 100;
+export const maxSiteLeaderboardSongs = 50;
 export const minPlayCountMs = 10_000;
 export const loopResetMinPlayMs = 25_000;
 export const defaultTzOffsetMinutes = -480; // UTC+8 (Asia/Shanghai)
@@ -52,6 +54,37 @@ export interface ListeningStatsResponse {
   periods: Record<StatsRangeId, StatsPeriodSummary>;
 }
 
+export interface SiteSongLeaderboardEntry {
+  key: string;
+  rank: number;
+  title: string;
+  artist: string;
+  artwork?: string;
+  plays: number;
+  durationMs: number;
+  listeners: number;
+  myPlays: number;
+  variantCount: number;
+  lastPlayedAt: number;
+  track?: PlayableTrackSnapshot;
+}
+
+export interface SiteSongPeriodSummary {
+  range: SiteSongRangeId;
+  label: string;
+  subtitle: string;
+  totalDurationMs: number;
+  totalPlays: number;
+  uniqueSongs: number;
+  activeListeners: number;
+  songs: SiteSongLeaderboardEntry[];
+}
+
+export interface SiteSongLeaderboardResponse {
+  generatedAt: number;
+  periods: Record<SiteSongRangeId, SiteSongPeriodSummary>;
+}
+
 export function clampTzOffsetMinutes(raw: unknown): number {
   const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
   if (!Number.isFinite(n)) return defaultTzOffsetMinutes;
@@ -79,6 +112,7 @@ export interface PeriodWindow {
   yesterdayKey: string;
   weekStartKey: string;
   monthPrefix: string;
+  todayLabel: string;
   yesterdayLabel: string;
   weekLabel: string;
   monthLabel: string;
@@ -117,10 +151,46 @@ export function computePeriodWindow(now: number, tzOffsetMinutes = defaultTzOffs
     yesterdayKey,
     weekStartKey,
     monthPrefix,
+    todayLabel: `${tMonth}月${tDay}日`,
     yesterdayLabel: `${yMonth}月${yDay}日`,
     weekLabel: `${wMonth}月${wDay}日 - ${tMonth}月${tDay}日`,
     monthLabel: `${shifted.getUTCFullYear()}年${tMonth}月`,
   };
+}
+
+/**
+ * Extracts a clean display song title for title-dimension aggregation:
+ * 1. Pulls inner `《...》` song title when present (via `compactSongTitle`).
+ * 2. Otherwise strips decorative leading/trailing `【...】` tags when non-empty title text remains.
+ */
+export function canonicalSongTitle(raw?: string | null): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "歌名已隐藏") return "";
+
+  const compacted = compactSongTitle(trimmed).replace(/\s+/g, " ").trim();
+  if (!compacted || compacted === "歌名已隐藏") return "";
+
+  if (trimmed.includes("《") && trimmed.includes("》") && compacted !== trimmed) {
+    return compacted;
+  }
+
+  const stripped = compacted
+    .replace(/^(?:【[^【】]*】\s*)+/g, "")
+    .replace(/(?:\s*【[^【】]*】)+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return stripped || compacted;
+}
+
+/**
+ * Builds an artist-agnostic, source-agnostic normalized key strictly by song title (`以歌名维度`).
+ */
+export function buildSiteSongTitleKey(rawTitle?: string | null): string {
+  const clean = canonicalSongTitle(rawTitle);
+  if (!clean) return "";
+  return clean.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 export function buildStatsSongKey(input: {

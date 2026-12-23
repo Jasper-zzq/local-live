@@ -54,6 +54,7 @@ import LyricResults from "./LyricResults.vue";
 import TrackList from "./TrackList.vue";
 import TrackCover from "./TrackCover.vue";
 import LevelLeaderboard from "./LevelLeaderboard.vue";
+import SiteSongLeaderboard from "./SiteSongLeaderboard.vue";
 import { artwork, coverFailed, modes, modeLabels, modeIcons, displayTitle } from "./presentation";
 import { encodeAvatarFile, encodePlaylistCoverFile } from "./avatar-upload";
 import {
@@ -462,14 +463,11 @@ const discoverTabItems = computed<TabItem[]>(() => [
 ]);
 const rankBoardTab = ref<"music" | "levels">("music");
 const rankBoardTabItems: TabItem[] = [
-  { value: "music", label: "音乐榜单", icon: Radio },
+  { value: "music", label: "本站播放榜", icon: Flame },
   { value: "levels", label: "等级排行榜", icon: Trophy },
 ];
 function onRankBoardTabChange(tab: string) {
   rankBoardTab.value = tab === "levels" ? "levels" : "music";
-  if (rankBoardTab.value === "music" && !results.value.length && !busy.value && hasRank.value) {
-    void showRankings();
-  }
 }
 function openLevelLeaderboard() {
   rankBoardTab.value = "levels";
@@ -720,7 +718,7 @@ const isCollectionHero = computed(
     Boolean(artist.value) ||
     Boolean(
       request.value &&
-        ["getMusicSheetInfo", "getAlbumInfo", "getTopListDetail"].includes(request.value.method),
+        ["getMusicSheetInfo", "getAlbumInfo"].includes(request.value.method),
     ),
 );
 const heroPrimaryCover = computed(() => {
@@ -788,43 +786,6 @@ function clearRankChecks() {
   rankChecked.value = 0;
   rankFailed.value = 0;
   rankNotice.value = "";
-}
-async function showRankings() {
-  error.value = "";
-  const ticket = ++browseGeneration;
-  results.value = [];
-  resultType.value = "rank";
-  resultTitle.value = "可听排行榜";
-  busy.value = true;
-  const failures: string[] = [];
-  const sources = providers.value
-    .filter((p) => p.playable && p.capabilities.includes("getTopLists"))
-    .sort((a, b) => Number(b.id === "bilibili") - Number(a.id === "bilibili"));
-  const groups = await Promise.all(
-    sources.map(async (p) => {
-      try {
-        const data = await call(p.id, "getTopLists", []);
-        const items = (Array.isArray(data) ? data : data.data || []).flatMap(
-          (group: any) => group.data || [group],
-        );
-        const musicBoards =
-          p.id === "bilibili"
-            ? items.filter((item: any) => item.title === "音乐")
-            : p.id === "audiomack"
-              ? items.filter((item: any) => item.type === "trending" && item.url_slug !== "podcast")
-              : items;
-        return normalize(musicBoards, p.id);
-      } catch (err) {
-        failures.push(`${p.name}：${(err as Error).message}`);
-        return [];
-      }
-    }),
-  );
-  if (ticket !== browseGeneration) return;
-  results.value = groups.flat();
-  busy.value = false;
-  rankNotice.value = failures.join("；") || "进入榜单后检查播放资源，只展示通过检查的歌曲。";
-  if (!results.value.length) error.value = "当前没有可读取的榜单，请稍后重试或搜索其他来源。";
 }
 async function checkNextRankBatch() {
   if (rankChecking.value || !rankPending.value.length) return;
@@ -1041,9 +1002,6 @@ const recommendedSheets = computed(() => page.value === "recommend" && resultTyp
 const recommendId = ref("");
 const recommendNotice = ref("");
 let recommendAbort: AbortController | undefined;
-const hasRank = computed(() =>
-  providers.value.some((p) => p.playable && p.capabilities.includes("getTopLists")),
-);
 const importProviders = computed(() =>
   providers.value.filter((p) => p.capabilities.includes("importMusicSheet")),
 );
@@ -1211,8 +1169,7 @@ function navigate(target: string, playlistId?: string, reset = false) {
       const list = cache.get(key);
       if (list?.type === "sheet") return restore(list);
       reset = true;
-    } else if (target === "rank" && resultType.value !== "rank") reset = true;
-    else return;
+    } else return;
   }
   rememberPage();
   const cached = cache.get(key);
@@ -1233,7 +1190,7 @@ function navigate(target: string, playlistId?: string, reset = false) {
   page.value = target;
   if (playlistId) activePlaylistId.value = playlistId;
   if (target === "search") resultTitle.value = "搜索音乐";
-  if (target === "rank") void showRankings();
+  if (target === "rank") resultTitle.value = "本站歌曲播放榜";
   if (target === "recommend") void recommendations();
   scrollTo();
 }
@@ -1319,17 +1276,11 @@ async function browse(
   try {
     const result = await call(explicitSource, method, args);
     if (ticket !== browseGeneration) return;
-    let items = Array.isArray(result) ? result : result.musicList || result.data || [];
-    if (type === "rank")
-      items = items.flatMap((group: any) =>
-        Array.isArray(group.data)
-          ? group.data.map((item: any) => ({ ...item, group: group.title }))
-          : [group],
-      );
+    const items = Array.isArray(result) ? result : result.musicList || result.data || [];
     const normalized = normalize(items, explicitSource === "bili-list" ? "bilibili" : explicitSource);
     if (method === "getMusicSheetInfo" && result._trackIds)
       request.value.args[0] = { ...args[0], _trackIds: result._trackIds };
-    if (method === "getTopListDetail" || method === "getMusicSheetInfo") {
+    if (method === "getMusicSheetInfo") {
       rankPending.value = normalized;
       if (!append) results.value = [];
       isEnd.value = typeof result.isEnd === "boolean" ? result.isEnd : true;
@@ -1383,10 +1334,6 @@ function search() {
 function retry() {
   if (recommendedSheets.value) {
     void recommendations(recommendId.value, currentTag(), results.value.length ? pageNo.value + 1 : 1);
-    return;
-  }
-  if (page.value === "rank" && resultType.value === "rank") {
-    void showRankings();
     return;
   }
   if (request.value) {
@@ -1511,8 +1458,7 @@ function openResult(item: any) {
     return;
   }
   artist.value = null;
-  if (type === "rank") void browse("getTopListDetail", [item], "music", item.title, false, item.source);
-  else if (type === "album")
+  if (type === "album")
     void browse("getAlbumInfo", [item, 1], "music", item.title, false, item.source);
   else if (type === "sheet") {
     if (recommendProviders.value.some(p => p.id === item.source && p.capabilities.includes("getMusicSheetInfo")) ||
@@ -2755,8 +2701,10 @@ watch(playbackError, (value) => {
                     ? parallelActive
                       ? searchRun.query
                       : request?.args[0]
-                    : page === "rank" && rankBoardTab === "levels"
-                      ? "等级排行榜"
+                    : page === "rank"
+                      ? rankBoardTab === "levels"
+                        ? "等级排行榜"
+                        : "本站歌曲播放榜"
                       : heading
                 }}
                 <small v-if="isSearch && (request || parallelActive)"
@@ -2774,8 +2722,8 @@ watch(playbackError, (value) => {
                       : `${searchStates.length} 个音源 · ${results.length} 个结果`
                     : page === "rank" && rankBoardTab === "levels"
                       ? "在线挂机涨经验 · 听歌双倍加速 · 30 阶 150 级音乐职位"
-                      : page === "rank" && resultType === "rank"
-                        ? "独立音源音乐榜单"
+                      : page === "rank"
+                        ? "按歌名维度汇总本站真实收听热度 · 单次收听满 10 秒计入"
                         : providerName(request?.source || source)
                 }}</span>
               </div>
@@ -2802,8 +2750,7 @@ watch(playbackError, (value) => {
           />
           <div
             v-if="
-              (page === 'rank' && rankBoardTab === 'music') ||
-              (request?.method === 'getMusicSheetInfo' && (rankChecking || rankChecked || rankPending.length))
+              request?.method === 'getMusicSheetInfo' && (rankChecking || rankChecked || rankPending.length)
             "
             class="notice rank-status"
             role="status"
@@ -2815,9 +2762,6 @@ watch(playbackError, (value) => {
                 · 已检查 {{ rankChecked }} 首，已移除 {{ rankFailed }} 首不可听</small
               ></span
             >
-            <UiButton v-if="page === 'rank' && resultType === 'music'" size="xs" @click="navigate('rank', undefined, true)">
-              选择其他榜单
-            </UiButton>
             <UiButton
               v-if="rankPending.length"
               size="xs"
@@ -3011,12 +2955,12 @@ watch(playbackError, (value) => {
               />
             </div>
           </div>
-          <div v-if="error && !(page === 'rank' && rankBoardTab === 'levels')" class="notice error" role="alert">
+          <div v-if="error && page !== 'rank'" class="notice error" role="alert">
             <AlertCircle :size="21" />
             <div>
               {{ error
               }}<UiButton
-                v-if="request || page === 'rank' || page === 'recommend'"
+                v-if="request || page === 'recommend'"
                 variant="subtle"
                 size="xs"
                 class="notice-retry"
@@ -3026,8 +2970,13 @@ watch(playbackError, (value) => {
               </UiButton>
             </div>
           </div>
+          <SiteSongLeaderboard
+            v-if="page === 'rank' && rankBoardTab === 'music' && !isCollectionHero"
+            @search-song="searchFromStats"
+            @add-track="openDialog('add', [$event])"
+          />
           <LevelLeaderboard
-            v-if="page === 'rank' && rankBoardTab === 'levels' && !isCollectionHero"
+            v-else-if="page === 'rank' && rankBoardTab === 'levels' && !isCollectionHero"
             :me="room.me"
             :listened-ms="room.listenedMs"
             :multiplier="currentExpMultiplier"
@@ -3149,7 +3098,7 @@ watch(playbackError, (value) => {
                 <span class="hub-card__icon"><Radio :size="22" /></span>
                 <span class="hub-card__copy">
                   <strong>热门排行榜</strong>
-                  <small>音乐榜单与等级排行</small>
+                  <small>本站歌曲播放榜与等级排行</small>
                 </span>
               </button>
               <button

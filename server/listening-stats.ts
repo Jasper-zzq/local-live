@@ -2,17 +2,24 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { maxMeterGapMs } from "./listening.js";
 import { canonicalOwner, onOwnerMerge } from "./session.js";
 import {
+  buildSiteSongTitleKey,
   buildStatsSongKey,
+  canonicalSongTitle,
   clampTzOffsetMinutes,
   computePeriodWindow,
   defaultTzOffsetMinutes,
   localDayKey,
   loopResetMinPlayMs,
+  maxSiteLeaderboardSongs,
   maxStatSongs,
   minPlayCountMs,
   type ListeningSongInput,
   type ListeningStatsResponse,
   type PlayableTrackSnapshot,
+  type SiteSongLeaderboardEntry,
+  type SiteSongLeaderboardResponse,
+  type SiteSongPeriodSummary,
+  type SiteSongRangeId,
   type StatsPeriodSummary,
   type StatsRangeId,
   type StatsSongEntry,
@@ -658,6 +665,230 @@ export function queryOwnerListeningStats(
       week: buildPeriodSummary("week", "本周", win.weekLabel, weekBuckets, record.catalog),
       month: buildPeriodSummary("month", "本月", win.monthLabel, monthBuckets, record.catalog),
       all: buildPeriodSummary("all", "全部", "历史累计", [record.all], record.catalog),
+    },
+  };
+}
+
+const dedicatedMusicSources = new Set(["netease", "qq", "kugou", "kuwo", "migu", "apple"]);
+
+interface SiteTitleAggregation {
+  key: string;
+  plays: number;
+  durationMs: number;
+  lastAt: number;
+  myPlays: number;
+  listeners: Set<string>;
+  variants: Set<string>;
+  titleVotes: Map<string, number>;
+  artistVotes: Map<string, number>;
+  bestArtwork?: string;
+  bestArtworkScore: number;
+  bestTrack?: PlayableTrackSnapshot;
+  bestTrackScore: number;
+}
+
+function pickHighestVoted(votes: Map<string, number>, preferMixedCase = false): string {
+  let best = "";
+  let bestScore = -1;
+  for (const [candidate, rawScore] of votes.entries()) {
+    const hasUpper = preferMixedCase && /[A-Z]/.test(candidate) ? 0.5 : 0;
+    const score = rawScore + hasUpper;
+    if (score > bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function buildSitePeriodSummary(
+  range: SiteSongRangeId,
+  label: string,
+  subtitle: string,
+  viewerOwner: string,
+  selectBuckets: (record: OwnerStatsRecord) => StoredStatsBucket[],
+): SiteSongPeriodSummary {
+  const byTitle = new Map<string, SiteTitleAggregation>();
+  const activeListeners = new Set<string>();
+
+  for (const [rawOwner, record] of store.entries()) {
+    const owner = canonicalOwner(rawOwner);
+    const buckets = selectBuckets(record);
+    if (!buckets.length) continue;
+
+    const ownerTracks = new Map<string, StoredSongCounter>();
+    for (const bucket of buckets) {
+      if (!bucket) continue;
+      for (const [songKey, counter] of Object.entries(bucket.tracks)) {
+        const prev = ownerTracks.get(songKey);
+        if (prev) {
+          prev.plays += counter.plays;
+          prev.durationMs += counter.durationMs;
+          prev.lastAt = Math.max(prev.lastAt, counter.lastAt);
+        } else {
+          ownerTracks.set(songKey, { ...counter });
+        }
+      }
+    }
+
+    for (const [rawSongKey, counter] of ownerTracks.entries()) {
+      if (counter.plays <= 0 && counter.durationMs < minPlayCountMs) continue;
+      const meta = record.catalog[rawSongKey];
+      if (!meta) continue;
+      const titleKey = buildSiteSongTitleKey(meta.title);
+      if (!titleKey) continue;
+
+      activeListeners.add(owner);
+      let agg = byTitle.get(titleKey);
+      if (!agg) {
+        agg = {
+          key: titleKey,
+          plays: 0,
+          durationMs: 0,
+          lastAt: 0,
+          myPlays: 0,
+          listeners: new Set<string>(),
+          variants: new Set<string>(),
+          titleVotes: new Map<string, number>(),
+          artistVotes: new Map<string, number>(),
+          bestArtworkScore: -1,
+          bestTrackScore: -1,
+        };
+        byTitle.set(titleKey, agg);
+      }
+
+      agg.plays += counter.plays;
+      agg.durationMs += counter.durationMs;
+      agg.lastAt = Math.max(agg.lastAt, counter.lastAt);
+      agg.listeners.add(owner);
+      agg.variants.add(rawSongKey);
+      if (viewerOwner && owner === viewerOwner) {
+        agg.myPlays += counter.plays;
+      }
+
+      const weight = Math.max(1, counter.plays) * 1000 + Math.min(999, Math.floor(counter.durationMs / 1000));
+      const cleanTitle = canonicalSongTitle(meta.title) || meta.title.trim();
+      if (cleanTitle) {
+        agg.titleVotes.set(cleanTitle, (agg.titleVotes.get(cleanTitle) ?? 0) + weight);
+      }
+
+      const rawArtist = (meta.artist || meta.track?.artist || "").trim();
+      if (rawArtist && rawArtist !== "未知歌手") {
+        const sourceId = meta.track?.source || "";
+        const sourceMultiplier = dedicatedMusicSources.has(sourceId)
+          ? 2.2
+          : rawArtist === "本地音频"
+            ? 0.25
+            : 1;
+        agg.artistVotes.set(
+          rawArtist,
+          (agg.artistVotes.get(rawArtist) ?? 0) + Math.round(weight * sourceMultiplier),
+        );
+      }
+
+      const artworkCandidate = meta.artwork || meta.track?.artwork;
+      if (artworkCandidate) {
+        const artScore = weight + (dedicatedMusicSources.has(meta.track?.source || "") ? 500_000 : 0);
+        if (artScore > agg.bestArtworkScore) {
+          agg.bestArtworkScore = artScore;
+          agg.bestArtwork = artworkCandidate;
+        }
+      }
+
+      if (meta.track) {
+        const trackScore =
+          (dedicatedMusicSources.has(meta.track.source) ? 2_000_000 : 1_000_000) +
+          (meta.track.artwork || meta.artwork ? 500_000 : 0) +
+          weight +
+          Math.min(999, Math.floor(meta.updatedAt / 1_000_000_000));
+        if (trackScore > agg.bestTrackScore) {
+          agg.bestTrackScore = trackScore;
+          agg.bestTrack = meta.track;
+        }
+      }
+    }
+  }
+
+  const ranked = [...byTitle.values()].sort((a, b) => {
+    if (b.plays !== a.plays) return b.plays - a.plays;
+    if (b.listeners.size !== a.listeners.size) return b.listeners.size - a.listeners.size;
+    if (b.durationMs !== a.durationMs) return b.durationMs - a.durationMs;
+    if (b.lastAt !== a.lastAt) return b.lastAt - a.lastAt;
+    return a.key.localeCompare(b.key, "zh-CN");
+  });
+
+  let totalPlays = 0;
+  let totalDurationMs = 0;
+  for (const item of ranked) {
+    totalPlays += item.plays;
+    totalDurationMs += item.durationMs;
+  }
+
+  const songs: SiteSongLeaderboardEntry[] = ranked.slice(0, maxSiteLeaderboardSongs).map((agg, index) => {
+    const title = pickHighestVoted(agg.titleVotes, true) || agg.key;
+    const artist = pickHighestVoted(agg.artistVotes, false);
+    const artwork = agg.bestArtwork || agg.bestTrack?.artwork;
+    const track = agg.bestTrack
+      ? {
+          ...agg.bestTrack,
+          ...(artwork && !agg.bestTrack.artwork ? { artwork } : {}),
+        }
+      : undefined;
+
+    return {
+      key: agg.key,
+      rank: index + 1,
+      title,
+      artist,
+      ...(artwork ? { artwork } : {}),
+      plays: agg.plays,
+      durationMs: agg.durationMs,
+      listeners: agg.listeners.size,
+      myPlays: agg.myPlays,
+      variantCount: agg.variants.size,
+      lastPlayedAt: agg.lastAt,
+      ...(track ? { track } : {}),
+    };
+  });
+
+  return {
+    range,
+    label,
+    subtitle,
+    totalDurationMs,
+    totalPlays,
+    uniqueSongs: ranked.length,
+    activeListeners: activeListeners.size,
+    songs,
+  };
+}
+
+export function querySiteSongLeaderboard(
+  viewerOwner?: string,
+  now = Date.now(),
+  rawTzOffset: unknown = defaultTzOffsetMinutes,
+): SiteSongLeaderboardResponse {
+  const tz = clampTzOffsetMinutes(rawTzOffset);
+  const viewer = viewerOwner ? canonicalOwner(viewerOwner) : "";
+  const win = computePeriodWindow(now, tz);
+
+  return {
+    generatedAt: now,
+    periods: {
+      today: buildSitePeriodSummary("today", "今日榜", win.todayLabel, viewer, (record) =>
+        record.days[win.todayKey] ? [record.days[win.todayKey]] : [],
+      ),
+      week: buildSitePeriodSummary("week", "本周榜", win.weekLabel, viewer, (record) =>
+        Object.entries(record.days)
+          .filter(([dayKey]) => dayKey >= win.weekStartKey && dayKey <= win.todayKey)
+          .map(([, bucket]) => bucket),
+      ),
+      month: buildSitePeriodSummary("month", "本月榜", win.monthLabel, viewer, (record) =>
+        Object.entries(record.days)
+          .filter(([dayKey]) => dayKey.startsWith(win.monthPrefix) && dayKey <= win.todayKey)
+          .map(([, bucket]) => bucket),
+      ),
+      all: buildSitePeriodSummary("all", "总榜", "全站累计收听", viewer, (record) => [record.all]),
     },
   };
 }

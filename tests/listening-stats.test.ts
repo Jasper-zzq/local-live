@@ -1,17 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { app } from "../server/app.js";
 import {
   clearOwnerListeningStatsForTest,
   createListeningStatsSampler,
   mergeOwnerListeningStats,
   queryOwnerListeningStats,
+  querySiteSongLeaderboard,
 } from "../server/listening-stats.js";
+import { getSession } from "../server/session.js";
 import {
+  buildSiteSongTitleKey,
   buildStatsSongKey,
+  canonicalSongTitle,
   computePeriodWindow,
   formatStatsDuration,
   maxStatSongs,
+  type ListeningSongInput,
+  type SiteSongLeaderboardResponse,
 } from "../shared/listening-stats.js";
+import { testPasscode } from "./session-helper.js";
 
 // 固定北京时间 2026-12-23（周三）12:00:00 (UTC+8 => tzOffsetMinutes = -480)
 const wedNoon = Date.parse("2026-12-23T12:00:00+08:00");
@@ -24,7 +32,7 @@ function simulatePlay(
   sampler: ReturnType<typeof createListeningStatsSampler>,
   startAt: number,
   seconds: number,
-  song?: { source?: string; id?: string | number; title: string; artist?: string },
+  song?: ListeningSongInput,
   instanceId?: string,
 ) {
   const stepSec = 3;
@@ -223,4 +231,172 @@ test("常听歌曲榜单严格限制最多返回前 100 首，且跨端账号合
 
   clearOwnerListeningStatsForTest(ownerA);
   clearOwnerListeningStatsForTest(ownerB);
+});
+
+test("本站歌曲播放榜：严格以歌名维度聚合多用户、跨音源与不同UP主/歌手标签的同曲播放", () => {
+  clearOwnerListeningStatsForTest();
+
+  assert.equal(canonicalSongTitle("在百万豪装录音棚大声听 周柏豪《够钟》【Hi-res】"), "够钟");
+  assert.equal(canonicalSongTitle("【Hi-Res无损音质】 | 《IF YOU》 - BIGBANG -"), "IF YOU");
+  assert.equal(canonicalSongTitle("电影《头文字D》插曲《一路向北》"), "一路向北");
+  assert.equal(canonicalSongTitle("【循环歌单】我不难过"), "我不难过");
+  assert.equal(canonicalSongTitle("夜曲【Hi-Res无损】"), "夜曲");
+  assert.equal(canonicalSongTitle("歌名已隐藏"), "");
+  assert.equal(buildSiteSongTitleKey("【Hi-Res无损音质】 | 《IF YOU》 - BIGBANG -"), "if you");
+  assert.equal(buildSiteSongTitleKey("if you"), "if you");
+
+  const user1 = "site-board-u1";
+  const user2 = "site-board-u2";
+  const user3 = "site-board-u3";
+  const s1 = createListeningStatsSampler(() => user1);
+  const s2 = createListeningStatsSampler(() => user2);
+  const s3 = createListeningStatsSampler(() => user3);
+
+  // User 1 在 B站听 UP主 发布的《够钟》（昨日 1 次，今日 1 次）
+  const biliGouZhong = {
+    source: "bilibili",
+    id: "BV1gz",
+    title: "在百万豪装录音棚大声听 周柏豪《够钟》【Hi-res】",
+    artist: "JLRS-LeoFM",
+    track: {
+      source: "bilibili",
+      id: "BV1gz",
+      title: "在百万豪装录音棚大声听 周柏豪《够钟》【Hi-res】",
+      artist: "JLRS-LeoFM",
+    },
+  };
+  simulatePlay(s1, tueEvening, 20, biliGouZhong, "u1-bili-1");
+  simulatePlay(s1, wedNoon - 180_000, 25, biliGouZhong, "u1-bili-2");
+
+  // User 2 在网易云听《够钟》（今日 2 次）+ 听《晴天》（今日 2 次）
+  const neteaseGouZhong = {
+    source: "netease",
+    id: "27591651",
+    title: "够钟",
+    artist: "周柏豪",
+    artwork: "https://p1.music.126.net/gouzhong.jpg",
+    track: {
+      source: "netease",
+      id: "27591651",
+      title: "够钟",
+      artist: "周柏豪",
+      artwork: "https://p1.music.126.net/gouzhong.jpg",
+    },
+  };
+  const qingTian = {
+    source: "netease",
+    id: "186016",
+    title: "周杰伦《晴天》",
+    artist: "周杰伦",
+    track: { source: "netease", id: "186016", title: "晴天", artist: "周杰伦" },
+  };
+  simulatePlay(s2, wedNoon - 150_000, 30, neteaseGouZhong, "u2-ne-1");
+  simulatePlay(s2, wedNoon - 110_000, 30, neteaseGouZhong, "u2-ne-2");
+  simulatePlay(s2, wedNoon - 70_000, 20, qingTian, "u2-qt-1");
+  simulatePlay(s2, wedNoon - 40_000, 20, qingTian, "u2-qt-2");
+
+  // User 3 用本地音频听《【无损】够钟》（上月 1 次）+ 隐藏歌名电台（今日 1 次，不应上榜）
+  const localGouZhong = {
+    source: "local",
+    id: "local-gz",
+    title: "【无损】够钟",
+    artist: "本地音频",
+  };
+  simulatePlay(s3, prevMonth, 20, localGouZhong, "u3-local-1");
+  simulatePlay(s3, wedNoon - 30_000, 15, undefined, "u3-hidden-1");
+
+  const board = querySiteSongLeaderboard(user1, wedNoon, -480);
+
+  // 总榜：够钟 = u1(2) + u2(2) + u3(1) = 5 次，3 位听众，3 个版本聚合；晴天 = 2 次，1 位听众
+  assert.equal(board.periods.all.uniqueSongs, 2);
+  assert.equal(board.periods.all.totalPlays, 7);
+  assert.equal(board.periods.all.activeListeners, 3);
+
+  const top1 = board.periods.all.songs[0];
+  assert.equal(top1.rank, 1);
+  assert.equal(top1.key, "够钟");
+  assert.equal(top1.title, "够钟");
+  assert.equal(top1.artist, "周柏豪");
+  assert.equal(top1.plays, 5);
+  assert.equal(top1.listeners, 3);
+  assert.equal(top1.myPlays, 2); // viewer = user1
+  assert.equal(top1.variantCount, 3);
+  assert.equal(top1.track?.source, "netease");
+  assert.equal(top1.artwork, "https://p1.music.126.net/gouzhong.jpg");
+
+  const top2 = board.periods.all.songs[1];
+  assert.equal(top2.rank, 2);
+  assert.equal(top2.title, "晴天");
+  assert.equal(top2.plays, 2);
+  assert.equal(top2.listeners, 1);
+  assert.equal(top2.myPlays, 0);
+
+  // 今日榜（周三）：够钟 = u1(1) + u2(2) = 3 次（2 人）；晴天 = u2(2) = 2 次（1 人）
+  assert.equal(board.periods.today.totalPlays, 5);
+  assert.equal(board.periods.today.activeListeners, 2);
+  assert.deepEqual(
+    board.periods.today.songs.map((s) => [s.title, s.plays, s.listeners]),
+    [
+      ["够钟", 3, 2],
+      ["晴天", 2, 1],
+    ],
+  );
+
+  clearOwnerListeningStatsForTest();
+});
+
+test("GET /api/song-leaderboard 未登录拦截且登录后返回按歌名聚合的全站播放榜", async () => {
+  clearOwnerListeningStatsForTest();
+
+  const unauth = await app.request("http://localhost/api/song-leaderboard");
+  assert.equal(unauth.status, 401);
+
+  const login = await app.request("http://localhost/api/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "播放榜测试员",
+      passcode: testPasscode,
+      pin: "1357",
+    }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers
+    .getSetCookie()
+    .map((item) => item.split(";")[0])
+    .join("; ");
+  const session = getSession(cookie);
+  assert.ok(session);
+
+  const sampler = createListeningStatsSampler(() => session.owner);
+  simulatePlay(
+    sampler,
+    Date.now() - 30_000,
+    18,
+    {
+      source: "bilibili",
+      id: "BV1test",
+      title: "孙燕姿《我不难过》现场版",
+      artist: "华纳音乐",
+      track: {
+        source: "bilibili",
+        id: "BV1test",
+        title: "孙燕姿《我不难过》现场版",
+        artist: "华纳音乐",
+      },
+    },
+    "http-route-play-1",
+  );
+
+  const res = await app.request("http://localhost/api/song-leaderboard?tz=-480", {
+    headers: { cookie },
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as SiteSongLeaderboardResponse;
+  assert.equal(body.periods.all.songs.length, 1);
+  assert.equal(body.periods.all.songs[0].title, "我不难过");
+  assert.equal(body.periods.all.songs[0].plays, 1);
+  assert.equal(body.periods.all.songs[0].myPlays, 1);
+
+  clearOwnerListeningStatsForTest();
 });
