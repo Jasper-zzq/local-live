@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { AudioLines, Headphones, LoaderCircle, Pause, PictureInPicture2, Play, RotateCw,
   SkipBack, SkipForward, Volume2, VolumeX } from "lucide-vue-next";
 import {
@@ -9,6 +9,7 @@ import {
 } from "./player";
 import { library, notify } from "./store";
 import { displayTitle } from "./presentation";
+import { currentTheme, getThemeOption } from "./theme";
 import styles from "./desktop-lyrics.css?inline";
 import { UiButton } from "./ui";
 
@@ -42,6 +43,8 @@ async function toggle() {
     if (disposed) return win.close();
     const doc = win.document;
     doc.documentElement.lang = "zh-CN";
+    doc.documentElement.dataset.theme = currentTheme.value;
+    doc.documentElement.style.colorScheme = getThemeOption(currentTheme.value).mode;
     doc.title = "桌面歌词 · Music Web";
     const style = doc.createElement("style");
     style.textContent = styles;
@@ -59,6 +62,12 @@ async function toggle() {
   }
 }
 window.addEventListener("pagehide", close);
+watch(currentTheme, (next) => {
+  const doc = target.value?.document;
+  if (!doc) return;
+  doc.documentElement.dataset.theme = next;
+  doc.documentElement.style.colorScheme = getThemeOption(next).mode;
+});
 onBeforeUnmount(() => {
   disposed = true;
   window.removeEventListener("pagehide", close);
@@ -153,7 +162,7 @@ const subtitle = computed(() => {
   font-size: 12px;
   white-space: nowrap;
 }
-.desktop-lyrics[aria-pressed="true"] { color: var(--highlight, #ff876f); background: #402b29; }
+.desktop-lyrics[aria-pressed="true"] { color: var(--highlight); background: var(--accent-soft); }
 @media (max-width: 1199px) {
   .desktop-lyrics span { display: none; }
 }

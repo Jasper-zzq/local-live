@@ -124,20 +124,22 @@ a { color: var(--muted); text-underline-offset: 3px; }
   justify-items: center;
   gap: 5px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.025);
-  color: #cfd3de;
+  background: var(--glass-subtle);
+  color: var(--metal);
 }
 .choices img { display: block; width: clamp(34px, 4vw, 46px); aspect-ratio: 1; }
 .choices .scene {
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.055);
+  color: var(--fg);
+  background: var(--glass-card);
+  border-color: var(--glass-border);
 }
 .scene img { width: min(100%, 52px); }
 .choices button[aria-pressed=true] {
-  color: #fff6f7;
-  border-color: rgba(255, 108, 128, 0.48);
-  background: rgba(250, 45, 72, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: var(--fg-strong);
+  font-weight: 600;
+  border-color: var(--accent);
+  background: var(--glass-active);
+  box-shadow: var(--glass-active-shadow);
 }
 footer { justify-content: space-between; color: var(--muted); }
 .give { min-width: 104px; position: relative; overflow: hidden; }
@@ -160,8 +162,8 @@ i { position: absolute; inset: auto 0 0; height: 3px; background: white; transfo
 }
 @media (hover: hover) and (pointer: fine) {
   .choices button:hover {
-    background: rgba(255, 255, 255, 0.075);
-    border-color: rgba(255, 255, 255, 0.12);
+    background: var(--glass-control);
+    border-color: var(--glass-border);
   }
 }
 @media (prefers-reduced-motion: reduce) {

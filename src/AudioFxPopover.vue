@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
   border-radius: 9px;
   font-size: 12px;
   font-weight: 560;
-  color: #cfd2da;
+  color: var(--metal);
   background: transparent;
   border: 1px solid transparent;
   transition:
@@ -366,19 +366,19 @@ onBeforeUnmount(() => {
   height: 30px;
   padding: 0 11px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.11);
-  color: #e4e6ee;
+  background: var(--glass-control);
+  border-color: var(--glass-border);
+  color: var(--fg);
 }
 
 .fx-trigger:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--glass-control);
+  color: var(--fg-strong);
 }
 
 .fx-trigger--stage:hover {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--glass-control-hover);
+  border-color: var(--glass-border-strong);
 }
 
 .fx-trigger:active {
@@ -386,25 +386,25 @@ onBeforeUnmount(() => {
 }
 
 .fx-trigger.is-open {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  background: var(--glass-control-hover);
+  border-color: var(--glass-border-strong);
+  color: var(--fg-strong);
 }
 
 .fx-trigger.is-active {
-  color: #ffe8ec;
-  background: rgba(250, 45, 72, 0.18);
-  border-color: rgba(255, 108, 128, 0.42);
-  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.18));
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: var(--glass-specular);
 }
 
 .fx-trigger.is-active:hover {
-  background: rgba(250, 45, 72, 0.26);
-  border-color: rgba(255, 124, 142, 0.54);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: var(--accent);
 }
 
 .fx-trigger.is-active .fx-trigger__icon {
-  color: #ff758a;
+  color: var(--accent);
 }
 
 .fx-trigger__dot {
@@ -470,7 +470,7 @@ onBeforeUnmount(() => {
 .fx-popover__title strong {
   font-size: 14px;
   font-weight: 660;
-  color: #f6f5f1;
+  color: var(--fg);
 }
 
 .fx-status-pill {
@@ -478,15 +478,15 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 600;
-  color: #a6adbc;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
 }
 
 .fx-status-pill.is-on {
-  color: #ffe4e8;
-  background: rgba(250, 45, 72, 0.2);
-  border-color: rgba(255, 108, 128, 0.4);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .fx-popover__head-actions {
@@ -502,16 +502,16 @@ onBeforeUnmount(() => {
   height: 26px;
   padding: 0 8px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
-  color: #d6dae6;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  color: var(--metal);
   font-size: 11px;
   font-weight: 560;
 }
 
 .fx-reset-btn:hover {
-  background: rgba(255, 255, 255, 0.11);
-  color: #fff;
+  background: var(--glass-control-hover);
+  color: var(--fg-strong);
 }
 
 .fx-close-btn {
@@ -521,12 +521,12 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   border: 0;
   background: transparent;
-  color: #9ea5b4;
+  color: var(--muted);
 }
 
 .fx-close-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--glass-control);
+  color: var(--fg-strong);
 }
 
 .fx-scroll-body {
@@ -542,7 +542,7 @@ onBeforeUnmount(() => {
 
 /* Featured 360° 3D Orbit Hero Card */
 .fx-hero-card {
-  --card-accent: #e2e8f0;
+  --card-accent: var(--accent);
   position: relative;
   overflow: hidden;
   display: flex;
@@ -553,9 +553,9 @@ onBeforeUnmount(() => {
   padding: 11px 52px 11px 11px;
   border-radius: 14px;
   text-align: left;
-  background: rgba(255, 255, 255, 0.052);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
 }
 
 .fx-corner-ribbon {
@@ -572,9 +572,9 @@ onBeforeUnmount(() => {
   font-weight: 620;
   line-height: 1.2;
   letter-spacing: 0.02em;
-  color: #ffe4a8;
-  background: rgba(246, 196, 103, 0.16);
-  border: 1px solid rgba(246, 196, 103, 0.34);
+  color: var(--status-warn-fg);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
 }
 
 .fx-hero-card__body {
@@ -598,7 +598,7 @@ onBeforeUnmount(() => {
 }
 
 .fx-card {
-  --card-accent: #f25749;
+  --card-accent: var(--accent);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -607,8 +607,8 @@ onBeforeUnmount(() => {
   padding: 9px 10px;
   border-radius: 12px;
   text-align: left;
-  background: rgba(255, 255, 255, 0.034);
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
   min-width: 0;
 }
 
@@ -635,9 +635,9 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  color: rgba(245, 245, 247, 0.88);
-  background: rgba(255, 255, 255, 0.075);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--metal);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
 }
 
 .fx-preset-icon--hero {
@@ -653,8 +653,8 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   padding: 1px 5px;
   border-radius: 999px;
-  color: rgba(235, 235, 245, 0.72);
-  background: rgba(255, 255, 255, 0.065);
+  color: var(--muted);
+  background: var(--glass-control);
   white-space: nowrap;
 }
 
@@ -664,14 +664,14 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   font-weight: 640;
   line-height: 1.25;
-  color: #f5f4f0;
+  color: var(--fg);
 }
 
 .fx-hero-card small,
 .fx-card small {
   font-size: 10.5px;
   line-height: 1.36;
-  color: #969eae;
+  color: var(--muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -686,16 +686,16 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 7px 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.026);
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  color: #cbd0dc;
+  background: var(--glass-subtle);
+  border: 1px solid var(--line);
+  color: var(--metal);
   text-align: left;
 }
 
 .fx-bypass-bar small {
   margin-left: auto;
   font-size: 10.5px;
-  color: #8b93a4;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -704,33 +704,33 @@ onBeforeUnmount(() => {
 .fx-hero-card:hover,
 .fx-card:hover,
 .fx-bypass-bar:hover {
-  background: rgba(255, 255, 255, 0.068);
-  border-color: rgba(255, 255, 255, 0.15);
+  background: var(--glass-card-hover);
+  border-color: var(--glass-border-strong);
 }
 
 .fx-hero-card.selected,
 .fx-card.selected {
-  background: rgba(250, 45, 72, 0.16);
-  border-color: rgba(255, 108, 128, 0.46);
-  box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
+  background: var(--glass-active);
+  border-color: var(--accent);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .fx-hero-card.selected .fx-preset-icon,
 .fx-card.selected .fx-preset-icon {
-  color: #ffffff;
-  background: var(--accent, #fa2d48);
-  border-color: rgba(255, 184, 194, 0.35);
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: transparent;
 }
 
 .fx-hero-card.selected small,
 .fx-card.selected small {
-  color: #d5dce8;
+  color: var(--metal);
 }
 
 .fx-bypass-bar.selected {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.24);
-  color: #fff;
+  background: var(--glass-active);
+  border-color: var(--glass-border-strong);
+  color: var(--fg-strong);
 }
 
 .fx-controls {
@@ -748,10 +748,10 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 6px 9px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.048);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
   font-size: 11px;
-  color: rgba(235, 235, 245, 0.8);
+  color: var(--metal);
 }
 
 .fx-speed-pills {
@@ -766,20 +766,20 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 580;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.045);
-  color: #cbd5e1;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  color: var(--metal);
 }
 
 .fx-speed-pill:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--glass-control-hover);
+  color: var(--fg-strong);
 }
 
 .fx-speed-pill.active {
-  background: var(--accent, #fa2d48);
-  border-color: rgba(255, 184, 194, 0.4);
-  color: #ffffff;
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-fg);
   font-weight: 640;
 }
 
@@ -789,8 +789,8 @@ onBeforeUnmount(() => {
   gap: 3px;
   padding: 8px 11px 6px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.034);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
 }
 
 .fx-slider-block.disabled {
@@ -802,18 +802,16 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   font-size: 11px;
-  color: #aeb6c7;
+  color: var(--muted);
 }
 
 .fx-slider-head b {
   font-weight: 650;
-  color: #f4f3ef;
+  color: var(--fg);
   font-variant-numeric: tabular-nums;
 }
 
 .fx-slider-block input[type="range"] {
   width: 100%;
-  --accent: var(--fx-active-accent, #f25749);
-  --accent-hover: var(--fx-active-accent, #ff6c5e);
 }
 </style>

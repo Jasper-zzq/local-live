@@ -119,10 +119,10 @@ article {
   transition: background-color 150ms var(--ease-out);
 }
 article:hover {
-  background: rgba(255, 255, 255, 0.032);
+  background: var(--glass-subtle);
 }
 article.selected {
-  background: rgba(255, 255, 255, 0.052);
+  background: var(--glass-card);
   border-radius: 10px;
 }
 .version-row, .lyric-preview > div {
@@ -149,7 +149,7 @@ article.selected {
 .preview-toggle strong {
   font-size: 14px;
   font-weight: 550;
-  color: #efeeeb;
+  color: var(--fg);
 }
 .preview-toggle small, .preview-toggle svg {
   color: var(--muted);
@@ -164,7 +164,7 @@ article.selected {
 .selected .preview-toggle svg:not(.spin) { transform: rotate(180deg); }
 p {
   margin: 0 0 10px;
-  color: #ffad96;
+  color: var(--danger-fg);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -176,7 +176,7 @@ p {
   font: inherit;
   font-size: 13px;
   line-height: 1.8;
-  color: #d3d2cf;
+  color: var(--metal);
 }
 @media (pointer: coarse) {
   .associate, .lyric-preview button { min-height: 44px; }

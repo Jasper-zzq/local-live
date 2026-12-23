@@ -265,16 +265,16 @@ button.member {
   border-radius: var(--radius-md);
 }
 button.member:hover {
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--glass-control);
 }
 .member > span:last-child {
   padding: 4px 11px;
   border-radius: 999px;
   font-size: 12px;
-  color: #ff98a8;
-  background: rgba(250, 45, 72, 0.16);
-  border: 1px solid rgba(255, 108, 128, 0.32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--glass-specular);
 }
 .session,
 .progress {
@@ -292,19 +292,19 @@ button.member:hover {
   width: 46px;
   height: 46px;
   padding: 0;
-  border: 1px solid rgba(255, 184, 194, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: 50%;
-  background: linear-gradient(180deg, #ff4a62 0%, #fa2d48 100%);
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-fg);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    0 6px 16px rgba(8, 10, 22, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 5px 14px rgba(0, 0, 0, 0.2);
 }
 .studio-play .play-nudge {
   transform: translateX(1px);
 }
 .studio-play:hover {
-  background: linear-gradient(180deg, #ff5e74 0%, #ff3853 100%);
+  background: var(--accent-hover);
   transform: scale(1.05);
 }
 .studio-play:active {

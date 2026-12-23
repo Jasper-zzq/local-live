@@ -264,9 +264,9 @@ function rowStatusText(entry: LeaderboardEntry): string {
 .my-status-card {
   padding: 18px 20px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.048);
-  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.11));
-  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -296,7 +296,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
 }
 
 .my-profile-trigger:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--glass-control);
 }
 
 .my-identity {
@@ -315,7 +315,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
 .my-name-line strong {
   font-size: 16px;
   font-weight: 650;
-  color: #f7f6f2;
+  color: var(--fg);
 }
 
 .my-rank-pill {
@@ -324,9 +324,9 @@ function rowStatusText(entry: LeaderboardEntry): string {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 620;
-  color: #ffe4a8;
-  background: rgba(246, 196, 103, 0.16);
-  border: 1px solid rgba(246, 196, 103, 0.34);
+  color: var(--status-warn-fg);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
   font-variant-numeric: tabular-nums;
 }
 
@@ -338,23 +338,23 @@ function rowStatusText(entry: LeaderboardEntry): string {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 580;
-  color: #9ef0c8;
-  background: rgba(52, 211, 153, 0.14);
-  border: 1px solid rgba(52, 211, 153, 0.28);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--status-ok-fg);
+  background: var(--status-ok-bg);
+  border: 1px solid var(--status-ok-border);
+  box-shadow: var(--glass-specular);
   font-variant-numeric: tabular-nums;
 }
 
 .exp-rate-pill.double {
-  color: #ffd5dc;
-  background: rgba(250, 45, 72, 0.18);
-  border-color: rgba(255, 108, 128, 0.38);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .exp-rate-pill.resonance {
-  color: #ffe8b3;
-  background: rgba(246, 196, 103, 0.19);
-  border-color: rgba(246, 196, 103, 0.44);
+  color: var(--status-warn-fg);
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
 }
 
 .my-exp-bar {
@@ -375,21 +375,21 @@ function rowStatusText(entry: LeaderboardEntry): string {
 }
 
 .my-exp-labels b {
-  color: #f6f5f2;
+  color: var(--fg);
   font-weight: 650;
 }
 
 .exp-track {
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--track-bg);
   overflow: hidden;
 }
 
 .exp-fill {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #fa2d48 0%, #ff785a 60%, #f6c467 100%);
+  background: var(--exp-fill);
   transition: width 320ms var(--ease-out);
 }
 
@@ -400,7 +400,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
   flex-wrap: wrap;
   gap: 8px 12px;
   padding-top: 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--line);
 }
 
 .rule-hint {
@@ -440,34 +440,36 @@ function rowStatusText(entry: LeaderboardEntry): string {
   gap: 12px;
   padding: 11px 14px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
   transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
 }
 
 .rank-row:hover {
-  background: rgba(255, 255, 255, 0.062);
+  background: var(--glass-card-hover);
+  border-color: var(--glass-border-strong);
 }
 
 .rank-row.is-mine {
-  background: rgba(250, 45, 72, 0.13);
-  border-color: rgba(255, 108, 128, 0.34);
+  background: var(--glass-active);
+  border-color: var(--accent-border);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .rank-row.is-top-1 {
-  background: rgba(246, 196, 103, 0.1);
-  border-color: rgba(246, 196, 103, 0.32);
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
 }
 
 .rank-row.is-top-2 {
-  background: rgba(255, 255, 255, 0.052);
-  border-color: rgba(216, 222, 233, 0.22);
+  background: var(--glass-card);
+  border-color: var(--glass-border-strong);
 }
 
 .rank-row.is-top-3 {
-  background: rgba(255, 255, 255, 0.048);
-  border-color: rgba(222, 176, 138, 0.22);
+  background: var(--glass-card);
+  border-color: rgba(217, 119, 6, 0.25);
 }
 
 .rank-medal {
@@ -482,15 +484,15 @@ function rowStatusText(entry: LeaderboardEntry): string {
 }
 
 .is-top-1 .rank-medal {
-  color: #f6c467;
+  color: var(--gold);
 }
 
 .is-top-2 .rank-medal {
-  color: #dbe4f3;
+  color: var(--metal);
 }
 
 .is-top-3 .rank-medal {
-  color: #f0ad78;
+  color: #d97706;
 }
 
 .rank-user {
@@ -509,7 +511,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
 .rank-user__top strong {
   font-size: 14px;
   font-weight: 600;
-  color: #f3f2ee;
+  color: var(--fg);
 }
 
 .mine-tag {
@@ -518,8 +520,8 @@ function rowStatusText(entry: LeaderboardEntry): string {
   font-weight: 620;
   padding: 1px 6px;
   border-radius: 999px;
-  color: #ffe4e8;
-  background: rgba(250, 45, 72, 0.24);
+  color: var(--accent-fg);
+  background: var(--accent);
 }
 
 .live-pill {
@@ -532,21 +534,21 @@ function rowStatusText(entry: LeaderboardEntry): string {
 }
 
 .live-pill.is-resonance {
-  color: #ffe8b3;
-  background: rgba(246, 196, 103, 0.18);
-  border: 1px solid rgba(246, 196, 103, 0.38);
+  color: var(--status-warn-fg);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
 }
 
 .live-pill.is-listening {
-  color: #ffd5dc;
-  background: rgba(250, 45, 72, 0.17);
-  border: 1px solid rgba(255, 108, 128, 0.34);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 
 .live-pill.is-online {
-  color: #9ef0c8;
-  background: rgba(52, 211, 153, 0.14);
-  border: 1px solid rgba(52, 211, 153, 0.26);
+  color: var(--status-ok-fg);
+  background: var(--status-ok-bg);
+  border: 1px solid var(--status-ok-border);
 }
 
 .rank-score {
@@ -560,7 +562,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
 .rank-score strong {
   font-size: 13.5px;
   font-weight: 650;
-  color: #f3f2ee;
+  color: var(--fg);
 }
 
 .rank-score small {
@@ -573,7 +575,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
   width: 64px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--track-bg);
   overflow: hidden;
 }
 
@@ -581,7 +583,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #fa2d48, #f6c467);
+  background: var(--exp-fill);
 }
 
 @media (max-width: 760px) {

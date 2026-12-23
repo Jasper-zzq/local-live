@@ -73,8 +73,8 @@ function toggle() {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: #3d4046;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--control-track);
+  border: 1px solid var(--glass-border);
   transition:
     background-color 180ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     border-color 180ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
@@ -95,8 +95,8 @@ function toggle() {
 .ui-switch__thumb {
   display: block;
   border-radius: 50%;
-  background: #f6f5f2;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.38);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   transition:
     transform 180ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     width 130ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
@@ -113,16 +113,16 @@ function toggle() {
 }
 
 .ui-switch:hover:not(:disabled) .ui-switch__track {
-  background: #4a4e55;
+  background: var(--track-bg-hover);
 }
 
 .ui-switch.is-checked .ui-switch__track {
-  background: var(--accent, #f05a46);
-  border-color: rgba(255, 160, 145, 0.38);
+  background: var(--accent);
+  border-color: transparent;
 }
 
 .ui-switch.is-checked:hover:not(:disabled) .ui-switch__track {
-  background: var(--accent-hover, #ff6d59);
+  background: var(--accent-hover);
 }
 
 .ui-switch--md.is-checked .ui-switch__thumb {

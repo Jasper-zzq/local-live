@@ -760,7 +760,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
   justify-content: space-between;
   gap: 8px;
   padding: 9px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  border-bottom: 1px solid var(--line);
   flex: none;
 }
 
@@ -775,7 +775,7 @@ h2 {
   font-size: 14.5px;
   font-weight: 640;
   letter-spacing: -0.015em;
-  color: #f5f4f0;
+  color: var(--fg);
   white-space: nowrap;
 }
 
@@ -787,9 +787,9 @@ h2 {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 550;
-  color: rgba(235, 235, 245, 0.68);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
   white-space: nowrap;
 }
 
@@ -802,7 +802,7 @@ h2 {
 
 .alert-options[aria-expanded="true"],
 .enabled-bell {
-  color: var(--highlight);
+  color: var(--accent);
 }
 
 .roster-pill {
@@ -815,14 +815,14 @@ h2 {
   font-size: 12px;
   font-weight: 560;
   font-variant-numeric: tabular-nums;
-  color: #e2e4ec;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  color: var(--fg);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
 }
 
 .roster-pill:hover {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: var(--glass-control-hover);
+  border-color: var(--glass-border-strong);
 }
 
 .online-dot {
@@ -850,13 +850,13 @@ h2 {
   overflow-y: auto;
   flex: none;
   box-shadow:
-    0 14px 32px rgba(0, 0, 0, 0.36),
-    var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
+    var(--glass-shadow-sm),
+    var(--glass-specular);
 }
 
 .alerts-panel p {
   font-size: 11.5px;
-  color: #b7bcc8;
+  color: var(--muted);
   line-height: 1.6;
   margin-top: 5px;
 }
@@ -879,7 +879,7 @@ h2 {
   align-items: center;
   gap: 9px;
   margin-top: 6px;
-  color: #d4cfcb;
+  color: var(--metal);
 }
 
 .sound-line input {
@@ -907,15 +907,16 @@ h2 {
   margin: 9px 12px 4px;
   padding: 9px 11px;
   border-radius: 13px;
-  background: rgba(255, 255, 255, 0.036);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
   flex: none;
 }
 
 .listen.is-following {
-  background: rgba(250, 45, 72, 0.12);
-  border-color: rgba(255, 108, 128, 0.32);
-  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
+  background: var(--glass-active);
+  border-color: var(--accent-border);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .listen .listen-cover {
@@ -942,7 +943,7 @@ h2 {
 .listen__head strong {
   font-size: 13px;
   font-weight: 620;
-  color: #f4f3ef;
+  color: var(--fg);
 }
 
 .listen__tag {
@@ -954,17 +955,17 @@ h2 {
   border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
-  color: #b7becb;
-  background: rgba(255, 255, 255, 0.065);
+  color: var(--muted);
+  background: var(--glass-control);
 }
 
 .listen__tag.is-active {
-  color: #ffe4e8;
-  background: rgba(250, 45, 72, 0.24);
+  color: var(--accent-fg);
+  background: var(--accent);
 }
 
 .listen__info small {
-  color: #969dab;
+  color: var(--muted);
   font-size: 11.5px;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
@@ -1004,16 +1005,17 @@ h2 {
   border-radius: 16px;
   display: grid;
   place-items: center;
-  color: #cfd3de;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--metal);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
   margin-bottom: 4px;
 }
 
 .empty-chat strong {
   font-size: 15px;
   font-weight: 620;
-  color: #e6e7ec;
+  color: var(--fg);
 }
 
 .enable-system {
@@ -1060,9 +1062,9 @@ article.is-mine {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
-  background: var(--accent, #fa2d48);
-  border: 1.5px solid #14161c;
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 1.5px solid var(--bg);
 }
 
 .msg-col {
@@ -1113,7 +1115,7 @@ article.is-mine .msg-head {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #d6dae4;
+  color: var(--metal);
   font-size: 11.5px;
   font-weight: 610;
   line-height: 1.3;
@@ -1121,11 +1123,11 @@ article.is-mine .msg-head {
 
 .author-mention-btn:hover {
   background: transparent;
-  color: var(--highlight);
+  color: var(--accent);
 }
 
 time {
-  color: #7e8594;
+  color: var(--muted);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -1138,23 +1140,25 @@ time {
   margin-top: 5px;
   padding: 9px 13px;
   border-radius: 6px 16px 16px 16px;
-  background: rgba(255, 255, 255, 0.062);
-  border: 1px solid rgba(255, 255, 255, 0.095);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  color: #f5f5f7;
+  background: var(--peer-bubble-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
+  color: var(--fg);
 }
 
 article.is-mine .msg-bubble {
   border-radius: 16px 6px 16px 16px;
-  background: linear-gradient(145deg, rgba(250, 45, 72, 0.44) 0%, rgba(218, 34, 68, 0.34) 100%);
-  border-color: rgba(255, 132, 150, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  color: #fff8f9;
+  background: var(--accent);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 4px 12px rgba(0, 0, 0, 0.12);
+  color: var(--accent-fg);
 }
 
 article.mentions-me .msg-bubble {
-  background: rgba(250, 45, 72, 0.15);
-  border-color: rgba(255, 118, 138, 0.38);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 article.newest .msg-bubble,
@@ -1164,7 +1168,7 @@ article.newest .gift-card {
 
 @keyframes incoming-bubble {
   0% {
-    box-shadow: 0 0 0 2px rgba(250, 45, 72, 0.42);
+    box-shadow: 0 0 0 2px var(--accent-border);
   }
   100% {
     box-shadow: none;
@@ -1179,10 +1183,10 @@ article.newest .gift-card {
   margin-top: 5px;
   padding: 7px 12px 7px 8px;
   border-radius: 14px;
-  background: rgba(246, 196, 103, 0.14);
-  border: 1px solid rgba(246, 196, 103, 0.32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  color: #ffebc2;
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  box-shadow: var(--glass-specular);
+  color: var(--status-warn-fg);
 }
 
 .gift-card__icon {
@@ -1192,8 +1196,8 @@ article.newest .gift-card {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
 }
 
 .gift-card__icon img {
@@ -1214,8 +1218,8 @@ article.newest .gift-card {
   border-radius: 999px;
   font-size: 10px;
   font-weight: 650;
-  color: #ffffff;
-  background: var(--accent, #fa2d48);
+  color: var(--accent-fg);
+  background: var(--accent);
 }
 
 .mention-chip {
@@ -1224,8 +1228,8 @@ article.newest .gift-card {
   margin: 0 1px;
   border-radius: 5px;
   font-weight: 600;
-  color: #ff9aa9;
-  background: rgba(250, 45, 72, 0.17);
+  color: var(--highlight);
+  background: var(--accent-soft);
 }
 
 .mention-chip.is-clickable {
@@ -1234,40 +1238,40 @@ article.newest .gift-card {
 }
 
 .mention-chip.is-clickable:hover {
-  background: rgba(250, 45, 72, 0.28);
-  color: #ffd5dc;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--highlight);
 }
 
 article.is-mine .mention-chip {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 article.is-mine .mention-chip.is-clickable:hover {
-  background: rgba(255, 255, 255, 0.25);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
 }
 
 .mention-chip.is-me {
-  color: #ffd5dc;
-  background: rgba(250, 45, 72, 0.22);
-  box-shadow: inset 0 0 0 1px rgba(250, 45, 72, 0.38);
+  color: var(--highlight);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 
 .missed {
   position: absolute;
   bottom: 10px;
   align-self: center;
-  color: #f5f5f7;
-  background: var(--glass-floating, rgba(28, 30, 37, 0.76));
-  -webkit-backdrop-filter: var(--glass-blur, blur(32px) saturate(180%));
-  backdrop-filter: var(--glass-blur, blur(32px) saturate(180%));
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  color: var(--fg);
+  background: var(--glass-floating);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow-sm);
 }
 
 .missed.has-mention {
-  color: #ffffff;
-  background: var(--accent, #fa2d48);
+  color: var(--accent-fg);
+  background: var(--accent);
   border-color: rgba(255, 255, 255, 0.24);
 }
 
@@ -1304,7 +1308,7 @@ article.is-mine .mention-chip.is-clickable:hover {
   align-items: center;
   gap: 8px;
   padding: 7px 8px 7px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+  border-bottom: 1px solid var(--line);
   font-size: 11.5px;
   font-weight: 600;
   color: var(--metal);
@@ -1348,8 +1352,8 @@ article.is-mine .mention-chip.is-clickable:hover {
 
 .mention-option:hover,
 .mention-option.is-active {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: var(--glass-control);
+  border-color: var(--glass-border);
 }
 
 .mention-option__main {
@@ -1363,7 +1367,7 @@ article.is-mine .mention-chip.is-clickable:hover {
 .mention-option__main strong {
   font-size: 13px;
   font-weight: 580;
-  color: #f4f3ef;
+  color: var(--fg);
 }
 
 .mention-option__status {
@@ -1378,15 +1382,15 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .mention-option__status.is-playing {
-  color: #a7f3d0;
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(52, 211, 153, 0.25);
+  color: var(--status-ok-fg);
+  background: var(--status-ok-bg);
+  border: 1px solid var(--status-ok-border);
 }
 
 .mention-option__status.is-following {
-  color: #ffd5c8;
-  background: rgba(242, 87, 73, 0.18);
-  border: 1px solid rgba(242, 87, 73, 0.32);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 
 .mention-picker__empty {
@@ -1403,8 +1407,9 @@ article.is-mine .mention-chip.is-clickable:hover {
   gap: 4px;
   margin: 8px 12px 12px;
   padding: 8px 10px 7px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.095);
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
   border-radius: 15px;
   flex: none;
   transition:
@@ -1414,11 +1419,11 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .composer:focus-within {
-  border-color: rgba(255, 108, 128, 0.52);
-  background: rgba(255, 255, 255, 0.075);
+  border-color: var(--accent-border);
+  background: var(--glass-input-focus);
   box-shadow:
-    0 0 0 3px rgba(250, 45, 72, 0.13),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 0 0 3px var(--accent-ring),
+    var(--glass-specular);
 }
 
 .composer textarea,
@@ -1438,7 +1443,7 @@ article.is-mine .mention-chip.is-clickable:hover {
   padding: 2px 2px 4px;
   font-size: 13.5px;
   line-height: 1.5;
-  color: #f4f3ef;
+  color: var(--fg);
 }
 
 .composer__toolbar {
@@ -1465,26 +1470,26 @@ article.is-mine .mention-chip.is-clickable:hover {
   padding: 0 8px;
   border-radius: 8px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.04);
-  color: #bec4d2;
+  background: var(--glass-control);
+  color: var(--metal);
   font-size: 11.5px;
   font-weight: 550;
   white-space: nowrap;
 }
 
 .tool-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.09);
-  color: #f5f4f0;
+  background: var(--glass-control-hover);
+  color: var(--fg-strong);
 }
 
 .tool-btn.is-active {
-  color: #ffe4e8;
-  background: rgba(250, 45, 72, 0.2);
-  border-color: rgba(255, 108, 128, 0.38);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .tool-btn--gift svg {
-  color: #f6c467;
+  color: var(--gold);
 }
 
 .composer__submit {
@@ -1496,7 +1501,7 @@ article.is-mine .mention-chip.is-clickable:hover {
 
 .char-counter {
   font-size: 10.5px;
-  color: #8f96a6;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1508,20 +1513,20 @@ article.is-mine .mention-chip.is-clickable:hover {
   height: 29px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.06);
-  color: #8f96a6;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .send-pill.is-ready {
-  background: var(--accent, #fa2d48);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: var(--accent);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--accent-fg);
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    0 4px 12px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .send-pill.is-ready:hover:not(:disabled) {

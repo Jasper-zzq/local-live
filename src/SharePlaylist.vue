@@ -107,5 +107,5 @@ async function share() {
 
 <style scoped>
 p { font-size: 13px; line-height: 1.65; }
-.upload-note { color: #ffcd91; }
+.upload-note { color: var(--status-warn-fg); }
 </style>

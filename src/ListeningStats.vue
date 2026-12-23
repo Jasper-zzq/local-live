@@ -378,8 +378,9 @@ function barWidthPct(entry: StatsSongEntry): number {
 .stats-metric {
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-specular);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -387,12 +388,9 @@ function barWidthPct(entry: StatsSongEntry): number {
 }
 
 .stats-metric--primary {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 107, 87, 0.14) 0%,
-    rgba(255, 173, 92, 0.05) 100%
-  );
-  border-color: rgba(255, 122, 98, 0.25);
+  background: var(--glass-active);
+  border-color: var(--accent-border);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .stats-metric__label {
@@ -400,11 +398,12 @@ function barWidthPct(entry: StatsSongEntry): number {
   align-items: center;
   gap: 5px;
   font-size: 11.5px;
-  color: var(--muted, rgba(226, 229, 238, 0.66));
+  color: var(--muted);
 }
 
 .stats-metric--primary .stats-metric__label {
-  color: rgba(255, 206, 194, 0.9);
+  color: var(--highlight);
+  font-weight: 580;
 }
 
 .stats-metric__value {
@@ -435,31 +434,32 @@ function barWidthPct(entry: StatsSongEntry): number {
 .stats-state {
   padding: 18px 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--glass-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   font-size: 13px;
-  color: var(--muted, rgba(226, 229, 238, 0.68));
+  color: var(--muted);
 }
 
 .stats-state--error {
-  color: #ff9c8f;
-  border: 1px solid rgba(255, 107, 87, 0.25);
+  color: var(--status-bad-fg);
+  background: var(--status-bad-bg);
+  border: 1px solid var(--status-bad-border);
 }
 
 .stats-empty {
   padding: 26px 16px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px dashed rgba(255, 255, 255, 0.1);
+  background: var(--glass-subtle);
+  border: 1px dashed var(--glass-border-strong);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   gap: 6px;
-  color: var(--muted, rgba(220, 224, 235, 0.65));
+  color: var(--muted);
 }
 
 .stats-empty strong {
@@ -486,7 +486,7 @@ function barWidthPct(entry: StatsSongEntry): number {
   gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(235, 237, 244, 0.84);
+  color: var(--metal);
 }
 
 .stats-song-board__head small {
@@ -513,8 +513,8 @@ function barWidthPct(entry: StatsSongEntry): number {
   width: 100%;
   padding: 7px 11px 7px 8px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-card);
   color: inherit;
   text-align: left;
   display: flex;
@@ -529,13 +529,13 @@ function barWidthPct(entry: StatsSongEntry): number {
 }
 
 .stats-song-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: var(--glass-card-hover);
+  border-color: var(--glass-border-strong);
 }
 
 .stats-song-item.is-playing .stats-song-btn {
-  border-color: rgba(255, 107, 87, 0.38);
-  background: rgba(255, 107, 87, 0.09);
+  border-color: var(--accent-border);
+  background: var(--glass-active);
 }
 
 .stats-song-heat {
@@ -543,8 +543,8 @@ function barWidthPct(entry: StatsSongEntry): number {
   inset: 0 auto 0 0;
   background: linear-gradient(
     90deg,
-    rgba(255, 107, 87, 0.11) 0%,
-    rgba(255, 173, 92, 0.03) 100%
+    var(--accent-soft) 0%,
+    transparent 100%
   );
   pointer-events: none;
   transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -560,7 +560,7 @@ function barWidthPct(entry: StatsSongEntry): number {
   justify-content: center;
   font-size: 12px;
   font-weight: 700;
-  color: rgba(214, 219, 230, 0.62);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
@@ -570,15 +570,15 @@ function barWidthPct(entry: StatsSongEntry): number {
 }
 
 .stats-song-item.is-top-1 .stats-song-rank {
-  color: #ffd36a;
+  color: var(--gold);
 }
 
 .stats-song-item.is-top-2 .stats-song-rank {
-  color: #d7deeb;
+  color: var(--metal);
 }
 
 .stats-song-item.is-top-3 .stats-song-rank {
-  color: #f0a875;
+  color: #d97706;
 }
 
 .stats-song-cover-wrap {
@@ -629,7 +629,7 @@ function barWidthPct(entry: StatsSongEntry): number {
 }
 
 .stats-song-item.is-playing .stats-song-main strong {
-  color: #ff9887;
+  color: var(--accent);
 }
 
 .stats-song-main small {

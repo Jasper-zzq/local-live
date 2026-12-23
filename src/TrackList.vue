@@ -205,10 +205,10 @@ function select(event: MouseEvent, track: Track) {
   gap: 12px;
   padding: 0 12px;
   min-height: var(--row-height, 62px);
-  color: #b4b9c4;
+  color: var(--muted);
   font-size: 13px;
   border-radius: 11px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.028);
+  border-bottom: 1px solid var(--line);
   cursor: pointer;
   transition: background-color 140ms var(--ease-out);
 }
@@ -218,7 +218,7 @@ function select(event: MouseEvent, track: Track) {
   letter-spacing: 0.02em;
   color: var(--muted);
   border-radius: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--line-strong);
   margin-bottom: 4px;
   cursor: default;
 }
@@ -230,13 +230,15 @@ function select(event: MouseEvent, track: Track) {
   contain-intrinsic-size: auto 62px;
 }
 .track-row:not(.table-head):hover {
-  background: rgba(255, 255, 255, 0.052);
+  background: var(--glass-control);
 }
 .track-row.is-current {
-  background: rgba(250, 45, 72, 0.11);
+  background: var(--glass-active);
+  box-shadow: var(--glass-active-shadow);
+  border-bottom-color: transparent;
 }
 .track-row.is-current:hover {
-  background: rgba(250, 45, 72, 0.16);
+  background: var(--glass-card-hover);
 }
 .track-title {
   border: 0;
@@ -256,7 +258,7 @@ function select(event: MouseEvent, track: Track) {
 .track-row:has(.track-title:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-  background: rgba(255, 255, 255, 0.052);
+  background: var(--glass-control);
 }
 .row-index {
   width: 22px;
@@ -283,8 +285,8 @@ function select(event: MouseEvent, track: Track) {
 }
 .song-copy strong {
   font-size: 14px;
-  font-weight: 500;
-  color: #edece8;
+  font-weight: 530;
+  color: var(--fg);
 }
 .song-copy small {
   font-size: 12px;
@@ -292,7 +294,8 @@ function select(event: MouseEvent, track: Track) {
 }
 .song-copy .loved,
 .is-current :is(.song-name, .row-index) {
-  color: var(--highlight);
+  color: var(--accent);
+  font-weight: 600;
 }
 .row-actions {
   display: flex;
@@ -353,17 +356,17 @@ function select(event: MouseEvent, track: Track) {
   font-size: 13px;
 }
 .track-options button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--glass-control);
 }
 .track-options button:active:not(:disabled) {
   transform: scale(0.98);
 }
 .track-options button.danger-item {
-  color: #ff8e80;
+  color: var(--danger-fg);
 }
 .track-options button.danger-item:hover:not(:disabled) {
-  background: rgba(235, 83, 68, 0.15);
-  color: #ffb2a7;
+  background: var(--status-bad-bg);
+  color: var(--status-bad-fg);
 }
 @container tracks (max-width: 680px) {
   .track-row {
@@ -474,7 +477,7 @@ function select(event: MouseEvent, track: Track) {
     }
   }
   .track-options::backdrop {
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--backdrop-scrim);
   }
   .track-options button {
     min-height: 46px;

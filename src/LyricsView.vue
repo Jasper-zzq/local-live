@@ -183,7 +183,7 @@ header {
   justify-content: space-between;
   gap: 8px;
   min-height: 48px;
-  color: #d0cfcb;
+  color: var(--muted);
   font-size: 13px;
 }
 header button {
@@ -226,7 +226,7 @@ header button {
   line-height: 1.5;
   letter-spacing: -0.015em;
   text-align: left;
-  color: rgba(242, 241, 238, 0.72);
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
   overflow-wrap: anywhere;
   font-weight: 600;
   transform-origin: left center;
@@ -239,27 +239,26 @@ header button {
   width: 95%;
 }
 .scrolling-lyrics .lyric-line.near-lyric {
-  color: rgba(240, 240, 244, 0.56);
+  color: color-mix(in srgb, var(--fg) 54%, transparent);
 }
 .scrolling-lyrics .lyric-line.far-lyric {
-  color: rgba(226, 228, 236, 0.28);
+  color: color-mix(in srgb, var(--fg) 28%, transparent);
 }
 .scrolling-lyrics:hover .lyric-line:not(.current-lyric),
 .scrolling-lyrics .lyric-line:focus-visible:not(.current-lyric) {
-  color: rgba(242, 241, 238, 0.78);
+  color: color-mix(in srgb, var(--fg) 78%, transparent);
 }
 .scrolling-lyrics button:disabled {
   cursor: default;
 }
 .scrolling-lyrics .lyric-line.current-lyric {
-  color: #ffffff;
+  color: var(--fg-strong);
   font-weight: 700;
   transform: scale(1.045);
-  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
 }
 .scrolling-lyrics button:hover:enabled {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg-strong);
+  background: var(--glass-control);
 }
 .compact .scrolling-lyrics .lyric-line {
   font-size: 15.5px;
@@ -267,10 +266,10 @@ header button {
   font-weight: 540;
 }
 .compact .scrolling-lyrics .lyric-line.far-lyric {
-  color: rgba(226, 228, 236, 0.4);
+  color: color-mix(in srgb, var(--fg) 42%, transparent);
 }
 .compact .scrolling-lyrics .lyric-line.current-lyric {
-  color: var(--highlight);
+  color: var(--accent);
   font-weight: 650;
   text-shadow: none;
 }
@@ -289,7 +288,7 @@ header button {
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--glass-shadow-sm);
 }
 .resume:active:not(:disabled) {
   transform: translateX(-50%) scale(0.97);

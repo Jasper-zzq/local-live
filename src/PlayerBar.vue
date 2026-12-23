@@ -341,10 +341,8 @@ watch(current, () => {
   -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
   backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
   border-radius: var(--radius-xl);
-  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.11));
-  box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.4),
-    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.22));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-pane-shadow);
   position: relative;
   isolation: isolate;
   z-index: 6;
@@ -398,7 +396,7 @@ watch(current, () => {
   background: none;
 }
 .song-button:hover:not(:disabled) .song-text strong {
-  color: #fff;
+  color: var(--fg-strong);
 }
 .song-button:active:not(:disabled) {
   transform: scale(0.985);
@@ -420,7 +418,7 @@ watch(current, () => {
 .progress-row,
 .shared-controls {
   font-size: 12px;
-  color: #b9bbbd;
+  color: var(--muted);
 }
 .transport {
   display: grid;
@@ -443,11 +441,11 @@ watch(current, () => {
   padding: 1px 6px;
   margin-top: 1px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.065);
-  border: 1px solid rgba(255, 255, 255, 0.095);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
   font-size: 10px;
   letter-spacing: 0.02em;
-  color: #d6dae3;
+  color: var(--metal);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -459,12 +457,12 @@ watch(current, () => {
   height: 40px;
   padding: 0;
   border-radius: 50%;
-  background: linear-gradient(180deg, #ff4a62 0%, #fa2d48 100%);
-  color: #ffffff;
-  border: 1px solid rgba(255, 184, 194, 0.36);
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    0 6px 16px rgba(8, 10, 22, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 5px 14px rgba(0, 0, 0, 0.2);
   transition:
     transform 140ms var(--ease-out),
     background-color 150ms ease,
@@ -474,11 +472,11 @@ watch(current, () => {
   transform: translateX(1px);
 }
 .main-play:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ff5e74 0%, #ff3853 100%);
+  background: var(--accent-hover);
   transform: scale(1.05);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 8px 20px rgba(8, 10, 22, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 7px 18px rgba(0, 0, 0, 0.26);
 }
 .main-play:active:not(:disabled) {
   transform: scale(0.94);
@@ -523,14 +521,14 @@ watch(current, () => {
   padding: 8px 14px;
   gap: 10px;
   border-radius: 14px;
-  background: rgba(42, 24, 27, 0.76);
-  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
-  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
-  border: 1px solid rgba(250, 45, 72, 0.32);
+  background: var(--glass-floating);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--status-bad-border);
   box-shadow:
-    0 14px 34px rgba(0, 0, 0, 0.44),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  color: #ffd8de;
+    var(--glass-shadow),
+    var(--glass-specular);
+  color: var(--status-bad-fg);
   font-size: 13px;
 }
 .playback-error span {
@@ -541,9 +539,9 @@ watch(current, () => {
   overflow-wrap: anywhere;
 }
 .monitor-paused {
-  background: rgba(24, 38, 33, 0.76);
-  border-color: rgba(134, 224, 176, 0.28);
-  color: #d6f2e2;
+  background: var(--glass-floating);
+  border-color: var(--status-ok-border);
+  color: var(--status-ok-fg);
   flex-wrap: wrap;
 }
 .monitor-paused span { min-width: 10em; }
@@ -602,7 +600,7 @@ watch(current, () => {
     bottom: auto;
     height: 2.5px;
     pointer-events: none;
-    background: linear-gradient(to right, var(--accent) var(--progress), rgba(255, 255, 255, 0.16) var(--progress));
+    background: linear-gradient(to right, var(--accent) var(--progress), var(--track-bg) var(--progress));
   }
   .player:not(.expanded) .progress-row input {
     display: none;

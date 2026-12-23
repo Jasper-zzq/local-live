@@ -28,9 +28,9 @@ defineProps<{ track?: Track | null }>();
   position: relative;
   border-radius: 8px;
   overflow: hidden;
-  color: #7d8494;
-  background: radial-gradient(circle at 32% 25%, #2b3040 0%, #171a23 78%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  background: var(--cover-placeholder);
+  box-shadow: inset 0 0 0 1px var(--glass-border);
 }
 .art svg {
   width: 58%;

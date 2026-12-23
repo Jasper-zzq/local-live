@@ -1,9 +1,37 @@
 /* Injected only into the lyrics window. Keep the player's global styles out. */
-:root {
+:root,
+html[data-theme="titanium"] {
+  --bg: #1e222c;
+  --fg: #f4f5f8;
+  --muted: rgba(196, 202, 216, 0.72);
+  --btn-hover: rgba(255, 255, 255, 0.12);
+  --track: rgba(255, 255, 255, 0.16);
+  --accent: #ff553e;
+  --accent-hover: #ff6b57;
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: #171a2b;
-  color: #f7f5f8;
+  background: var(--bg);
+  color: var(--fg);
+}
+html[data-theme="frost"] {
+  --bg: #f4f5f9;
+  --fg: #1d1d1f;
+  --muted: #6c6c76;
+  --btn-hover: rgba(15, 23, 42, 0.08);
+  --track: rgba(15, 23, 42, 0.14);
+  --accent: #fa233b;
+  --accent-hover: #e41930;
+  color-scheme: light;
+}
+html[data-theme="sky"] {
+  --bg: #ebf1f8;
+  --fg: #17212f;
+  --muted: #5c6c80;
+  --btn-hover: rgba(20, 45, 82, 0.09);
+  --track: rgba(20, 45, 82, 0.14);
+  --accent: #007aff;
+  --accent-hover: #0066db;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body, p { margin: 0; }
@@ -12,15 +40,16 @@ body, p { margin: 0; }
   overflow: hidden;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) 3px;
-  background: #171a2b;
+  background: var(--bg);
+  color: var(--fg);
 }
 header, .metadata, button { display: flex; align-items: center; }
 header { padding: 9px 12px 0 17px; gap: 4px; font-size: 12px; }
-header > svg { color: #ff6b81; margin-right: 4px; flex: none; }
+header > svg { color: var(--accent); margin-right: 4px; flex: none; }
 .metadata { min-width: 0; flex: 1; gap: 8px; }
 .metadata > *, .upcoming { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 strong { font-weight: 550; }
-span, time { color: #b7b2b1; }
+span, time { color: var(--muted); }
 span { max-width: 50%; }
 time { font-variant-numeric: tabular-nums; margin: 0 6px; font-size: 11px; }
 button {
@@ -32,14 +61,14 @@ button {
   flex: none;
   justify-content: center;
   background: none;
-  color: #efebe6;
+  color: var(--fg);
   cursor: pointer;
 }
-button:hover:enabled { background: #ffffff1f; }
-button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.45); outline-offset: 2px; }
+button:hover:enabled { background: var(--btn-hover); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: .4; cursor: default; }
-.play { color: #ffffff; background: #fa2d48; }
-.play:hover:enabled { background: #ff4760; }
+.play { color: #ffffff; background: var(--accent); }
+.play:hover:enabled { background: var(--accent-hover); }
 .lines, .plain {
   align-self: center;
   min-width: 0;
@@ -56,10 +85,10 @@ button:disabled { opacity: .4; cursor: default; }
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.upcoming { margin: 7px 0 0; font-size: clamp(13px, 3.1vw, 20px); color: #bbb7b7; }
+.upcoming { margin: 7px 0 0; font-size: clamp(13px, 3.1vw, 20px); color: var(--muted); }
 .plain { max-height: 100%; overflow-y: auto; line-height: 1.8; font-size: 17px; }
-.progress { background: rgba(255, 255, 255, 0.16); }
-.progress i { display: block; height: 100%; background: #fa2d48; transform-origin: left; }
+.progress { background: var(--track); }
+.progress i { display: block; height: 100%; background: var(--accent); transform-origin: left; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }
 @media (max-width: 400px) { time { display: none; } }

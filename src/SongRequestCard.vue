@@ -205,11 +205,11 @@ const approvalPct = computed(() =>
   margin-top: 5px;
   padding: 12px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.062);
-  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.12));
+  background: var(--glass-card);
+  border: 1px solid var(--glass-border);
   box-shadow:
-    0 10px 26px rgba(0, 0, 0, 0.26),
-    var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.14));
+    var(--card-elev-shadow),
+    var(--glass-specular);
   overflow-wrap: anywhere;
   transition:
     border-color 180ms var(--ease-out),
@@ -217,17 +217,17 @@ const approvalPct = computed(() =>
 }
 
 .song-card.is-recipient {
-  background: rgba(250, 45, 72, 0.12);
-  border-color: rgba(255, 108, 128, 0.34);
+  background: var(--glass-active);
+  border-color: var(--accent-border);
 }
 
 .song-card.is-playing {
-  border-color: rgba(255, 118, 138, 0.45);
+  border-color: var(--accent);
 }
 
 .song-card.is-expired {
-  background: rgba(255, 255, 255, 0.038);
-  border-color: rgba(255, 255, 255, 0.075);
+  background: var(--glass-subtle);
+  border-color: var(--line);
 }
 
 .song-card__top {
@@ -247,24 +247,24 @@ const approvalPct = computed(() =>
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #d6dae4;
-  background: rgba(255, 255, 255, 0.065);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--metal);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
 }
 
 .song-card__role svg {
-  color: var(--highlight);
+  color: var(--accent);
   flex-shrink: 0;
 }
 
 .song-card__role.is-to-me {
-  color: #ffe4dc;
-  background: rgba(242, 87, 73, 0.22);
-  border-color: rgba(242, 87, 73, 0.42);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .song-card__role.is-to-me svg {
-  color: #ffb4a6;
+  color: var(--accent);
 }
 
 .song-card__badge {
@@ -281,21 +281,21 @@ const approvalPct = computed(() =>
 }
 
 .song-card__badge.is-source {
-  color: #b7becb;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  color: var(--muted);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
 }
 
 .song-card__badge.is-live {
-  color: #ffd8cf;
-  background: rgba(242, 87, 73, 0.24);
-  border: 1px solid rgba(255, 139, 125, 0.45);
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 1px solid transparent;
 }
 
 .song-card__badge.is-ended {
-  color: #8c92a0;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.055);
+  color: var(--muted);
+  background: var(--glass-subtle);
+  border: 1px solid var(--line);
 }
 
 .song-card__media {
@@ -390,11 +390,11 @@ const approvalPct = computed(() =>
   font-weight: 640;
   line-height: 1.36;
   letter-spacing: -0.01em;
-  color: #f7f6f2;
+  color: var(--fg);
 }
 
 .song-card.is-expired .song-card__title {
-  color: #cfd2db;
+  color: var(--muted);
 }
 
 .song-card__sub {
@@ -404,11 +404,11 @@ const approvalPct = computed(() =>
   min-width: 0;
   font-size: 12px;
   line-height: 1.35;
-  color: #a8afbe;
+  color: var(--muted);
 }
 
 .song-card__sub.is-concealed {
-  color: #8f96a6;
+  color: var(--muted);
 }
 
 .song-card__votes-wrap {
@@ -433,9 +433,9 @@ const approvalPct = computed(() =>
   border-radius: 9px;
   font-size: 12px;
   font-weight: 550;
-  color: #d7dbe4;
-  background: rgba(255, 255, 255, 0.042);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: var(--metal);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
   transition:
     background-color 150ms var(--ease-out),
     border-color 150ms var(--ease-out),
@@ -444,9 +444,9 @@ const approvalPct = computed(() =>
 }
 
 .vote-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.085);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #fff;
+  background: var(--glass-control-hover);
+  border-color: var(--glass-border-strong);
+  color: var(--fg-strong);
 }
 
 .vote-btn:active:not(:disabled) {
@@ -466,40 +466,40 @@ const approvalPct = computed(() =>
   line-height: 1.5;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  background: rgba(255, 255, 255, 0.065);
-  color: #eef0f5;
+  background: var(--glass-subtle);
+  color: var(--fg);
 }
 
 .vote-btn--up[aria-pressed="true"] {
-  color: #ffd8cf;
-  background: rgba(242, 87, 73, 0.2);
-  border-color: rgba(242, 87, 73, 0.5);
+  color: var(--highlight);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .vote-btn--up[aria-pressed="true"] svg {
   fill: currentColor;
-  color: #ff8b7d;
+  color: var(--accent);
 }
 
 .vote-btn--up[aria-pressed="true"] .vote-count {
-  background: rgba(242, 87, 73, 0.34);
-  color: #fff7f5;
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 
 .vote-btn--down[aria-pressed="true"] {
-  color: #e2e8f0;
-  background: rgba(148, 163, 184, 0.18);
-  border-color: rgba(148, 163, 184, 0.42);
+  color: var(--fg-strong);
+  background: var(--glass-active);
+  border-color: var(--glass-border-strong);
 }
 
 .vote-btn--down[aria-pressed="true"] svg {
   fill: currentColor;
-  color: #cbd5e1;
+  color: var(--metal);
 }
 
 .vote-btn--down[aria-pressed="true"] .vote-count {
-  background: rgba(148, 163, 184, 0.28);
-  color: #f8fafc;
+  background: var(--glass-control-hover);
+  color: var(--fg-strong);
 }
 
 .vote-meter {
@@ -507,14 +507,14 @@ const approvalPct = computed(() =>
   width: 100%;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(148, 163, 184, 0.22);
+  background: var(--track-bg);
 }
 
 .vote-meter__up {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #fa2d48 0%, #ff785a 100%);
+  background: var(--accent);
   transition: width 220ms var(--ease-out);
 }
 
@@ -532,7 +532,7 @@ const approvalPct = computed(() =>
   font-size: 11.5px;
   line-height: 1.45;
   text-align: center;
-  color: #9ba3b4;
+  color: var(--muted);
 }
 
 @media (pointer: coarse) {

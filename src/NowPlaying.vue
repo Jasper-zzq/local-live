@@ -85,7 +85,7 @@ const background = computed(() =>
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: #131524;
+  background: var(--bg);
   min-height: 0;
   display: flex;
   align-items: center;
@@ -105,15 +105,13 @@ const background = computed(() =>
   inset: -10%;
   background: center / cover no-repeat;
   filter: blur(68px) saturate(1.22);
-  opacity: 0.36;
+  opacity: 0.34;
   transform: translateZ(0);
 }
 .cover-vignette {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(circle at 26% 46%, rgba(12, 14, 20, 0.24) 0%, rgba(9, 10, 15, 0.78) 100%),
-    linear-gradient(180deg, rgba(10, 12, 16, 0.34) 0%, rgba(10, 12, 16, 0.66) 100%);
+  background: var(--stage-vignette);
 }
 .record-info {
   width: min(42%, 47vh, 430px);
@@ -124,8 +122,8 @@ const background = computed(() =>
   border-radius: 18px;
   transform: scale(0.95);
   box-shadow:
-    0 20px 48px rgba(0, 0, 0, 0.46),
-    0 0 0 1px rgba(255, 255, 255, 0.1);
+    var(--glass-shadow),
+    0 0 0 1px var(--glass-border);
   transition:
     transform 420ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     box-shadow 420ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
@@ -133,8 +131,8 @@ const background = computed(() =>
 .record-info .record-cover.is-playing {
   transform: scale(1);
   box-shadow:
-    0 34px 80px rgba(0, 0, 0, 0.62),
-    0 0 0 1px rgba(255, 255, 255, 0.14);
+    var(--glass-shadow),
+    0 0 0 1px var(--glass-border-strong);
 }
 .record-meta,
 .provider-info {
@@ -153,7 +151,7 @@ const background = computed(() =>
   font-size: clamp(20px, 2vw, 32px);
 }
 .record-meta p {
-  color: #d1cecc;
+  color: var(--metal);
   margin-top: 6px;
 }
 .stage-tools {
@@ -166,7 +164,7 @@ const background = computed(() =>
 }
 .provider-info {
   min-width: 0;
-  color: #bcbdbf;
+  color: var(--muted);
 }
 .stage-fx-desktop {
   display: inline-flex;

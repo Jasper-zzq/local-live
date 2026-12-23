@@ -239,4 +239,14 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, transparent 60%);
   pointer-events: none;
 }
+
+:global(html[data-theme="frost"]) .listening-level,
+:global(html[data-theme="sky"]) .listening-level {
+  --badge-bg: color-mix(in srgb, var(--tier-tint) 20%, rgba(255, 255, 255, 0.76));
+  --badge-border: color-mix(in srgb, var(--tier-tint) 52%, rgba(15, 23, 42, 0.12));
+  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 32%, rgba(255, 255, 255, 0.78));
+  --badge-num-fg: color-mix(in srgb, var(--tier-tint) 38%, #0f172a);
+  --badge-title-fg: color-mix(in srgb, var(--tier-tint) 32%, #111827);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
 </style>

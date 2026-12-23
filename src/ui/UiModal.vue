@@ -122,7 +122,7 @@ defineExpose({
 }
 
 .ui-modal::backdrop {
-  background: rgba(5, 6, 9, 0.56);
+  background: var(--backdrop-scrim);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   transition:

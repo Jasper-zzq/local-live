@@ -165,8 +165,8 @@ async function enter() {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 75% 55% at 22% 18%, rgba(250, 45, 72, 0.17), transparent 65%),
-    radial-gradient(ellipse 75% 60% at 82% 82%, rgba(92, 108, 224, 0.2), transparent 68%);
+    radial-gradient(ellipse 70% 50% at 22% 16%, var(--bg-orb-a), transparent 65%),
+    radial-gradient(ellipse 68% 55% at 80% 84%, var(--bg-orb-b), transparent 68%);
 }
 .entrance form {
   width: min(100%, 400px);
@@ -198,12 +198,12 @@ async function enter() {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  color: #ffffff;
-  background: linear-gradient(145deg, #ff546a 0%, #fa2d48 100%);
-  border: 1px solid rgba(255, 190, 198, 0.36);
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    0 4px 12px rgba(10, 12, 24, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 4px 12px rgba(0, 0, 0, 0.16);
 }
 h1 {
   margin: 20px 0 16px;
@@ -238,7 +238,7 @@ input {
   height: 46px;
 }
 p[role="alert"] {
-  color: #ffb5a9;
+  color: var(--danger-fg);
   font-size: 13px;
   margin-top: 14px;
 }

@@ -195,13 +195,15 @@ function clear() {
   padding: 6px 8px;
   min-height: 52px;
   border-radius: var(--radius-md);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  border-bottom: 1px solid var(--line);
   content-visibility: auto;
   contain-intrinsic-size: auto 52px;
   transition: background-color 140ms var(--ease-out);
 }
 .queue-item.is-current {
-  background: rgba(240, 90, 70, 0.09);
+  background: var(--glass-active);
+  box-shadow: var(--glass-active-shadow);
+  border-bottom-color: transparent;
 }
 .queue-item small {
   font-size: 12px;
@@ -224,17 +226,17 @@ function clear() {
   color: var(--muted);
 }
 .remove:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--glass-control-hover);
 }
 .handle {
   touch-action: none;
   cursor: grab;
 }
 .queue-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--glass-control);
 }
 .queue-item.is-current:hover {
-  background: rgba(240, 90, 70, 0.14);
+  background: var(--glass-card-hover);
 }
 .queue-song {
   min-width: 0;
@@ -255,7 +257,7 @@ function clear() {
 }
 .is-current :is(.handle, strong),
 .remove:hover {
-  color: var(--highlight);
+  color: var(--accent);
 }
 .moving {
   opacity: 0.6;

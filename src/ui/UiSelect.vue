@@ -352,22 +352,22 @@ onBeforeUnmount(() => {
 }
 
 .ui-select--default.is-open {
-  border-color: rgba(255, 108, 128, 0.55);
+  border-color: var(--accent-border);
   box-shadow:
-    0 0 0 3px rgba(250, 45, 72, 0.14),
-    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.22));
+    0 0 0 3px var(--accent-ring),
+    var(--glass-specular-strong);
 }
 
 .ui-select--ghost {
   background: transparent;
   border: 1px solid transparent;
-  color: var(--metal, #c8c9c5);
+  color: var(--metal);
 }
 
 .ui-select--ghost:hover:not(:disabled),
 .ui-select--ghost.is-open {
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: var(--glass-control);
+  color: var(--fg-strong);
 }
 
 .ui-select__value {
@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
 
 .ui-select.is-open .ui-select__chevron {
   transform: rotate(180deg);
-  color: var(--highlight, #ff8a78);
+  color: var(--accent);
 }
 
 .ui-select-menu {
@@ -429,9 +429,9 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: #dadad6;
+  color: var(--fg);
   font-family: inherit;
   font-size: 13px;
   font-weight: 450;
@@ -444,18 +444,19 @@ onBeforeUnmount(() => {
 
 .ui-select-option.is-highlighted:not(:disabled),
 .ui-select-option:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
+  background: var(--glass-control);
+  color: var(--fg-strong);
 }
 
 .ui-select-option.is-selected {
-  color: #fff2f4;
-  font-weight: 580;
-  background: rgba(250, 45, 72, 0.18);
+  color: var(--fg-strong);
+  font-weight: 590;
+  background: var(--glass-active);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .ui-select-option.is-selected.is-highlighted {
-  background: rgba(250, 45, 72, 0.26);
+  background: var(--glass-control-hover);
 }
 
 .ui-select-option:disabled {
@@ -464,13 +465,13 @@ onBeforeUnmount(() => {
 }
 
 .ui-select-option__icon {
-  color: var(--muted, #a4a7ac);
+  color: var(--muted);
   flex-shrink: 0;
 }
 
 .ui-select-option.is-selected .ui-select-option__icon,
 .ui-select-option__check {
-  color: var(--highlight, #ff8a78);
+  color: var(--accent);
   flex-shrink: 0;
 }
 

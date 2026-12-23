@@ -78,6 +78,7 @@ import RoomAvatar from "./RoomAvatar.vue";
 import AvatarInspector from "./AvatarInspector.vue";
 import { openAvatarLightbox } from "./avatar-inspector";
 import { giftAnimationEnabled } from "./exp-float";
+import { THEME_OPTIONS, currentTheme, setTheme } from "./theme";
 import ListeningLevel from "./ListeningLevel.vue";
 import ListeningStats from "./ListeningStats.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
@@ -2483,6 +2484,52 @@ watch(playbackError, (value) => {
           </section>
           <section class="settings-section">
             <h2>外观与动效</h2>
+            <div class="theme-picker-block" role="radiogroup" aria-label="界面主题">
+              <div class="theme-picker-head">
+                <strong>界面主题</strong>
+                <small>默认深空钛灰液态玻璃，点击即可实时切换并自动保存</small>
+              </div>
+              <div class="theme-picker-grid">
+                <button
+                  v-for="item in THEME_OPTIONS"
+                  :key="item.id"
+                  type="button"
+                  role="radio"
+                  class="theme-option-card"
+                  :class="{ 'is-selected': currentTheme === item.id }"
+                  :aria-checked="currentTheme === item.id"
+                  @click="setTheme(item.id)"
+                >
+                  <span
+                    class="theme-preview"
+                    :class="`theme-preview--${item.id}`"
+                    :style="{ '--preview-accent': item.swatches[2] }"
+                    aria-hidden="true"
+                  >
+                    <span class="theme-preview__rail">
+                      <span class="theme-preview__pill"></span>
+                      <span class="theme-preview__lines"><i></i><i></i></span>
+                    </span>
+                    <span class="theme-preview__stage">
+                      <span class="theme-preview__lines"><i></i><i></i></span>
+                      <span class="theme-preview__bar">
+                        <span class="theme-preview__play"></span>
+                        <span class="theme-preview__track"></span>
+                      </span>
+                    </span>
+                  </span>
+                  <span class="theme-option-meta">
+                    <span class="theme-option-title">
+                      <strong>{{ item.name }}</strong>
+                      <span class="theme-option-check" aria-hidden="true">
+                        <Check :size="11" :stroke-width="3" />
+                      </span>
+                    </span>
+                    <small>{{ item.subtitle }}</small>
+                  </span>
+                </button>
+              </div>
+            </div>
             <div class="setting-row">
               <span>紧凑歌曲列表</span>
               <UiSwitch v-model="compactRows" aria-label="紧凑歌曲列表" />

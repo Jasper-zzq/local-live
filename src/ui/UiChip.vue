@@ -37,10 +37,10 @@ const props = withDefaults(
   align-items: center;
   gap: 5px;
   border-radius: 999px;
-  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.1));
-  background: rgba(255, 255, 255, 0.045);
-  color: var(--muted, rgba(235, 235, 245, 0.58));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-card);
+  color: var(--metal);
+  box-shadow: var(--glass-specular);
   font-family: inherit;
   font-weight: 500;
   white-space: nowrap;
@@ -51,6 +51,7 @@ const props = withDefaults(
     background-color 150ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     border-color 150ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     color 150ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 150ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform 120ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
@@ -67,9 +68,9 @@ const props = withDefaults(
 }
 
 .ui-chip:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.088);
-  border-color: var(--glass-border-strong, rgba(255, 255, 255, 0.18));
-  color: var(--fg, #f5f5f7);
+  background: var(--glass-card-hover);
+  border-color: var(--glass-border-strong);
+  color: var(--fg-strong);
 }
 
 .ui-chip:active:not(:disabled) {
@@ -82,20 +83,22 @@ const props = withDefaults(
 }
 
 .ui-chip--error {
-  color: #f3a99b;
-  border-color: rgba(235, 111, 92, 0.35);
+  color: var(--status-bad-fg);
+  border-color: var(--status-bad-border);
+  background: var(--status-bad-bg);
 }
 
 .ui-chip.is-active {
-  background: rgba(250, 45, 72, 0.18);
-  border-color: rgba(255, 108, 128, 0.48);
-  color: #ffe4e8;
-  box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
+  background: var(--glass-active);
+  border-color: var(--accent-border);
+  color: var(--highlight);
+  font-weight: 590;
+  box-shadow: var(--glass-active-shadow);
 }
 
 .ui-chip.is-active:hover:not(:disabled) {
-  background: rgba(250, 45, 72, 0.25);
-  border-color: rgba(255, 124, 142, 0.6);
+  background: var(--glass-card-hover);
+  border-color: var(--accent);
 }
 
 @media (max-width: 760px) {

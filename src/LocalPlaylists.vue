@@ -298,10 +298,10 @@ function palette(id: string) {
 .shared-heading p, .shared-detail p { margin-top: 6px; font-size: 13px; }
 .shared-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(156px, 45%), 1fr)); gap: 24px 16px; }
 .shared-grid button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; text-align: left; padding: 0; border: 0; background: transparent; }
-.shared-grid strong { font-size: 15px; }
+.shared-grid strong { font-size: 14.5px; color: var(--fg); }
 .shared-grid small { font-size: 12px; color: var(--muted); }
-.cover { display: grid; place-items: center; position: relative; overflow: hidden; width: 100%; aspect-ratio: 1; border-radius: 12px;
-  background: linear-gradient(135deg, var(--start), var(--end)); margin-bottom: 6px; }
+.cover { display: grid; place-items: center; position: relative; overflow: hidden; width: 100%; aspect-ratio: 1; border-radius: 14px;
+  background: linear-gradient(135deg, var(--start), var(--end)); margin-bottom: 6px; box-shadow: var(--card-elev-shadow); border: 1px solid var(--glass-border); }
 .cover svg { width: 105%; height: 105%; position: absolute; left: 12%; top: 6%; color: #ffffff52; }
 .cover::before { content: ""; position: absolute; inset: 0; background: repeating-radial-gradient(circle at 65% 58%, #fff1 1px, transparent 2px 5px); }
 .cover img { position: absolute; inset: 0; height: 100%; width: 100%; object-fit: cover; }

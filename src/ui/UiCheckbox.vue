@@ -91,9 +91,10 @@ function onChange(event: Event) {
   align-items: center;
   justify-content: center;
   border-radius: 5px;
-  background: var(--surface-2, #222428);
-  border: 1px solid #494d54;
-  color: #181210;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border-strong);
+  color: var(--accent-fg);
+  box-shadow: var(--glass-specular);
   transition:
     background-color 150ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     border-color 150ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
@@ -102,8 +103,8 @@ function onChange(event: Event) {
 }
 
 .ui-checkbox:hover:not(.is-disabled) .ui-checkbox__box {
-  border-color: #666b74;
-  background: #2a2d32;
+  border-color: var(--accent-border);
+  background: var(--glass-input-hover);
 }
 
 .ui-checkbox:active:not(.is-disabled) .ui-checkbox__box {

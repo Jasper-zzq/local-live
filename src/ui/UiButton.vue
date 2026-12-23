@@ -132,96 +132,97 @@ defineExpose({
 
 /* Variants */
 .ui-btn--default {
-  background: var(--glass-control, rgba(255, 255, 255, 0.068));
-  border-color: var(--glass-border, rgba(255, 255, 255, 0.11));
-  color: var(--fg, #f5f5f7);
-  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
+  background: var(--glass-control);
+  border-color: var(--glass-border);
+  color: var(--fg);
+  box-shadow: var(--glass-specular);
 }
 
 .ui-btn--default:hover:not(:disabled) {
-  background: var(--glass-control-hover, rgba(255, 255, 255, 0.118));
-  border-color: var(--glass-border-strong, rgba(255, 255, 255, 0.18));
-  color: #fff;
+  background: var(--glass-control-hover);
+  border-color: var(--glass-border-strong);
+  color: var(--fg-strong);
 }
 
 .ui-btn--default.is-active {
-  background: var(--accent-soft, rgba(250, 45, 72, 0.18));
-  border-color: var(--accent-border, rgba(255, 108, 128, 0.44));
-  color: #ffe8ec;
-  box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
+  background: var(--glass-active);
+  border-color: var(--glass-active-border);
+  color: var(--fg-strong);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .ui-btn--primary {
-  background: linear-gradient(180deg, #ff4760 0%, #fa2d48 100%);
-  border-color: rgba(255, 178, 188, 0.36);
-  color: #ffffff;
+  background: var(--accent);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--accent-fg);
   font-weight: 600;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 6px 16px rgba(8, 10, 22, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 5px 14px rgba(0, 0, 0, 0.16);
 }
 
 .ui-btn--primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ff5c72 0%, #ff3853 100%);
-  border-color: rgba(255, 196, 204, 0.48);
+  background: var(--accent-hover);
+  border-color: rgba(255, 255, 255, 0.3);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    0 8px 20px rgba(8, 10, 22, 0.36);
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 7px 18px rgba(0, 0, 0, 0.2);
 }
 
 .ui-btn--subtle {
-  background: var(--accent-soft, rgba(250, 45, 72, 0.16));
-  border-color: var(--accent-border, rgba(255, 102, 124, 0.36));
-  color: #ff8597;
-  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--highlight);
+  box-shadow: var(--glass-specular);
 }
 
 .ui-btn--subtle:hover:not(:disabled) {
-  background: rgba(250, 45, 72, 0.24);
-  border-color: rgba(255, 118, 138, 0.52);
-  color: #ffb3be;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--highlight);
 }
 
 .ui-btn--subtle.is-active {
-  background: rgba(250, 45, 72, 0.28);
-  border-color: rgba(255, 128, 146, 0.58);
-  color: #ffd5dc;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--highlight);
 }
 
 .ui-btn--ghost {
   background: transparent;
   border-color: transparent;
-  color: var(--muted, rgba(235, 235, 245, 0.56));
+  color: var(--muted);
   padding-inline: 10px;
 }
 
 .ui-btn--ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.068);
-  color: var(--fg, #f5f5f7);
+  background: var(--glass-control);
+  color: var(--fg);
 }
 
 .ui-btn--ghost.is-active {
-  background: rgba(255, 255, 255, 0.11);
-  color: #ffffff;
+  background: var(--glass-active);
+  color: var(--fg-strong);
+  box-shadow: var(--glass-active-shadow);
 }
 
 .ui-btn--danger {
-  background: #d94436;
-  border-color: rgba(255, 145, 133, 0.32);
-  color: #fff7f5;
+  background: #dc2626;
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .ui-btn--danger:hover:not(:disabled) {
-  background: #eb5344;
+  background: #ef4444;
 }
 
 /* Icon-only variant */
 .ui-btn--icon {
   background: transparent;
   border-color: transparent;
-  color: #cfd1d4;
+  color: var(--metal);
   padding: 0;
 }
 
@@ -246,8 +247,8 @@ defineExpose({
 }
 
 .ui-btn--icon:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.075);
-  color: #fff;
+  background: var(--glass-control);
+  color: var(--fg-strong);
 }
 
 .ui-btn--icon:active:not(:disabled) {
@@ -255,8 +256,8 @@ defineExpose({
 }
 
 .ui-btn--icon.is-active {
-  background: rgba(240, 90, 70, 0.16);
-  color: var(--highlight, #ff8a78);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 @media (max-width: 760px) {

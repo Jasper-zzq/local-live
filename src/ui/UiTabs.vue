@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
 }
 
 .ui-tabs__tab:hover:not(:disabled):not(.is-selected) {
-  color: #e6e5e1;
+  color: var(--fg);
 }
 
 .ui-tabs__tab:active:not(:disabled) {
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
 }
 
 .ui-tabs__tab.is-selected {
-  color: #f6f4ef;
+  color: var(--fg-strong);
   font-weight: 600;
 }
 
@@ -232,8 +232,8 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  color: #fff9f8;
-  background: var(--accent, #f25749);
+  color: var(--accent-fg);
+  background: var(--accent);
   line-height: 1;
 }
 
@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
 }
 
 .ui-tabs--underline .ui-tabs__tab:hover:not(:disabled):not(.is-selected) {
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--glass-subtle);
 }
 
 .ui-tabs--underline .ui-tabs__indicator {
@@ -305,9 +305,9 @@ onBeforeUnmount(() => {
 .ui-tabs--segmented .ui-tabs__list {
   padding: 3px;
   gap: 2px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.1));
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  background: var(--glass-control);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
   border-radius: 11px;
 }
 
@@ -331,11 +331,9 @@ onBeforeUnmount(() => {
   top: 3px;
   bottom: 3px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.145);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24)),
-    0 2px 8px rgba(0, 0, 0, 0.24);
+  background: var(--glass-active);
+  border: 1px solid var(--glass-active-border);
+  box-shadow: var(--glass-active-shadow);
   pointer-events: none;
 }
 
