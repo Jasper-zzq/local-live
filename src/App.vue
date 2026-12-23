@@ -55,7 +55,6 @@ import TrackList from "./TrackList.vue";
 import TrackCover from "./TrackCover.vue";
 import LevelLeaderboard from "./LevelLeaderboard.vue";
 import { artwork, coverFailed, modes, modeLabels, modeIcons, displayTitle } from "./presentation";
-import { presetAvatars, normalizeAvatarIndex } from "../shared/avatars";
 import { encodeAvatarFile, encodePlaylistCoverFile } from "./avatar-upload";
 import {
   UiButton,
@@ -649,25 +648,6 @@ const currentExpMultiplier = computed(() => {
 });
 const isDoubleExp = computed(() => currentExpMultiplier.value > 1);
 const isResonanceExp = computed(() => currentExpMultiplier.value >= 2.5);
-
-async function selectPresetAvatar(avatarId: number) {
-  if (!room.me || avatarSaving.value) return;
-  if (!room.me.avatarUrl && normalizeAvatarIndex(room.me.avatar) === avatarId) return;
-  avatarSaving.value = true;
-  try {
-    const res = await api<{ user: { name: string; avatar: number; avatarUrl?: string } }>("session/avatar", {
-      avatar: avatarId,
-    });
-    if (room.me && res.user) {
-      room.me = { ...room.me, avatar: res.user.avatar, avatarUrl: res.user.avatarUrl };
-    }
-    notify("已切换预置头像");
-  } catch (err) {
-    notify((err as Error).message || "头像切换失败");
-  } finally {
-    avatarSaving.value = false;
-  }
-}
 
 async function uploadCustomAvatar(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -2498,7 +2478,7 @@ watch(playbackError, (value) => {
 
             <div class="avatar-picker">
               <div class="avatar-picker__head">
-                <span>选择预置头像（10 款）或上传本地图片</span>
+                <span>支持上传本地图片作为头像（PNG、JPG、WebP）</span>
                 <div class="avatar-picker__actions">
                   <UiButton
                     v-if="room.me?.avatarUrl"
@@ -2518,29 +2498,6 @@ watch(playbackError, (value) => {
                     <Camera v-if="!avatarSaving" :size="13" />上传本地头像
                   </UiButton>
                 </div>
-              </div>
-              <div class="avatar-preset-grid" role="radiogroup" aria-label="10 款预置头像">
-                <button
-                  v-for="preset in presetAvatars"
-                  :key="preset.id"
-                  type="button"
-                  role="radio"
-                  class="avatar-preset-item"
-                  :class="{
-                    selected:
-                      room.me && !room.me.avatarUrl && normalizeAvatarIndex(room.me.avatar) === preset.id,
-                  }"
-                  :aria-checked="
-                    Boolean(room.me && !room.me.avatarUrl && normalizeAvatarIndex(room.me.avatar) === preset.id)
-                  "
-                  :aria-label="preset.name"
-                  :title="preset.name"
-                  :disabled="!room.me || avatarSaving"
-                  @click="selectPresetAvatar(preset.id)"
-                >
-                  <RoomAvatar :avatar="preset.id" size="md" />
-                  <small class="truncate">{{ preset.name }}</small>
-                </button>
               </div>
             </div>
 

@@ -837,68 +837,9 @@ dialog {
   gap: 8px;
   flex-wrap: wrap;
 }
-.avatar-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-}
-.avatar-preset-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.026);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  min-width: 0;
-  transition:
-    background-color 150ms var(--ease-out),
-    border-color 150ms var(--ease-out),
-    transform 140ms var(--ease-out),
-    box-shadow 150ms var(--ease-out);
-}
-.avatar-preset-item:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.14);
-  transform: translateY(-1px);
-}
-.avatar-preset-item:active:not(:disabled) {
-  transform: scale(0.96);
-}
-.avatar-preset-item small {
-  max-width: 100%;
-  font-size: 11px;
-  color: var(--muted);
-}
-.avatar-preset-item.selected,
-.avatar-preset-item.selected:hover:not(:disabled) {
-  background: rgba(250, 45, 72, 0.16);
-  border-color: rgba(255, 108, 128, 0.48);
-  box-shadow: var(--glass-specular-strong);
-}
-.avatar-preset-item.selected small {
-  color: #ffe4e8;
-  font-weight: 600;
-}
 @media (max-width: 520px) {
-  .avatar-preset-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .avatar-preset-item {
-    padding: 8px 2px;
-  }
-  .avatar-preset-item small {
-    font-size: 10px;
-  }
   .settings-profile-hero .account-actions {
     width: 100%;
-  }
-}
-@media (max-width: 350px) {
-  .avatar-preset-grid {
-    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
   }
 }
 .topbar,
