@@ -5,7 +5,8 @@ import { api } from "./api";
 import { library, notify } from "./store";
 import { readAudio } from "./local-audio";
 import { maxAudioBytes } from "../shared/room";
-import { maxPlaylistTracks } from "../shared/playlists";
+import { maxPlaylistTracks, playlistCoverDataUrlPattern } from "../shared/playlists";
+import { studioArtwork } from "../shared/room-artwork";
 import { UiButton, UiModal, UiSelect } from "./ui";
 
 const modal = ref<InstanceType<typeof UiModal>>();
@@ -29,7 +30,11 @@ function close() {
 }
 async function share() {
   if (progress.value || !list.value?.tracks.length) return;
-  const { name, tracks } = list.value;
+  const { name, cover, tracks } = list.value;
+  const shareableCover =
+    cover && (playlistCoverDataUrlPattern.test(cover) || Boolean(studioArtwork({ artwork: cover })))
+      ? cover
+      : undefined;
   if (tracks.length > maxPlaylistTracks) {
     error.value = "一次最多分享 " + maxPlaylistTracks + " 首歌曲";
     return;
@@ -53,7 +58,11 @@ async function share() {
           urls: source === "yinyuetai" ? item.urls : undefined, manifest: source === "kuaishou" ? item.manifest : undefined });
       }
     }
-    const result = await api<{ id: string }>("shared-playlists", { name, tracks: items });
+    const result = await api<{ id: string }>("shared-playlists", {
+      name,
+      ...(shareableCover ? { cover: shareableCover } : {}),
+      tracks: items,
+    });
     draft = result.id;
     let done = 0;
     for (const [index, file] of files) {

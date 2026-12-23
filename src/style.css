@@ -535,12 +535,24 @@ dialog {
   text-overflow: ellipsis;
   overflow: hidden;
 }
+.playlist-nav-cover {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  object-fit: cover;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
 .playlists button:first-child svg {
   color: var(--highlight);
 }
 .playlists small {
   margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 .playlists {
@@ -1093,6 +1105,141 @@ dialog {
     0 20px 44px rgba(0, 0, 0, 0.48),
     inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
+.hero-cover.is-editable {
+  cursor: pointer;
+}
+.hero-cover-edit {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: #fff;
+  background: rgba(12, 14, 20, 0.76);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.hero-cover.is-editable:hover .hero-cover-edit,
+.hero-cover.is-editable:focus-visible .hero-cover-edit {
+  opacity: 1;
+}
+@media (max-width: 760px) {
+  .hero-cover-edit {
+    opacity: 1;
+    bottom: 5px;
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+  .hero-cover-edit svg {
+    width: 11px;
+    height: 11px;
+  }
+}
+.playlist-cover-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.playlist-cover-preview {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(145deg, #272b38 0%, #151822 100%);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.playlist-cover-preview > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.playlist-cover-placeholder {
+  color: rgba(255, 255, 255, 0.78);
+  display: grid;
+  place-items: center;
+}
+.playlist-cover-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(12, 14, 20, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.playlist-cover-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.playlist-cover-controls .field-label {
+  font-size: 12px;
+  color: #b7bdbf;
+}
+.playlist-cover-controls input {
+  width: 100%;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+.playlist-cover-thumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cover-thumb-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: #1a1d26;
+}
+.cover-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cover-thumb-btn.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(242, 87, 73, 0.32);
+}
+@media (max-width: 480px) {
+  .playlist-cover-editor {
+    gap: 12px;
+  }
+  .playlist-cover-preview {
+    width: 72px;
+    height: 72px;
+    border-radius: 12px;
+  }
+  .playlist-cover-controls input {
+    font-size: 16px;
+  }
+}
 .hero-cover.is-artist {
   border-radius: 50%;
 }
@@ -1140,11 +1287,13 @@ dialog {
 }
 .hero-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
 }
 .hero-title-row > div:first-child {
+  flex: 1 1 180px;
   min-width: 0;
 }
 .hero-toolbar {

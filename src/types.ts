@@ -13,6 +13,7 @@ export interface Track {
 export interface Playlist {
   id: string;
   name: string;
+  cover?: string;
   tracks: Track[];
 }
 export interface SourceActivity {

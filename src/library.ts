@@ -1,5 +1,6 @@
 import type { Library, Track, Playlist } from "./types";
 import { librarySourceIds } from "../shared/sources";
+import { sanitizeLocalPlaylistCover } from "../shared/playlists";
 export const trackKey = (track: Track) =>
   `${track.source}:${track.songmid ?? track.id}`;
 export const emptyLibrary = (): Library => ({
@@ -35,9 +36,11 @@ export function validateLibrary(input: unknown): Library {
       !p.tracks.every(validTrack)
     )
       throw new Error("歌单数据不完整");
+    const cover = sanitizeLocalPlaylistCover(p.cover);
     return {
       id: p.id,
-      name: p.id === "favorites" ? "我爱听的" : p.name.slice(0, 80),
+      name: p.name.trim().slice(0, 80),
+      ...(cover ? { cover } : {}),
       tracks: uniqueTracks(p.tracks),
     };
   });

@@ -80,8 +80,10 @@ export function mergePlaylists(existing: Playlist[], incoming: Playlist[]): Play
   const merged = existing.map((list) => ({ ...list, tracks: [...list.tracks] }));
   for (const list of incoming) {
     const target = merged.find((item) => item.id === list.id);
-    if (target) target.tracks = uniqueTracks([...target.tracks, ...list.tracks]);
-    else merged.push({ ...list, tracks: [...list.tracks] });
+    if (target) {
+      target.tracks = uniqueTracks([...target.tracks, ...list.tracks]);
+      if (!target.cover && list.cover) target.cover = list.cover;
+    } else merged.push({ ...list, tracks: [...list.tracks] });
   }
   if (merged.length > 1000) throw new Error("导入后超过 1000 个歌单，请先整理现有歌单");
   return merged;

@@ -10,9 +10,15 @@ import { parseFile } from "music-metadata";
 import { audioFromFormat, metadataOptions, type AudioInfo } from "../shared/audio-quality.js";
 import { studioArtwork } from "../shared/room-artwork.js";
 import { maxAudioBytes } from "../shared/room.js";
-import { maxPlaylistTracks, sharedFileSource, type SharedPlaylist } from "../shared/playlists.js";
+import {
+  maxPlaylistCoverBytes,
+  maxPlaylistTracks,
+  playlistCoverDataUrlPattern,
+  sharedFileSource,
+  type SharedPlaylist,
+} from "../shared/playlists.js";
 import { needsMatch, sourceDefinitions } from "../shared/sources.js";
-import { getSession, onNicknameChange, type Session } from "./session.js";
+import { getSession, grantOwnerExp, onNicknameChange, type Session } from "./session.js";
 
 interface Song {
   source: string;
@@ -25,6 +31,7 @@ interface Song {
 interface FileInfo { id: string; mime: string; size: number }
 interface RecordData {
   id: string; owner: string; author: string; name: string; createdAt: number;
+  cover?: string;
   tracks: Song[]; files: FileInfo[];
 }
 interface Pending {
@@ -82,9 +89,50 @@ onNicknameChange(session => {
   if (updated) changed();
 });
 
+function hasValidImageMagic(mime: string, buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  if (mime === "image/webp") {
+    return buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+  }
+  if (mime === "image/jpeg") {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === "image/png") {
+    return (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    );
+  }
+  return false;
+}
+
+function sanitizeSharedCover(raw: unknown): string | undefined | null {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return "";
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const dataMatch = playlistCoverDataUrlPattern.exec(trimmed);
+  if (dataMatch) {
+    const buf = Buffer.from(dataMatch[2], "base64");
+    if (!buf.length || buf.length > maxPlaylistCoverBytes || !hasValidImageMagic(dataMatch[1], buf)) {
+      return null;
+    }
+    return trimmed;
+  }
+  const cdn = studioArtwork({ artwork: trimmed });
+  return cdn ?? null;
+}
+
 function summary(record: RecordData, user: Session): SharedPlaylist {
   return { id: record.id, author: record.author, name: record.name, createdAt: record.createdAt,
-    count: record.tracks.length, cover: record.tracks.find(t => t.artwork)?.artwork, mine: record.owner === user.owner };
+    count: record.tracks.length, cover: record.cover || record.tracks.find(t => t.artwork)?.artwork, mine: record.owner === user.owner };
 }
 const playable = new Set<string>(sourceDefinitions.filter(s => s.kind === "independent").map(s => s.id));
 const text = (v: unknown, max: number) => typeof v === "string" ? v.trim().slice(0, max) : "";
@@ -135,12 +183,21 @@ function discard(id: string) {
   used -= draft.bytes;
   rmSync(join(root, id), { recursive: true, force: true });
 }
+const shareRewardCooldown = new Map<string, number>();
+const listenRewardCooldown = new Map<string, number>();
+const dayMs = 24 * 60 * 60 * 1000;
+
 function publish(record: RecordData) {
   save(record);
   const draft = pending.get(record.id);
   if (draft) { clearTimeout(draft.timer); pending.delete(record.id); }
   index(record);
   changed();
+  const now = Date.now();
+  if (now - (shareRewardCooldown.get(record.owner) || 0) >= dayMs) {
+    shareRewardCooldown.set(record.owner, now);
+    grantOwnerExp(record.owner, 50, "分享歌单", "crit");
+  }
 }
 
 export const playlistRoutes = new Hono<{ Variables: { session: Session } }>();
@@ -155,7 +212,16 @@ playlistRoutes.get("/", c => c.json([...lists.values()].sort((a, b) => b.created
 playlistRoutes.get("/:id", c => {
   const record = lists.get(c.req.param("id"));
   if (!record) return c.json({ error: "这份歌单已取消分享" }, 404);
-  return c.json({ ...summary(record, c.var.session), tracks: record.tracks });
+  const viewer = c.var.session;
+  if (viewer.owner !== record.owner) {
+    const now = Date.now();
+    const pairKey = `${viewer.owner}:${record.owner}`;
+    if (now - (listenRewardCooldown.get(pairKey) || 0) >= dayMs) {
+      listenRewardCooldown.set(pairKey, now);
+      grantOwnerExp(record.owner, 20, "歌单被收听", "bonus");
+    }
+  }
+  return c.json({ ...summary(record, viewer), tracks: record.tracks });
 });
 playlistRoutes.post("/", bodyLimit({ maxSize: 1024 * 1024 }), async c => {
   if (!c.req.header("content-type")?.startsWith("application/json")) return c.json({ error: "歌单格式错误" }, 415);
@@ -174,7 +240,18 @@ playlistRoutes.post("/", bodyLimit({ maxSize: 1024 * 1024 }), async c => {
   const bytes = [...slots.values()].reduce((sum, size) => sum + size, 0);
   if (used + bytes > quota) return c.json({ error: "共享音频空间不足，请先取消不再需要的分享" }, 507);
   const id = randomUUID();
-  const record: RecordData = { id, owner: user.owner, author: user.user.name, name, createdAt: Date.now(), tracks, files: [] };
+  const parsedCover = sanitizeSharedCover(input?.cover);
+  const cover = typeof parsedCover === "string" && parsedCover ? parsedCover : undefined;
+  const record: RecordData = {
+    id,
+    owner: user.owner,
+    author: user.user.name,
+    name,
+    createdAt: Date.now(),
+    ...(cover ? { cover } : {}),
+    tracks,
+    files: [],
+  };
   if (slots.size) {
     mkdirSync(join(root, id), { recursive: true, mode: 0o700 });
     used += bytes;
@@ -211,6 +288,42 @@ playlistRoutes.put("/:id/audio/:slot", async c => {
     discard(id);
     return c.json({ error: "本地音频上传失败，歌单未发布" }, 500);
   } finally { draft.uploading = false; }
+});
+playlistRoutes.patch("/:id", bodyLimit({ maxSize: 300 * 1024 }), async c => {
+  if (!c.req.header("content-type")?.startsWith("application/json"))
+    return c.json({ error: "请使用 JSON 格式修改歌单" }, 415);
+  const record = lists.get(c.req.param("id"));
+  if (!record) return c.json({ error: "这份歌单已取消分享" }, 404);
+  if (record.owner !== c.var.session.owner) return c.json({ error: "只能编辑自己分享的歌单" }, 403);
+  const input = await c.req.json().catch(() => null);
+  if (!input || typeof input !== "object") return c.json({ error: "歌单参数无效" }, 400);
+
+  let nextName = record.name;
+  if (input.name !== undefined) {
+    nextName = text(input.name, 80);
+    if (!nextName) return c.json({ error: "请输入 1 至 80 个字符的歌单名称" }, 400);
+  }
+  const nextCover = sanitizeSharedCover(input.cover);
+  if (nextCover === null) {
+    return c.json({ error: "封面图片无效或超过大小限制（仅支持本地上传图片或歌单内歌曲封面）" }, 400);
+  }
+
+  const prevName = record.name;
+  const prevCover = record.cover;
+  record.name = nextName;
+  if (nextCover === "") delete record.cover;
+  else if (typeof nextCover === "string") record.cover = nextCover;
+
+  try {
+    save(record);
+  } catch {
+    record.name = prevName;
+    if (prevCover) record.cover = prevCover;
+    else delete record.cover;
+    return c.json({ error: "歌单修改未能保存，请稍后重试" }, 500);
+  }
+  changed();
+  return c.json({ ...summary(record, c.var.session), tracks: record.tracks });
 });
 playlistRoutes.delete("/:id", c => {
   const id = c.req.param("id");

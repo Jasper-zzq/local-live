@@ -1,4 +1,5 @@
 import { maxAvatarBytes } from "../shared/avatars";
+import { maxPlaylistCoverBytes } from "../shared/playlists";
 
 const maxInputFileBytes = 15 * 1024 * 1024;
 
@@ -69,4 +70,11 @@ async function encodeSquareImage(file: File, targetSize: number, maxBytes: numbe
  */
 export function encodeAvatarFile(file: File): Promise<string> {
   return encodeSquareImage(file, 160, maxAvatarBytes);
+}
+
+/**
+ * Center-crops an uploaded local image into a crisp 320x320 square for playlist covers.
+ */
+export function encodePlaylistCoverFile(file: File): Promise<string> {
+  return encodeSquareImage(file, 320, maxPlaylistCoverBytes);
 }

@@ -72,3 +72,27 @@ test("导入歌单过滤不属于该文件歌曲的关联，损坏关联拒绝�
   }
   assert.throws(() => validateLyricBindings(Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`local:${i}`, binding]))), /300/);
 });
+
+test("歌单自定义封面与红心歌单改名在导出、整库备份与合并中完整保留，非法封面自动剔除", () => {
+  const samplePng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const lists = [
+    { id: "favorites", name: "我的红心私藏", cover: samplePng, tracks: [song] },
+    { id: "roadtrip", name: "公路旅行", cover: "https://p1.music.126.net/cover.jpg", tracks: [song] },
+  ];
+  assert.deepEqual(parsePlaylistJson(serializePlaylists(lists)), lists);
+  const lib = emptyLibrary();
+  lib.playlists = lists;
+  assert.deepEqual(parseLibraryBackup(serializeLibraryBackup(lib, {})).library.playlists, lists);
+
+  const merged = mergePlaylists(
+    [{ id: "roadtrip", name: "公路旅行", tracks: [] }],
+    [{ id: "roadtrip", name: "新名字", cover: samplePng, tracks: [song] }],
+  );
+  assert.equal(merged[0].cover, samplePng);
+  assert.equal(merged[0].name, "公路旅行");
+
+  const stripped = parsePlaylistJson(
+    JSON.stringify({ id: "bad-cover", name: "过滤非法封面", cover: "javascript:alert(1)", tracks: [song] }),
+  );
+  assert.equal("cover" in stripped[0], false);
+});

@@ -112,7 +112,7 @@ export async function toggleLike(track: Track, signal?: AbortSignal) {
     if (signal?.aborted) return;
     // Resolve the live playlist again: importing a backup may replace it while checking.
     if (!liked(track)) library.playlists[0].tracks.push(track);
-    notify(`已加入「我爱听的」：${track.title}`);
+    notify(`已加入「${library.playlists[0].name}」：${track.title}`);
   } catch (error) {
     if (!signal?.aborted) notify(`未收藏「${track.title}」：${error instanceof Error ? error.message : "播放资源检查失败"}`);
   } finally { checkingFavorites.delete(key); }

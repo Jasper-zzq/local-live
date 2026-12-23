@@ -56,7 +56,7 @@ import TrackCover from "./TrackCover.vue";
 import LevelLeaderboard from "./LevelLeaderboard.vue";
 import { artwork, coverFailed, modes, modeLabels, modeIcons, displayTitle } from "./presentation";
 import { presetAvatars, normalizeAvatarIndex } from "../shared/avatars";
-import { encodeAvatarFile } from "./avatar-upload";
+import { encodeAvatarFile, encodePlaylistCoverFile } from "./avatar-upload";
 import {
   UiButton,
   UiTabs,
@@ -79,7 +79,7 @@ import AvatarExpFloat from "./AvatarExpFloat.vue";
 import ListeningLevel from "./ListeningLevel.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
 import SharePlaylist from "./SharePlaylist.vue";
-import { sharedFileSource } from "../shared/playlists";
+import { sanitizeLocalPlaylistCover, sharedFileSource } from "../shared/playlists";
 import {
   calcExpMultiplier,
   levelCurrentExp,
@@ -754,6 +754,7 @@ const isCollectionHero = computed(
     ),
 );
 const heroPrimaryCover = computed(() => {
+  if (page.value === "playlist" && activePlaylist.value?.cover) return activePlaylist.value.cover;
   if (artist.value && artwork(artist.value)) return artwork(artist.value);
   const arg = request.value?.args?.[0];
   if (arg && typeof arg === "object" && artwork(arg)) return artwork(arg);
@@ -1551,11 +1552,40 @@ const dialog = ref<InstanceType<typeof UiModal>>();
 const dialogType = ref("");
 const dialogTitle = ref("");
 const formName = ref("");
+const formCover = ref("");
+const playlistCoverInput = ref<HTMLInputElement>();
+const playlistCoverBusy = ref(false);
 const importValue = ref("");
 const formTarget = ref("favorites");
 const dialogBusy = ref(false);
 const favoriteBatchController = ref<AbortController | null>(null);
 const favoriteBatchProgress = ref("");
+const playlistCoverCandidates = computed(() => {
+  if (dialogType.value !== "rename" || !activePlaylist.value) return [];
+  const covers: string[] = [];
+  for (const track of activePlaylist.value.tracks) {
+    const url = artwork(track);
+    if (url && !covers.includes(url)) covers.push(url);
+    if (covers.length >= 6) break;
+  }
+  return covers;
+});
+const formCoverIsDataUrl = computed(() => formCover.value.startsWith("data:image/"));
+async function pickPlaylistCoverFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || playlistCoverBusy.value) return;
+  playlistCoverBusy.value = true;
+  dialogError.value = "";
+  try {
+    formCover.value = await encodePlaylistCoverFile(file);
+  } catch (err) {
+    dialogError.value = (err as Error).message || "封面图片处理失败";
+  } finally {
+    playlistCoverBusy.value = false;
+  }
+}
 function closeDialog() {
   if (dialogBusy.value && !favoriteBatchController.value) return;
   if (favoriteBatchController.value) {
@@ -1579,7 +1609,7 @@ function openDialog(type: string, tracks: Track[] = []) {
     (
       {
         create: "新建歌单",
-        rename: "重命名歌单",
+        rename: "编辑歌单",
         nickname: "修改昵称",
         add: "加入歌单",
         import: "导入在线歌单",
@@ -1589,6 +1619,7 @@ function openDialog(type: string, tracks: Track[] = []) {
     )[type] || "";
   formName.value = type === "nickname" ? room.nickname || room.me?.name || ""
     : type === "rename" ? activePlaylist.value?.name || "" : "";
+  formCover.value = type === "rename" ? activePlaylist.value?.cover || "" : "";
   importValue.value = "";
   formTarget.value = "favorites";
   pendingTracks.value = tracks;
@@ -1618,16 +1649,27 @@ async function submitDialog() {
       dialogBusy.value = false;
     }
   } else if (dialogType.value === "create") {
+    const rawCover = formCover.value.trim();
+    const cleanCover = rawCover ? sanitizeLocalPlaylistCover(rawCover) : undefined;
+    if (rawCover && !cleanCover) {
+      dialogError.value = "请上传本地封面图片，或填写有效的 http/https 图片链接";
+      return;
+    }
     const id = newId();
-    library.playlists.push({ id, name, tracks: [] });
+    library.playlists.push({ id, name, ...(cleanCover ? { cover: cleanCover } : {}), tracks: [] });
     navigate("playlist", id);
-  } else if (
-    dialogType.value === "rename" &&
-    activePlaylist.value &&
-    activePlaylist.value.id !== "favorites"
-  )
+  } else if (dialogType.value === "rename" && activePlaylist.value) {
+    const rawCover = formCover.value.trim();
+    const cleanCover = rawCover ? sanitizeLocalPlaylistCover(rawCover) : undefined;
+    if (rawCover && !cleanCover) {
+      dialogError.value = "请上传本地封面图片，或填写有效的 http/https 图片链接";
+      return;
+    }
     activePlaylist.value.name = name;
-  else if (dialogType.value === "add") {
+    if (cleanCover) activePlaylist.value.cover = cleanCover;
+    else delete activePlaylist.value.cover;
+    notify("歌单信息已保存");
+  } else if (dialogType.value === "add") {
     const controller = new AbortController();
     favoriteBatchController.value = controller;
     dialogBusy.value = true;
@@ -2027,8 +2069,15 @@ watch(playbackError, (value) => {
             }"
             @click="navigate('playlist', list.id)"
           >
-            <Heart
-              v-if="list.id === 'favorites'"
+            <img
+              v-if="list.cover"
+              :src="list.cover"
+              alt=""
+              class="playlist-nav-cover"
+              referrerpolicy="no-referrer"
+              @error="coverFailed"
+            /><Heart
+              v-else-if="list.id === 'favorites'"
               :class="{
                 filled: page === 'playlist' && activePlaylistId === 'favorites',
               }"
@@ -2548,7 +2597,15 @@ watch(playbackError, (value) => {
                 'is-artist': Boolean(artist),
                 'is-favorites': page === 'playlist' && activePlaylistId === 'favorites',
                 'is-local': page === 'local',
+                'is-editable': page === 'playlist',
               }"
+              :role="page === 'playlist' ? 'button' : undefined"
+              :tabindex="page === 'playlist' ? 0 : undefined"
+              :title="page === 'playlist' ? '点击修改歌单封面与名称' : undefined"
+              :aria-label="page === 'playlist' ? '修改歌单封面与名称' : undefined"
+              @click="page === 'playlist' && openDialog('rename')"
+              @keydown.enter.prevent="page === 'playlist' && openDialog('rename')"
+              @keydown.space.prevent="page === 'playlist' && openDialog('rename')"
             >
               <img
                 v-if="heroPrimaryCover"
@@ -2584,6 +2641,9 @@ watch(playbackError, (value) => {
                 <Music2 v-else-if="page === 'local'" :size="46" />
                 <Disc3 v-else :size="48" />
               </div>
+              <span v-if="page === 'playlist'" class="hero-cover-edit" aria-hidden="true">
+                <Camera :size="14" /><span>换封面</span>
+              </span>
             </div>
             <div class="hero-body">
               <div class="hero-title-row">
@@ -2633,14 +2693,19 @@ watch(playbackError, (value) => {
                   >
                     <Upload v-if="!localBusy" :size="16" />{{ localBusy ? localProgress : "导入音频" }}
                   </UiButton>
-                  <template v-if="page === 'playlist' && activePlaylistId !== 'favorites'">
-                    <UiButton variant="icon" size="md" aria-label="重命名歌单" @click="openDialog('rename')">
-                      <Pencil :size="17" />
-                    </UiButton>
-                    <UiButton variant="icon" size="md" aria-label="删除歌单" @click="openDialog('delete')">
-                      <Trash2 :size="17" />
-                    </UiButton>
-                  </template>
+                  <UiButton v-if="page === 'playlist'" size="sm" @click="openDialog('rename')">
+                    <Pencil :size="15" />编辑歌单
+                  </UiButton>
+                  <UiButton
+                    v-if="page === 'playlist' && activePlaylistId !== 'favorites'"
+                    variant="icon"
+                    size="md"
+                    aria-label="删除歌单"
+                    title="删除歌单"
+                    @click="openDialog('delete')"
+                  >
+                    <Trash2 :size="17" />
+                  </UiButton>
                 </div>
               </div>
               <div v-if="isTrackView && (visibleTracks.length || filter)" class="hero-toolbar">
@@ -3088,7 +3153,7 @@ watch(playbackError, (value) => {
               >
                 <span class="hub-card__icon"><Heart :size="21" class="filled" /></span>
                 <span class="hub-card__copy">
-                  <strong>我爱听的</strong>
+                  <strong>{{ library.playlists[0]?.name || "我爱听的" }}</strong>
                   <small>{{ favoritesCount ? `${favoritesCount} 首红心收藏` : "收藏喜爱的歌曲" }}</small>
                 </span>
               </button>
@@ -3374,6 +3439,13 @@ watch(playbackError, (value) => {
       accept="image/png,image/jpeg,image/webp,image/gif,image/*"
       @change="uploadCustomAvatar"
     />
+    <input
+      ref="playlistCoverInput"
+      hidden
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+      @change="pickPlaylistCoverFile"
+    />
     <SharePlaylist ref="shareDialog" @published="navigate('shared', undefined, true)" />
     <UiModal
       ref="dialog"
@@ -3389,6 +3461,81 @@ watch(playbackError, (value) => {
           </label>
           <p class="muted">最多 20 个字符。聊天室、演播厅和已分享的歌单会同步改名。下次登录请用新昵称。</p>
         </template>
+        <div v-if="['create', 'rename'].includes(dialogType)" class="playlist-cover-editor">
+          <button
+            type="button"
+            class="playlist-cover-preview"
+            :disabled="dialogBusy || playlistCoverBusy"
+            title="点击上传本地歌单封面"
+            @click="playlistCoverInput?.click()"
+          >
+            <img
+              v-if="formCover"
+              :src="formCover"
+              alt=""
+              referrerpolicy="no-referrer"
+              @error="coverFailed"
+            />
+            <img
+              v-else-if="dialogType === 'rename' && playlistCoverCandidates.length"
+              :src="playlistCoverCandidates[0]"
+              alt=""
+              referrerpolicy="no-referrer"
+              @error="coverFailed"
+            />
+            <span v-else class="playlist-cover-placeholder">
+              <Heart v-if="dialogType === 'rename' && activePlaylistId === 'favorites'" :size="30" class="filled" />
+              <Disc3 v-else :size="32" />
+            </span>
+            <span class="playlist-cover-badge" aria-hidden="true"><Camera :size="13" /></span>
+          </button>
+          <div class="playlist-cover-controls">
+            <span class="field-label">歌单封面</span>
+            <div class="button-row">
+              <UiButton
+                size="xs"
+                variant="subtle"
+                :loading="playlistCoverBusy"
+                :disabled="dialogBusy"
+                @click="playlistCoverInput?.click()"
+              >
+                <Camera v-if="!playlistCoverBusy" :size="13" />上传本地封面
+              </UiButton>
+              <UiButton
+                v-if="formCover"
+                size="xs"
+                variant="ghost"
+                :disabled="dialogBusy"
+                @click="formCover = ''"
+              >
+                恢复默认
+              </UiButton>
+            </div>
+            <input
+              v-if="!formCoverIsDataUrl"
+              v-model="formCover"
+              type="url"
+              maxlength="2048"
+              :disabled="dialogBusy"
+              placeholder="或粘贴 https:// 封面图片链接"
+              aria-label="歌单封面链接"
+            />
+            <small v-else class="muted">已选用本地上传封面，点击「恢复默认」可清除或改填链接</small>
+            <div v-if="playlistCoverCandidates.length" class="playlist-cover-thumbs" aria-label="从歌单歌曲封面选择">
+              <button
+                v-for="src in playlistCoverCandidates"
+                :key="src"
+                type="button"
+                class="cover-thumb-btn"
+                :class="{ selected: formCover === src }"
+                title="选用此歌曲封面"
+                @click="formCover = src"
+              >
+                <img :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="coverFailed" />
+              </button>
+            </div>
+          </div>
+        </div>
         <label v-if="['create', 'rename', 'import'].includes(dialogType)"
           >歌单名称<input
             v-model="formName"
