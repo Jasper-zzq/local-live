@@ -106,6 +106,7 @@ function clear() {
       <div
         v-for="(track, i) in library.queue"
         :key="trackKey(track)"
+        v-memo="[track, i === index, i === dragging, i === target]"
         :data-index="i"
         class="queue-item"
         :class="{ 'is-current': i === index, moving: i === dragging, drop: i === target }"
@@ -195,6 +196,8 @@ function clear() {
   min-height: 52px;
   border-radius: var(--radius-md);
   border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
   transition: background-color 140ms var(--ease-out);
 }
 .queue-item.is-current {

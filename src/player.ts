@@ -10,6 +10,9 @@ import { audioInfo } from "../shared/audio-quality";
 import { clearStream, lowerStream, refreshStreamInfo, selectStream, streamQuality, type PlaybackStream } from "./stream-quality";
 import type { Track } from "./types";
 import { createPlaybackFocus } from "./playback-focus";
+import { compactSongTitle } from "../shared/title";
+import { DEFAULT_TAB_TITLE, formatTabTitle } from "../shared/tab-title";
+import { setBaseTabTitle } from "./tab-title";
 import { canAutoLink, lyricBindings, selectedLyricSources, saveLyricBinding } from "./lyric-preferences";
 import { connectMenuLyrics } from "./menu-lyrics";
 import {
@@ -43,6 +46,19 @@ export const broadcastSource = shallowRef<{ id: string; media: Blob | string; hl
 export const following = shallowRef<Profile | null>(null);
 export const roomTrack = shallowRef<Broadcast | null>(null);
 export const queueHidden = computed(() => Boolean(following.value && roomTrack.value?.hideTitle));
+const unwatchTabTitle = watch(
+  [current, following, () => roomTrack.value?.hideTitle],
+  ([track, host, hideTitle]) => {
+    setBaseTabTitle(
+      formatTabTitle({
+        track,
+        followingName: host?.name,
+        hideTitle: Boolean(host && hideTitle),
+      }),
+    );
+  },
+  { immediate: true },
+);
 export const roomMuted = ref(false);
 export const playing = ref(false);
 export const preloadNext = ref(true);
@@ -50,6 +66,8 @@ const upcoming = new NextTrackCache();
 export const loading = ref(false);
 export const time = ref(0);
 export const duration = ref(0);
+export const wholeSecond = computed(() => Math.floor(time.value));
+export const wholeDuration = computed(() => Math.floor(duration.value));
 // The device is just the host's monitor. Only explicit controls drive the studio.
 type StudioControl = (id: string, action: "play" | "pause" | "seek", position?: number) => void;
 let controlStudio: StudioControl | undefined;
@@ -433,7 +451,15 @@ function onMedia(type: string, listener: EventListener) {
 }
 // A late event from the released room stream must not erase a paused bookmark.
 onMedia("timeupdate", () => {
-  if (!resumePending) time.value = audio.currentTime;
+  if (resumePending) return;
+  const nextTime = audio.currentTime;
+  if (
+    nextTime === 0 ||
+    Math.abs(nextTime - time.value) >= 0.18 ||
+    (duration.value > 0 && nextTime >= duration.value - 0.15)
+  ) {
+    time.value = nextTime;
+  }
 });
 onMedia(
   "durationchange",
@@ -634,7 +660,7 @@ function updateMetadata(track: Track | null) {
       navigator.mediaSession.metadata =
         track && typeof MediaMetadata === "function"
           ? new MediaMetadata({
-              title: track.title,
+              title: compactSongTitle(track.title) || track.title,
               artist: track.artist || "",
               album: track.album || "",
             })
@@ -892,7 +918,10 @@ export function seek(value: number) {
       pendingStudioSeek = { ticket: generation, position: target };
     else commandStudio("seek", target);
     if (resumePending) time.value = target;
-    else audio.currentTime = target;
+    else {
+      audio.currentTime = target;
+      time.value = target;
+    }
   }
 }
 export function queueNext(track: Track) {
@@ -1077,6 +1106,8 @@ const owner = {
       if (typeof document !== "undefined") audio.remove();
       unwatchVolume();
       unwatchPreload();
+      unwatchTabTitle();
+      setBaseTabTitle(DEFAULT_TAB_TITLE);
       disconnectMenuLyrics();
       focus.dispose();
       if (playerScope.__musicWebPlayer === owner) {

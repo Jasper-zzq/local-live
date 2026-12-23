@@ -289,9 +289,14 @@ async function saveSourceConfig() {
   }
 }
 const lyricPreview = ref<Track | null>(null);
+const playableProviderIds = computed(
+  () => new Set(providers.value.filter((p) => p.playable).map((p) => p.id)),
+);
 const playable = (track: Track) =>
-  track.source === "local" || track.source === sharedFileSource || needsMatch(track.source) ||
-    Boolean(providers.value.find((p) => p.id === track.source)?.playable);
+  track.source === "local" ||
+  track.source === sharedFileSource ||
+  needsMatch(track.source) ||
+  playableProviderIds.value.has(track.source);
 const playableVisibleTracks = computed(() => visibleTracks.value.filter(playable));
 async function activateTrack(track: Track, queue?: Track[]) {
   if (playable(track)) {
@@ -782,23 +787,28 @@ const ambientImage = computed(() => {
   }
   return "";
 });
-const providerName = (id: string) =>
-  id === sharedFileSource ? "本地歌单" : id === "local"
-    ? "本地音频"
-    : searchProviders.value.find((p) => p.id === id)?.name ||
-      sheetSources.find(s => s.id === id)?.name ||
-      sourceDefinitions.find((p) => p.id === id)?.name ||
-      id ||
-      "未知来源";
-function sourcePluginName(id: string) {
-  const name = providerName(id);
-  const plugin = providers.value.find((p) => p.id === id)?.pluginName || "";
+const providerNameMap = computed(() => {
+  const map = new Map<string, string>();
+  for (const p of sourceDefinitions) map.set(p.id, p.name);
+  for (const s of sheetSources) map.set(s.id, s.name);
+  for (const p of searchProviders.value) map.set(p.id, p.name);
+  map.set("local", "本地音频");
+  map.set(sharedFileSource, "本地歌单");
+  return map;
+});
+const sourceLabelMap = computed(() => {
+  const map = new Map<string, string>();
   const comparable = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, "");
-  return comparable(plugin) !== comparable(name) ? plugin : "";
-}
+  for (const p of providers.value) {
+    const name = providerNameMap.value.get(p.id) || p.name || p.id;
+    const plugin = p.pluginName || "";
+    map.set(p.id, comparable(plugin) !== comparable(name) && plugin ? `${name} · ${plugin}` : name);
+  }
+  return map;
+});
+const providerName = (id: string) => providerNameMap.value.get(id) || id || "未知来源";
 function sourceLabel(id: string) {
-  const plugin = sourcePluginName(id);
-  return plugin ? `${providerName(id)} · ${plugin}` : providerName(id);
+  return sourceLabelMap.value.get(id) || providerName(id);
 }
 const rankPending = ref<Track[]>([]);
 const rankChecking = ref(false);
@@ -3094,6 +3104,7 @@ watch(playbackError, (value) => {
             <button
               v-for="(item, index) in displayedResults"
               :key="`${item.source}:${item.id}:${index}`"
+              v-memo="[item.id, item.source, item.title, item.artist, item.group, resultType]"
               class="result-card"
               @click="openResult(item)"
             >
@@ -3361,7 +3372,12 @@ watch(playbackError, (value) => {
             <MessagesSquare :size="28" :stroke-width="1.35" />
             <p>暂无评论</p>
           </div>
-          <article v-for="comment in comments" :key="comment.id" class="comment-card">
+          <article
+            v-for="comment in comments"
+            :key="comment.id"
+            v-memo="[comment]"
+            class="comment-card"
+          >
             <span class="comment-avatar" aria-hidden="true">
               <span>{{ commentInitial(comment.nickName) }}</span>
               <img

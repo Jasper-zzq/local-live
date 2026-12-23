@@ -69,23 +69,48 @@ export function applyImportedLibrary(nextLibrary: Library, bindings?: Record<str
   Object.assign(library, next);
   if (nextBindings !== undefined) lyricBindings.value = nextBindings;
 }
+let volumeSaveTimer: ReturnType<typeof setTimeout> | undefined;
+function persistLibrary() {
+  if (volumeSaveTimer !== undefined) {
+    clearTimeout(volumeSaveTimer);
+    volumeSaveTimer = undefined;
+  }
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(library));
+  } catch {
+    notify("保存失败，浏览器空间不足，请导出备份");
+  }
+}
 watch(
-  library,
-  () => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(library));
-    } catch {
-      notify("保存失败，浏览器空间不足，请导出备份");
-    }
-  },
+  [() => library.mode, () => library.quality, () => library.playlists, () => library.queue],
+  persistLibrary,
   { deep: true },
 );
+watch(
+  () => library.volume,
+  () => {
+    clearTimeout(volumeSaveTimer);
+    volumeSaveTimer = setTimeout(() => {
+      volumeSaveTimer = undefined;
+      persistLibrary();
+    }, 250);
+  },
+);
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    if (volumeSaveTimer !== undefined) persistLibrary();
+  });
+}
 const favoriteKeys = computed(() => new Set(library.playlists[0].tracks.map(trackKey)));
 export function liked(track: Track) {
   return favoriteKeys.value.has(trackKey(track));
 }
 const checkingFavorites = reactive(new Set<string>());
-export function checkingLike(track: Track) { return checkingFavorites.has(trackKey(track)); }
+const checkingCount = ref(0);
+export function checkingLike(track: Track) {
+  if (!checkingCount.value) return false;
+  return checkingFavorites.has(trackKey(track));
+}
 export async function toggleLike(track: Track, signal?: AbortSignal) {
   if (signal?.aborted) return;
   const key = trackKey(track);
@@ -98,6 +123,7 @@ export async function toggleLike(track: Track, signal?: AbortSignal) {
     return;
   }
   checkingFavorites.add(key);
+  checkingCount.value = checkingFavorites.size;
   notify(`正在检查「${track.title}」的播放资源…`);
   try {
     if (track.source === "local") {
@@ -115,7 +141,10 @@ export async function toggleLike(track: Track, signal?: AbortSignal) {
     notify(`已加入「${library.playlists[0].name}」：${track.title}`);
   } catch (error) {
     if (!signal?.aborted) notify(`未收藏「${track.title}」：${error instanceof Error ? error.message : "播放资源检查失败"}`);
-  } finally { checkingFavorites.delete(key); }
+  } finally {
+    checkingFavorites.delete(key);
+    checkingCount.value = checkingFavorites.size;
+  }
 }
 export async function addTracks(id: string, tracks: Track[], options: {
   signal?: AbortSignal; progress?: (done: number, total: number) => void;

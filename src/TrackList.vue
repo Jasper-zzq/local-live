@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import {
   AudioLines,
   FileText,
@@ -38,8 +38,9 @@ const emit = defineEmits<{
 }>();
 const menu = ref<HTMLDialogElement>();
 const selected = ref<Track>();
+const currentKey = computed(() => (current.value ? trackKey(current.value) : ""));
 function active(track: Track) {
-  return current.value && trackKey(current.value) === trackKey(track);
+  return Boolean(currentKey.value) && currentKey.value === trackKey(track);
 }
 async function more(event: MouseEvent, track: Track) {
   const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -79,6 +80,21 @@ function select(event: MouseEvent, track: Track) {
     <div
       v-for="(track, index) in props.tracks"
       :key="trackKey(track) + ':' + index"
+      v-memo="[
+        track,
+        index,
+        active(track),
+        active(track) && loading,
+        active(track) ? playbackError : '',
+        active(track) ? matchedStream?.service : '',
+        liked(track),
+        checkingLike(track),
+        !!following,
+        following?.name,
+        !!requesting,
+        requesting === track.title,
+        playable(track),
+      ]"
       class="track-row"
       :class="{ 'is-current': active(track) }"
       role="listitem"
@@ -208,6 +224,10 @@ function select(event: MouseEvent, track: Track) {
 }
 .table-head > span:first-child {
   padding-left: 34px;
+}
+.track-row:not(.table-head) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
 }
 .track-row:not(.table-head):hover {
   background: rgba(255, 255, 255, 0.052);

@@ -231,25 +231,21 @@ header button {
   font-weight: 600;
   transform-origin: left center;
   transition:
-    color 240ms var(--ease-out),
-    transform 260ms var(--ease-out),
-    filter 240ms ease,
-    background-color 160ms ease;
+    color 220ms var(--ease-out),
+    transform 240ms var(--ease-out),
+    background-color 150ms ease;
 }
 .scrolling-lyrics.timed .lyric-line {
   width: 95%;
 }
 .scrolling-lyrics .lyric-line.near-lyric {
   color: rgba(240, 240, 244, 0.56);
-  filter: blur(0.35px);
 }
 .scrolling-lyrics .lyric-line.far-lyric {
-  color: rgba(226, 228, 236, 0.3);
-  filter: blur(1.05px);
+  color: rgba(226, 228, 236, 0.28);
 }
 .scrolling-lyrics:hover .lyric-line:not(.current-lyric),
 .scrolling-lyrics .lyric-line:focus-visible:not(.current-lyric) {
-  filter: none;
   color: rgba(242, 241, 238, 0.78);
 }
 .scrolling-lyrics button:disabled {
@@ -258,9 +254,8 @@ header button {
 .scrolling-lyrics .lyric-line.current-lyric {
   color: #ffffff;
   font-weight: 700;
-  filter: none;
   transform: scale(1.045);
-  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.38);
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
 }
 .scrolling-lyrics button:hover:enabled {
   color: #fff;
@@ -272,8 +267,7 @@ header button {
   font-weight: 540;
 }
 .compact .scrolling-lyrics .lyric-line.far-lyric {
-  color: rgba(226, 228, 236, 0.42);
-  filter: blur(0.4px);
+  color: rgba(226, 228, 236, 0.4);
 }
 .compact .scrolling-lyrics .lyric-line.current-lyric {
   color: var(--highlight);

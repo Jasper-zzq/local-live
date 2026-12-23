@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { ChatMessage } from "../shared/room";
 import { useChime } from "./message-chime";
 import { useNotifications } from "./system-notifications";
+import { clearTabAlert, setTabAlert } from "./tab-title";
 
 export function useRoomAlerts(openChat: () => void) {
   const open = ref(false);
@@ -13,12 +14,12 @@ export function useRoomAlerts(openChat: () => void) {
   const reading = computed(() => open.value && atBottom.value && focused.value);
   const { display, clearDesktop, controls } = useNotifications(showMessages);
   const { ring, ...sounds } = useChime();
-  const title = document.title;
   const badge = document.querySelector<HTMLLinkElement>("#site-icon");
   const originalIcon = badge?.href;
   let tabCount = 0;
   let toastTimer = 0;
   let blinkTimer = 0;
+  let blinkVisible = false;
   let lastWasSong = false;
   let lastWasMention = false;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -34,30 +35,35 @@ export function useRoomAlerts(openChat: () => void) {
   function clearTab() {
     tabCount = 0;
     lastWasMention = false;
+    blinkVisible = false;
     if (badge && originalIcon && badge.href !== originalIcon) badge.href = originalIcon;
     window.clearInterval(blinkTimer);
     blinkTimer = 0;
-    document.title = title;
+    clearTabAlert();
   }
   function refreshFocus(event?: Event) {
     focused.value = !document.hidden && document.hasFocus();
     if (focused.value || (event?.type === "visibilitychange" && !document.hidden)) clearTab();
   }
-  function flash(song: boolean, mentioned = false) {
-    lastWasSong = song;
-    if (mentioned) lastWasMention = true;
-    updateBadge(++tabCount);
-    const label = () =>
+  function alertPrefix() {
+    return (
       "【" +
       (lastWasMention ? "有人@你 · " : "") +
       tabCount +
       (lastWasSong ? " 条未读 · 点歌" : " 条新消息") +
-      "】" +
-      title;
-    document.title = label();
+      "】"
+    );
+  }
+  function flash(song: boolean, mentioned = false) {
+    lastWasSong = song;
+    if (mentioned) lastWasMention = true;
+    updateBadge(++tabCount);
+    blinkVisible = true;
+    setTabAlert(alertPrefix(), true);
     if (blinkTimer || reduce.matches) return;
     blinkTimer = window.setInterval(() => {
-      document.title = document.title === title ? label() : title;
+      blinkVisible = !blinkVisible;
+      setTabAlert(alertPrefix(), blinkVisible);
     }, 1100);
   }
   function incoming(message: ChatMessage, toHost = false) {
