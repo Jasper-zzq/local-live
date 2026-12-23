@@ -86,6 +86,7 @@ export async function streamMedia(
   token: string,
   range?: string,
   signal?: AbortSignal,
+  preload = false,
 ) {
   const item = media.get(token);
   if (!item || item.expires < Date.now())
@@ -164,7 +165,7 @@ export async function streamMedia(
     ])
       if (upstream.headers[key])
         headers.set(key, String(upstream.headers[key]));
-    if (upstream.status >= 400)
+    if (!preload && upstream.status >= 400)
       updateStatus(item.source, "play", {
         state: "error",
         message: `音频服务返回 HTTP ${upstream.status}`,
@@ -181,7 +182,7 @@ export async function streamMedia(
       headers,
     });
   } catch (error) {
-    if (!signal?.aborted)
+    if (!preload && !signal?.aborted)
       updateStatus(item.source, "play", {
         state: "error",
         message:

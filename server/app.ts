@@ -201,7 +201,7 @@ app.post("/api/playback-report", async (c) => {
   return c.json({ ok: true });
 });
 app.get("/api/media/:token", (c) =>
-  streamMedia(c.req.param("token"), c.req.header("range"), c.req.raw.signal),
+  streamMedia(c.req.param("token"), c.req.header("range"), c.req.raw.signal, c.req.header("X-Music-Preload") === "1"),
 );
 app.get("/api/media/:token/info", async (c) => c.json(await mediaDetails(c.req.param("token")) ?? {}));
 
@@ -304,14 +304,15 @@ app.post("/api/call", async (c) => {
   return c.json({ data: value });
 });
 app.post("/api/play-url", async (c) => {
-  const { source, item, quality = "best" } = await c.req.json();
+  const { source, item, quality = "best", preload } = await c.req.json();
   if ((!providers[source] && !needsMatch(source)) || !item || !["best", "128k", "320k"].includes(quality))
     return c.json({ error: "播放参数错误" }, 400);
   if (needsMatch(source)) {
     const stream = await matchRecording(item, quality, c.req.raw.signal);
     return c.json(stream);
   }
-  const finish = startOperation(source, "play");
+  // Preparing the next track should not overwrite the status of the current song.
+  const finish = preload === true ? () => {} : startOperation(source, "play");
   try {
     const provider = ensureProvider(source);
     if (typeof provider.plugin.getMediaSource !== "function")

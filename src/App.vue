@@ -87,6 +87,7 @@ import {
   queueHidden,
   lyric,
   playing,
+  preloadNext,
   playbackError,
   playTrack,
   togglePlay,
@@ -789,6 +790,7 @@ try {
   const stored = JSON.parse(localStorage.getItem(historyKey) || "[]");
   if (Array.isArray(stored)) recent.value = stored.filter((v) => typeof v === "string").slice(0, 8);
   compactRows.value = localStorage.getItem("music-web:compact") === "1";
+  preloadNext.value = localStorage.getItem("music-web:preload-next") !== "0";
 } catch {
   /* Preferences are optional. */
 }
@@ -806,6 +808,11 @@ watch(compactRows, (value) => {
   } catch {
     /* Session only. */
   }
+});
+watch(preloadNext, (value) => {
+  try {
+    localStorage.setItem("music-web:preload-next", value ? "1" : "0");
+  } catch { /* Session only. */ }
 });
 watch(
   [detailPanel, panelOpen, rosterOpen],
@@ -2138,6 +2145,11 @@ watch(playbackError, (value) => {
               <UiSelect v-model="library.quality" :options="qualityOptions" aria-label="默认音质" />
             </div>
             <p class="muted">下次播放时生效。高音质无法播放时，自动尝试同一首歌的较低音质。</p>
+            <div class="setting-row">
+              <span>预加载下一首</span>
+              <UiSwitch v-model="preloadNext" aria-label="预加载下一首" />
+            </div>
+            <p class="muted">播放时提前准备下一首，减少切歌等待。缓存仅保留在本机内存中，会额外使用流量。</p>
           </section>
           <section class="settings-section">
             <h2>外观</h2>

@@ -5,6 +5,7 @@ import { api, call } from "./api";
 import { library, notify } from "./store";
 import { trackKey, nextIndex, uniqueTracks } from "./library";
 import { readAudio } from "./local-audio";
+import { NextTrackCache } from "./next-track";
 import { audioInfo } from "../shared/audio-quality";
 import { clearStream, lowerStream, refreshStreamInfo, selectStream, streamQuality, type PlaybackStream } from "./stream-quality";
 import type { Track } from "./types";
@@ -44,6 +45,8 @@ export const roomTrack = shallowRef<Broadcast | null>(null);
 export const queueHidden = computed(() => Boolean(following.value && roomTrack.value?.hideTitle));
 export const roomMuted = ref(false);
 export const playing = ref(false);
+export const preloadNext = ref(true);
+const upcoming = new NextTrackCache();
 export const loading = ref(false);
 export const time = ref(0);
 export const duration = ref(0);
@@ -351,6 +354,7 @@ function cleanupHls() {
 }
 function releaseMedia(retainFocus = false) {
   cancelRecovery();
+  upcoming.clear();
   clearStream();
   rejectStart?.(new Error("已取消加载"));
   rejectStart = undefined;
@@ -400,6 +404,24 @@ export const currentIndex = computed(() =>
   current.value
     ? library.queue.findIndex((t) => trackKey(t) === trackKey(current.value!))
     : -1,
+);
+// Share one random choice between the preloader and Next, including automatic advances.
+const plannedNext = computed(() => library.queue[availableNextIndex()]);
+const unwatchPreload = watch(
+  [plannedNext, () => library.quality, preloadNext, broadcastSource, playing, loading, following],
+  ([track, quality, enabled, source, active, busy, host], previous, onCleanup) => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (!enabled || !track || !source || host || !current.value || trackKey(track) === trackKey(current.value) ||
+        (connection?.saveData && track.source !== "local")) {
+      upcoming.clear();
+      return;
+    }
+    if (previous[0] !== track || previous[1] !== quality) upcoming.clear();
+    if (!active || busy) return;
+    // Let the currently audible track start and avoid work during rapid skips.
+    const timer = setTimeout(() => upcoming.prepare(track, quality), 1500);
+    onCleanup(() => clearTimeout(timer));
+  },
 );
 audio.volume = library.volume;
 const unwatchVolume = watch(
@@ -452,12 +474,14 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
   resumePending = false;
   if (disposed) return;
   const ticket = ++generation;
+  const request = new AbortController();
+  const prepared = !resume?.choice && !resume?.source && preloadNext.value
+    ? upcoming.take(track, library.quality, request.signal) : undefined;
   releaseMedia();
   skipOnFailure = autoSkip;
   const autoplay = resume?.play ?? true;
   wantsPlayback = autoplay;
   const claim = autoplay ? focus.claim() : null;
-  const request = new AbortController();
   playbackRequest = request;
   if (queue) library.queue = uniqueTracks(queue);
   // A request is a temporary interlude. Keep its URL out of saved queues and backups.
@@ -478,9 +502,12 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
   duration.value = 0;
   playbackError.value = "";
   loading.value = true;
+  let usedPreload = false;
   try {
     let stream: PlaybackStream;
     let localFile: Blob | undefined;
+    const cached = prepared ? await prepared : undefined;
+    if (!isPlaybackCurrent(ticket)) return;
     if (resume?.choice) {
       stream = resume.choice;
     } else if (resume?.source?.url.startsWith("/api/media/")) {
@@ -488,11 +515,15 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
     } else if (track.source === "request") {
       stream = { url: track.requestUrl, format: track.requestHls ? "hls" : "audio" };
     } else if (track.source === "local") {
-      const blob = await readAudio(String(track.id));
+      const blob = cached?.file ?? await readAudio(String(track.id));
       if (!isPlaybackCurrent(ticket)) return;
       localFile = blob;
       objectUrl = URL.createObjectURL(blob);
       stream = { url: objectUrl, format: "audio" };
+    } else if (cached?.stream) {
+      usedPreload = true;
+      stream = cached.stream;
+      if (cached.file) objectUrl = URL.createObjectURL(cached.file);
     } else {
       stream = await api<PlaybackStream>(
         "play-url",
@@ -509,7 +540,8 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
     selectStream(stream, localFile);
     const { url } = stream;
     const hls = stream.format === "hls";
-    await attachSource(ticket, url, hls);
+    // A blob URL is only valid on this device. Broadcast the original server URL.
+    await attachSource(ticket, objectUrl || url, hls);
     if (!isPlaybackCurrent(ticket)) return;
     if (startAt > 0) audio.currentTime = startAt;
     if (autoplay) {
@@ -527,6 +559,10 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
     updateMetadata(track);
     return true;
   } catch (error) {
+    if (usedPreload && isPlaybackCurrent(ticket) && !(error instanceof DOMException && error.name === "NotAllowedError")) {
+      // A signed link may have expired since preparation. Retry the normal resolver once.
+      return attemptTrack(track, undefined, autoSkip, startAt, resume);
+    }
     return (await handlePlaybackFailure(ticket, error)) ?? false;
   } finally {
     if (isPlaybackCurrent(ticket) && !recoveryTimer) loading.value = false;
@@ -835,7 +871,8 @@ export async function togglePlay() {
 }
 export async function next(ended = false) {
   if (disposed || following.value) return;
-  const index = availableNextIndex(ended);
+  const index = library.mode === "random" && plannedNext.value
+    ? library.queue.indexOf(plannedNext.value) : availableNextIndex(ended);
   if (index >= 0) {
     const silent = studioLive.value && localHold.value;
     await attemptTrack(library.queue[index], undefined, ended, 0, silent ? { play: false } : undefined);
@@ -1039,6 +1076,7 @@ const owner = {
       mediaEvents.abort();
       if (typeof document !== "undefined") audio.remove();
       unwatchVolume();
+      unwatchPreload();
       disconnectMenuLyrics();
       focus.dispose();
       if (playerScope.__musicWebPlayer === owner) {
