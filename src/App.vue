@@ -804,6 +804,12 @@ const phone = matchMedia("(max-width: 760px)");
 const wide = ref(desktop.matches);
 const mobile = ref(phone.matches);
 const chatHeight = ref<number>();
+const composerFocused = ref(false);
+function syncComposerFocus() {
+  requestAnimationFrame(() => {
+    composerFocused.value = Boolean(document.activeElement?.closest?.(".composer textarea"));
+  });
+}
 function syncViewport() {
   const viewport = window.visualViewport;
   chatHeight.value =
@@ -1813,7 +1819,10 @@ watch(playbackError, (value) => {
       'mobile-menu-open': mobileNav,
       'studio-open': panelOpen && rosterOpen && studio,
       'chat-following': room.open && following,
+      'composer-focused': composerFocused,
     }"
+    @focusin="syncComposerFocus"
+    @focusout="syncComposerFocus"
   >
     <aside class="sidebar" :class="{ expanded: mobileNav }">
       <a class="brand" href="#" @click.prevent="navigate('search')">
@@ -1917,7 +1926,7 @@ watch(playbackError, (value) => {
           <span class="playing-heading">正在播放</span>
         </template>
         <template v-else>
-          <div class="history-buttons">
+          <div v-show="!mobile || history.length || future.length" class="history-buttons">
             <UiButton
               variant="icon"
               size="md"
@@ -2018,7 +2027,12 @@ watch(playbackError, (value) => {
         "
         @touchend.passive="touchEnd"
       />
-      <main ref="mainView" v-show="!immersive" class="browse-view">
+      <main
+        ref="mainView"
+        v-show="!immersive"
+        class="browse-view"
+        :class="{ 'is-search-view': isSearch }"
+      >
         <template v-if="page === 'sources'">
           <div class="page-heading">
             <div>
@@ -2357,7 +2371,10 @@ watch(playbackError, (value) => {
                     <span v-if="page === 'local'">播放时自动上传当前音频供跟听</span>
                   </div>
                 </div>
-                <div class="heading-actions">
+                <div
+                  v-if="(page === 'recommend' && !recommendedSheets) || page === 'playlist' || page === 'local'"
+                  class="heading-actions"
+                >
                   <UiButton
                     v-if="page === 'recommend' && !recommendedSheets"
                     size="sm"

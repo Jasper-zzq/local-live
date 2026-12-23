@@ -339,15 +339,25 @@ function select(event: MouseEvent, track: Track) {
     display: none;
   }
 }
+@media (max-width: 960px) {
+  .track-row {
+    grid-template-columns: minmax(0, 1fr) 94px 44px 80px;
+    gap: 6px;
+  }
+  .album-col {
+    display: none;
+  }
+}
 @container tracks (max-width: 510px) {
   .track-row {
-    grid-template-columns: minmax(0, 1fr) 88px;
-    gap: 0;
-    padding: 0;
-    min-height: 65px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 4px 2px;
+    min-height: 58px;
   }
   .table-head,
   .row-index,
+  .album-col,
   .source-cell,
   .time-col {
     display: none;
@@ -356,16 +366,66 @@ function select(event: MouseEvent, track: Track) {
     display: inline;
   }
   .row-actions button {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    min-height: 38px;
+    height: 38px;
+  }
+  .row-actions .request-button {
+    width: auto;
+    height: 32px;
+    min-height: 32px;
   }
   .track-title {
     gap: 10px;
   }
 }
 @media (max-width: 760px) {
+  .track-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 4px 2px;
+    min-height: 58px;
+  }
+  .table-head,
+  .row-index,
+  .album-col,
+  .source-cell,
+  .time-col {
+    display: none;
+  }
+  .mobile-origin {
+    display: inline;
+  }
+  .track-title {
+    gap: 10px;
+  }
+  .track-title :deep(.art) {
+    width: 42px;
+  }
+  .song-copy {
+    gap: 3px;
+  }
+  .song-copy strong {
+    font-size: 13.5px;
+  }
+  .song-copy small {
+    font-size: 11.5px;
+  }
+  .row-actions button {
+    width: 38px;
+    min-height: 38px;
+    height: 38px;
+  }
+  .row-actions .request-button {
+    width: auto;
+    height: 32px;
+    min-height: 32px;
+  }
   .track-options {
-    inset: auto 0 0 !important;
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
     width: 100%;
     max-width: 100%;
     border-radius: 16px 16px 0 0;

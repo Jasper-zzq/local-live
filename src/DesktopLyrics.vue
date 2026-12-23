@@ -157,6 +157,6 @@ const subtitle = computed(() => {
   .desktop-lyrics span { display: none; }
 }
 @media (max-width: 760px) {
-  .player:not(.expanded) .desktop-lyrics { display: none; }
+  .desktop-lyrics { display: none !important; }
 }
 </style>

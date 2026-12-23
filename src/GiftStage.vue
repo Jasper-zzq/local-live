@@ -107,15 +107,20 @@ onUnmounted(() => {
 .gift-stage {
   position: fixed;
   /* Center the actual movie in the viewport, independent of panels and caption. */
+  top: 50vh;
   top: 50dvh;
   left: 50%;
   transform: translate(-50%, -50%);
+  width: min(100vw, 138vh);
   width: min(100vw, 138dvh);
   z-index: 12;
   pointer-events: none;
   user-select: none;
 }
-.scene { width: min(100vw, 147.2dvh); }
+.scene {
+  width: min(100vw, 147.2vh);
+  width: min(100vw, 147.2dvh);
+}
 .pending { visibility: hidden; }
 .effect { position: relative; width: 100%; aspect-ratio: 3/2; display: grid; place-items: center;
   background: radial-gradient(ellipse closest-side, #0a0b19d9, #0c0d1b80 60%, transparent); }
@@ -133,7 +138,9 @@ img { width: 27%; }
   width: max-content; max-width: calc(100vw - 24px);
   display: flex; align-items: center; gap: 16px; text-align: center;
   padding: 9px 18px 8px; border-radius: 10px; color: white;
+  background: #13141b;
   background: linear-gradient(110deg, color-mix(in srgb, var(--gift-color) 18%, #101018), #13141b 82%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   border: 1px solid color-mix(in srgb, var(--gift-color) 52%, #333);
   box-shadow: 0 8px 28px #08071866;
 }

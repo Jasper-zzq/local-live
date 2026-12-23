@@ -73,7 +73,8 @@ defineExpose({
   padding: 0;
   width: var(--modal-width, 436px);
   max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 40px);
+  max-height: calc(100vh - 36px);
+  max-height: calc(100dvh - 36px);
   background: rgba(24, 27, 35, 0.94);
   backdrop-filter: blur(26px) saturate(150%);
   color: var(--fg, #f3f2ee);
@@ -93,7 +94,23 @@ defineExpose({
 
 .ui-modal[open] {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: none;
+}
+
+@media (max-width: 760px) {
+  .ui-modal {
+    max-width: calc(100vw - 24px);
+    border-radius: 16px;
+  }
+  .ui-modal__surface {
+    padding: 18px 18px 20px;
+  }
+  .ui-modal__header {
+    margin-bottom: 14px;
+  }
+  .ui-modal__header h2 {
+    font-size: 16.5px;
+  }
 }
 
 @starting-style {

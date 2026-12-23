@@ -345,4 +345,18 @@ onBeforeUnmount(() => {
     transform 220ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     width 220ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
+
+@media (max-width: 760px) {
+  .ui-tabs--underline:not(.is-flush) .ui-tabs__list {
+    flex: 1;
+    display: flex;
+    gap: 2px;
+  }
+  .ui-tabs--underline:not(.is-flush) .ui-tabs__tab {
+    flex: 1;
+    min-height: 40px;
+    padding: 6px 8px 9px;
+    font-size: 13.5px;
+  }
+}
 </style>

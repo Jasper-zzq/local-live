@@ -259,21 +259,25 @@ defineExpose({
 
 @media (max-width: 760px) {
   .ui-btn--xs {
-    min-height: 34px;
+    min-height: 32px;
   }
   .ui-btn--sm {
-    min-height: 38px;
+    min-height: 35px;
   }
   .ui-btn--md {
-    min-height: 40px;
-  }
-  .ui-btn--icon.ui-btn--sm {
-    width: 38px;
     min-height: 38px;
   }
+  .ui-btn--icon.ui-btn--xs {
+    width: 30px;
+    min-height: 30px;
+  }
+  .ui-btn--icon.ui-btn--sm {
+    width: 34px;
+    min-height: 34px;
+  }
   .ui-btn--icon.ui-btn--md {
-    width: 40px;
-    min-height: 40px;
+    width: 38px;
+    min-height: 38px;
   }
 }
 </style>

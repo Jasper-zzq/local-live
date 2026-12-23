@@ -55,24 +55,34 @@ function positionMenu() {
   const spaceAbove = rect.top - 12;
   const flipUp = spaceBelow < 180 && spaceAbove > spaceBelow;
   const availableHeight = Math.max(120, Math.min(maxMenuHeight, flipUp ? spaceAbove : spaceBelow));
-  const minWidth = Math.max(rect.width, 136);
-  const left = Math.max(8, Math.min(window.innerWidth - minWidth - 8, rect.left));
+  const minWidth = Math.min(Math.max(rect.width, 136), window.innerWidth - 16);
+  let desiredLeft = Math.max(8, Math.min(window.innerWidth - minWidth - 8, rect.left));
 
-  menuStyle.value = flipUp
-    ? {
-        left: `${left}px`,
-        bottom: `${window.innerHeight - rect.top + 6}px`,
-        minWidth: `${minWidth}px`,
-        maxWidth: `min(320px, calc(100vw - 16px))`,
-        maxHeight: `${availableHeight}px`,
-      }
-    : {
-        left: `${left}px`,
-        top: `${rect.bottom + 6}px`,
-        minWidth: `${minWidth}px`,
-        maxWidth: `min(320px, calc(100vw - 16px))`,
-        maxHeight: `${availableHeight}px`,
+  menuStyle.value = {
+    left: `${desiredLeft}px`,
+    top: flipUp ? `${Math.max(8, rect.top - availableHeight - 6)}px` : `${rect.bottom + 6}px`,
+    minWidth: `${minWidth}px`,
+    maxWidth: `min(320px, calc(100vw - 16px))`,
+    maxHeight: `${availableHeight}px`,
+  };
+
+  const menuEl = menuRef.value;
+  if (menuEl && menuEl.offsetWidth > 0) {
+    const measured = menuEl.getBoundingClientRect();
+    desiredLeft = Math.max(8, Math.min(window.innerWidth - measured.width - 8, rect.left));
+    const desiredTop = flipUp
+      ? Math.max(8, rect.top - measured.height - 6)
+      : Math.min(window.innerHeight - measured.height - 8, rect.bottom + 6);
+    const dx = desiredLeft - measured.left;
+    const dy = desiredTop - measured.top;
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      menuStyle.value = {
+        ...menuStyle.value,
+        left: `${parseFloat(menuStyle.value.left) + dx}px`,
+        top: `${parseFloat(menuStyle.value.top) + dy}px`,
       };
+    }
+  }
 }
 
 function showTopLayer() {
@@ -106,6 +116,7 @@ async function openMenu() {
     currentIdx >= 0 ? currentIdx : props.options.findIndex((o) => !o.disabled);
   await nextTick();
   showTopLayer();
+  positionMenu();
   scrollActiveIntoView();
 }
 
@@ -474,13 +485,13 @@ onBeforeUnmount(() => {
 
 @media (max-width: 760px) {
   .ui-select--md {
-    min-height: 40px;
+    min-height: 38px;
   }
   .ui-select--sm {
-    min-height: 36px;
+    min-height: 34px;
   }
   .ui-select-option {
-    min-height: 40px;
+    min-height: 38px;
   }
 }
 </style>

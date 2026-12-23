@@ -135,6 +135,7 @@ const background = computed(() =>
   }
 }
 .record-info {
+  width: min(42%, 47vh, 430px);
   width: min(42%, 47dvh, 430px);
 }
 .record-info .record-cover {
@@ -182,18 +183,22 @@ const background = computed(() =>
   .now-playing-view {
     flex-direction: column;
     align-items: stretch;
-    padding: 12px 22px 0;
-    gap: 6px;
+    padding: 10px 18px 0;
+    gap: 4px;
   }
   .record-info {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     width: 100%;
-    gap: 4px 14px;
+    gap: 2px 12px;
     align-items: center;
   }
-  .record-info .record-cover {
-    width: clamp(56px, 10dvh, 94px);
+  .record-info .record-cover,
+  .record-info .record-cover.is-playing {
+    width: clamp(60px, 9.5vh, 82px);
+    width: clamp(60px, 9.5dvh, 82px);
+    border-radius: 13px;
+    transform: none;
     grid-row: 1/3;
   }
   .record-meta,
@@ -201,13 +206,15 @@ const background = computed(() =>
     margin: 0;
   }
   .record-meta h1 {
-    font-size: 19px;
+    font-size: 17.5px;
+    line-height: 1.3;
   }
   .record-meta p {
-    font-size: 13px;
+    font-size: 12.5px;
+    margin-top: 3px;
   }
   .provider-info {
-    font-size: 12px;
+    font-size: 11.5px;
   }
 }
 @media (max-height: 475px) {

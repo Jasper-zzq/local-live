@@ -191,6 +191,7 @@ header button {
   min-height: 40px;
 }
 .tools-scroll {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 0 6px 16px 0;
@@ -303,12 +304,19 @@ header button {
   .lyrics-view {
     height: auto;
   }
+  header {
+    min-height: 40px;
+  }
   .scrolling-lyrics .lyric-line {
     text-align: center;
     margin-inline: auto;
     transform-origin: center;
-    padding: 10px 0;
-    font-size: 18px;
+    padding: 8px 6px;
+    font-size: 16.5px;
+    line-height: 1.55;
+  }
+  .scrolling-lyrics .lyric-line.current-lyric {
+    transform: scale(1.025);
   }
 }
 </style>

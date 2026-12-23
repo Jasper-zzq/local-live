@@ -92,7 +92,8 @@ async function enter() {
   isolation: isolate;
   display: grid;
   place-items: center;
-  height: 100dvh;
+  height: 100%;
+  min-height: 100%;
   overflow: auto;
   padding: 32px 24px;
   background: #0a0b0e;
@@ -149,4 +150,21 @@ label { display: grid; gap: 9px; margin-top: 16px; color: var(--metal); font-siz
 input { width: 100%; height: 45px; font-size: 16px; border-radius: 11px; }
 .login-submit { margin: 24px 0 14px; height: 46px; }
 p[role="alert"] { color: #ffb5a9; font-size: 13px; margin-top: 16px; }
+@media (max-width: 480px) {
+  .entrance {
+    padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  }
+  .entrance form {
+    padding: 26px 22px;
+    border-radius: 18px;
+  }
+  h1 {
+    margin: 18px 0 14px;
+    font-size: 22px;
+  }
+  .login-submit {
+    margin: 20px 0 12px;
+    height: 44px;
+  }
+}
 </style>

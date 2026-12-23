@@ -392,7 +392,7 @@ watch(current, () => {
   gap: clamp(6px, 1.35vw, 22px);
   height: 42px;
 }
-.inline-queue {
+.player .inline-queue {
   display: none;
 }
 .quality {
@@ -465,7 +465,10 @@ watch(current, () => {
 }
 .playback-error {
   position: absolute;
-  inset: auto 12px calc(100% + 8px);
+  top: auto;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 8px);
   padding: 8px 14px;
   gap: 10px;
   border-radius: 12px;
@@ -478,6 +481,7 @@ watch(current, () => {
 }
 .playback-error span {
   flex: 1;
+  max-height: 18vh;
   max-height: 18dvh;
   overflow: auto;
   overflow-wrap: anywhere;
@@ -494,8 +498,8 @@ watch(current, () => {
     grid-template-columns: minmax(0, 1fr) minmax(240px, 1.6fr) 210px;
     gap: 12px;
   }
-  .favorite,
-  .inline-queue {
+  .player .favorite,
+  .player .inline-queue {
     display: none;
   }
   .volume {
@@ -504,18 +508,22 @@ watch(current, () => {
 }
 @media (max-width: 760px) {
   .player {
-    padding: 8px 12px;
+    padding: 6px 12px;
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 6px;
     border-radius: 0;
-    border-inline: 0;
+    border-left: 0;
+    border-right: 0;
     border-bottom: 0;
     box-shadow: none;
   }
   .playback-error {
-    inset: auto 8px calc(100% + 6px);
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(100% + 6px);
   }
-  .chat-following .player:not(.expanded) .leave {
+  :global(.chat-following) .player:not(.expanded) .leave {
     display: none;
   }
   .player:not(.expanded)
@@ -526,76 +534,95 @@ watch(current, () => {
       .expand,
       .progress-row span,
       .volume input,
-      .shared-controls span
+      .shared-controls span,
+      .song-text .quality
     ) {
     display: none;
   }
   .player:not(.expanded) .progress-row {
     position: absolute;
-    inset: -1px 0 auto;
-    height: 3px;
+    top: -1px;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    height: 2.5px;
     pointer-events: none;
     background: linear-gradient(to right, var(--accent) var(--progress), #424447 var(--progress));
   }
   .player:not(.expanded) .progress-row input {
     display: none;
   }
-  .song-button .art {
-    width: 44px;
+  .player:not(.expanded) .transport-buttons {
+    height: 38px;
   }
   .song-button {
+    padding: 2px 4px 2px 0;
     gap: 10px;
   }
+  .song-button .art {
+    width: 42px;
+  }
   .song-text {
-    gap: 1px;
+    gap: 2px;
+  }
+  .song-text strong {
+    font-size: 13.5px;
+  }
+  .song-text small {
+    font-size: 11.5px;
   }
   .player:not(.expanded) .main-play {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
   }
-  .volume button,
-  .transport .icon-button {
-    width: 42px;
-    height: 42px;
+  .player:not(.expanded) .volume button,
+  .player:not(.expanded) .transport .icon-button {
+    width: 38px;
+    min-height: 38px;
+    height: 38px;
   }
   .shared-controls {
-    gap: 0;
+    gap: 4px;
   }
   .shared-controls button:not(.icon-button) {
     font-size: 12px;
-    padding: 6px;
+    padding: 0 9px;
   }
-  .expanded {
+  .player.expanded {
     grid-template-columns: 1fr;
-    gap: 0;
-    padding: 8px 20px max(10px, env(safe-area-inset-bottom));
+    gap: 2px;
+    padding: 8px 18px max(10px, env(safe-area-inset-bottom));
   }
-  .expanded .player-track,
-  .expanded .expand,
-  .expanded:not(.is-following) .queue-toggle {
+  .player.expanded .player-track,
+  .player.expanded .expand,
+  .player.expanded:not(.is-following) .queue-toggle {
     display: none;
   }
-  .expanded .inline-queue {
-    display: flex;
+  .player.expanded .inline-queue {
+    display: inline-flex;
   }
-  .expanded .transport-buttons {
-    gap: clamp(4px, 3vw, 16px);
-    height: 54px;
+  .player.expanded .transport-buttons {
+    gap: clamp(8px, 4vw, 20px);
+    height: 50px;
   }
-  .expanded .main-play {
+  .player.expanded .main-play {
     width: 48px;
     height: 48px;
   }
-  .expanded .progress-row {
+  .player.expanded .progress-row {
     order: -1;
   }
-  .expanded .volume {
+  .player.expanded .volume {
     justify-content: center;
-    gap: 6px;
+    gap: 8px;
+    min-height: 36px;
   }
-  .expanded .mobile-quality { display: inline; }
-  .expanded .volume input {
-    width: 50%;
+  .player.expanded .mobile-quality {
+    display: inline-flex;
+  }
+  .player.expanded .volume input {
+    width: 48%;
+    margin-right: 0;
   }
 }
 </style>

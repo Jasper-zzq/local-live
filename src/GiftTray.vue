@@ -80,7 +80,7 @@ onUnmounted(() => clearTimeout(timeout));
 
 <style scoped>
 .gift-tray {
-  position: absolute; bottom: 0; inset-inline: 9px; z-index: 2;
+  position: absolute; bottom: 0; left: 9px; right: 9px; z-index: 2;
   padding: 10px; border-radius: 10px; background: #222427;
   box-shadow: 0 6px 32px #0008; border: 1px solid #47494d;
   display: flex; flex-direction: column; max-height: 100%; overflow: hidden;
@@ -103,11 +103,15 @@ a { color: var(--muted); text-underline-offset: 3px; }
 .choices img { display: block; width: clamp(34px, 4vw, 46px); aspect-ratio: 1; }
 .choices .scene {
   color: var(--tint);
+  background: rgba(255, 255, 255, 0.04);
   background: linear-gradient(transparent, color-mix(in srgb, var(--tint) 9%, transparent));
 }
 .scene img { width: min(100%, 52px); }
 .choices button[aria-pressed=true] {
-  color: white; border-color: var(--tint); background: color-mix(in srgb, var(--tint) 13%, #1c1d21);
+  color: white;
+  border-color: var(--tint);
+  background: rgba(255, 255, 255, 0.09);
+  background: color-mix(in srgb, var(--tint) 13%, #1c1d21);
 }
 footer { justify-content: space-between; color: var(--muted); }
 .give { min-width: 104px; position: relative; overflow: hidden; }
@@ -120,6 +124,7 @@ i { position: absolute; inset: auto 0 0; height: 3px; background: white; transfo
 @media (max-width: 760px) {
   .gift-tray {
     padding: 8px;
+    max-height: min(100%, max(184px, 100vh - 188px - 84vw));
     max-height: min(100%, max(184px, 100dvh - 188px - 84vw));
   }
   .choices { margin: 7px 0 9px; }
