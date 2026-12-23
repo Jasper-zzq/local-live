@@ -19,6 +19,7 @@ import {
 } from "./session.js";
 import { calcExpMultiplier, listeningExp, listeningLevel, listeningTitle } from "../shared/listening.js";
 import { creditOnline, listeningMeter } from "./listening.js";
+import { createListeningStatsSampler } from "./listening-stats.js";
 import { onPlaylistsChanged } from "./playlists.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
@@ -443,6 +444,7 @@ export function attachRoom(server: Server) {
       }
     }
     const meter = listeningMeter(session);
+    const statsSampler = createListeningStatsSampler(() => session.owner);
     profile.level = listeningLevel(session.listenedMs);
     profile.exp = listeningExp(session.listenedMs);
     const logout = () => socket.close(4001, "Session ended");
@@ -487,9 +489,33 @@ export function attachRoom(server: Server) {
       try { command = JSON.parse(raw.toString()); } catch { return; }
       switch (command?.type) {
         case "listening": {
-          const track = (peer.host ?? peer).track;
+          if (typeof command.active !== "boolean") return;
+          const hostPeer = peer.host;
+          const track = (hostPeer ?? peer).track;
+          const statsSong = hostPeer
+            ? (hostPeer.hideTitle || track?.hideTitle || !track
+                ? undefined
+                : { source: "room", id: track.id, title: track.title, artist: track.artist, artwork: track.artwork })
+            : (command.song ??
+              (track && !track.hideTitle
+                ? { source: "room", id: track.id, title: track.title, artist: track.artist, artwork: track.artwork }
+                : undefined));
+          const statsInstanceId = hostPeer
+            ? (track ? `room:${hostPeer.profile.id}:${track.id}` : undefined)
+            : (track?.id ||
+              (command.song
+                ? `solo:${command.song.source || "local"}:${command.song.id ?? command.song.title}`
+                : undefined));
+          statsSampler({
+            instanceId: statsInstanceId,
+            active: command.active,
+            position: command.position,
+            now,
+            song: statsSong,
+            tzOffsetMinutes: command.tz,
+          });
           const mult = peerExpState(peer).multiplier;
-          if (typeof command.active !== "boolean" || !meter(track?.id, command.active, command.position, now, mult)) return;
+          if (!meter(track?.id, command.active, command.position, now, mult)) return;
           saveListening();
           const level = listeningLevel(session.listenedMs);
           const promoted = level !== profile.level;

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { HttpBindings } from "@hono/node-server";
 import { getSession, sessionRoutes } from "./session.js";
+import { queryOwnerListeningStats } from "./listening-stats.js";
 import { isSharedAudio, playlistRoutes } from "./playlists.js";
 import { sharedFileSource } from "../shared/playlists.js";
 import { allowedHost, isLocal } from "./access.js";
@@ -69,6 +70,10 @@ app.route("/api/shared-playlists", playlistRoutes);
 app.use("/api/*", async (c, next) => {
   if (!getSession(c.req.header("cookie"))) return c.json({ error: "请先登录" }, 401);
   await next();
+});
+app.get("/api/listening-stats", (c) => {
+  const session = getSession(c.req.header("cookie"))!;
+  return c.json(queryOwnerListeningStats(session.owner, Date.now(), c.req.query("tz")));
 });
 app.put("/api/room/audio", (c) => uploadAudio(c.req.raw));
 app.get("/api/room/audio/:id", (c) => readSharedAudio(c.req.param("id"), c.req.header("range")));

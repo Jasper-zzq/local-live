@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
 import { historyLimit, maxAudioBytes, songRequestLifetime, type ChatMessage, type Listener, type Profile,
   type GiftMessage, type RoomCommand, type RoomEvent, type SongVote } from "../shared/room";
+import type { ListeningSongInput, PlayableTrackSnapshot } from "../shared/listening-stats";
 import { hasMentionForMe } from "../shared/mentions";
 import { findGift, type GiftId } from "../shared/gifts";
 import { studioArtwork } from "../shared/room-artwork";
@@ -193,13 +194,53 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
 
   let buffering = false;
   let measuring = false;
+  let lastReportedSong: ListeningSongInput | undefined;
+  const clientTzOffset = new Date().getTimezoneOffset();
+  function buildCurrentStatsSong(): ListeningSongInput | undefined {
+    if (following.value) return undefined;
+    const track = current.value;
+    if (!track || !track.title || track.title === "歌名已隐藏") return undefined;
+    const artwork = studioArtwork(track);
+    let snapshotTrack: PlayableTrackSnapshot | undefined;
+    if (track.source !== "local" && track.source !== "request" && track.source !== "room") {
+      const copy: PlayableTrackSnapshot = {
+        source: track.source,
+        id: track.id,
+        title: track.title.slice(0, 200),
+        artist: String(track.artist || "").slice(0, 100),
+        ...(artwork ? { artwork } : {}),
+      };
+      for (const extra of ["bvid", "cid", "aid", "songmid", "hash", "album", "duration", "interval"] as const) {
+        const val = (track as Record<string, unknown>)[extra];
+        if (typeof val === "string" || typeof val === "number") copy[extra] = val;
+      }
+      snapshotTrack = copy;
+    }
+    return {
+      source: track.source,
+      id: track.id,
+      title: track.title.slice(0, 200),
+      artist: String(track.artist || "").slice(0, 100),
+      ...(artwork ? { artwork } : {}),
+      ...(snapshotTrack ? { track: snapshotTrack } : {}),
+    };
+  }
   function isActivelyListening() {
     return !buffering && !audio.paused && !audio.ended && !audio.seeking && !audio.muted && audio.volume > 0;
   }
   function reportListening(active: boolean, position = audio.currentTime) {
     if (!me.value || (!active && !measuring)) return;
+    const song = active ? buildCurrentStatsSong() : lastReportedSong;
+    if (active) lastReportedSong = song;
+    else lastReportedSong = undefined;
     measuring = active;
-    send({ type: "listening", active, position: active ? position : 0 });
+    send({
+      type: "listening",
+      active,
+      position: Number.isFinite(position) && position >= 0 ? position : 0,
+      ...(song ? { song } : {}),
+      tz: clientTzOffset,
+    });
   }
   function measure() {
     reportListening(isActivelyListening());

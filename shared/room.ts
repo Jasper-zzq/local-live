@@ -1,4 +1,5 @@
 import type { GiftId } from "./gifts.js";
+import type { ListeningSongInput } from "./listening-stats.js";
 import type { StudioCommand, StudioEvent, StudioOptions, StudioResume } from "./studio.js";
 
 export interface Profile {
@@ -120,7 +121,7 @@ export interface Broadcast extends Clock {
 
 export type RoomCommand =
   | StudioCommand
-  | { type: "listening"; active: boolean; position: number }
+  | { type: "listening"; active: boolean; position: number; song?: ListeningSongInput; tz?: number }
   | { type: "key"; publicKey: string }
   | { type: "chat"; boxes: Record<string, ChatBox> }
   | { type: "gift"; kind: GiftId; targetId: string | null }

@@ -80,6 +80,7 @@ import AvatarInspector from "./AvatarInspector.vue";
 import { openAvatarLightbox } from "./avatar-inspector";
 import { giftAnimationEnabled } from "./exp-float";
 import ListeningLevel from "./ListeningLevel.vue";
+import ListeningStats from "./ListeningStats.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
 import SharePlaylist from "./SharePlaylist.vue";
 import { sanitizeLocalPlaylistCover, sharedFileSource } from "../shared/playlists";
@@ -1388,6 +1389,11 @@ async function browse(
     if (ticket === browseGeneration) busy.value = false;
   }
 }
+function searchFromStats(query: string) {
+  keyword.value = query;
+  searchType.value = "music";
+  search();
+}
 function search() {
   clearTimeout(sourceSelectionTimer);
   if (!keyword.value.trim()) return;
@@ -2576,6 +2582,7 @@ watch(playbackError, (value) => {
             </div>
             <p class="muted">保持在线自动涨经验，听歌翻倍，演播厅跟听人数越多经验倍率越高（最高 5×），点歌、获赞、送礼与分享歌单还会获得额外经验奖励。</p>
           </section>
+          <ListeningStats :active="page === 'settings'" @search-song="searchFromStats" />
           <section class="settings-section">
             <h2>播放</h2>
             <div class="setting-row">
