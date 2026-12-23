@@ -2,6 +2,7 @@ import type { GiftId } from "./gifts.js";
 import type { StudioCommand, StudioEvent, StudioOptions, StudioResume } from "./studio.js";
 
 export interface Profile {
+  level?: number;
   id: string;
   name: string;
   avatar: number;
@@ -95,6 +96,7 @@ export interface Broadcast extends Clock {
 
 export type RoomCommand =
   | StudioCommand
+  | { type: "listening"; active: boolean; position: number }
   | { type: "key"; publicKey: string }
   | { type: "chat"; boxes: Record<string, ChatBox> }
   | { type: "gift"; kind: GiftId; targetId: string | null }
@@ -108,9 +110,10 @@ export type RoomCommand =
 
 export type RoomEvent =
   | StudioEvent
+  | { type: "listening"; ms: number }
   | { type: "welcome"; me: Profile & { ip: string }; reloadKey: string;
       resume?: { hostId?: string; source?: ResumeSource; studio?: StudioResume } }
-  | { type: "online"; users: Listener[] }
+  | { type: "online"; users: Listener[]; nickname: string; listenedMs: number }
   | { type: "message"; message: MessageHeader; box: ChatBox }
   | { type: "gift"; message: GiftMessage }
   | { type: "song"; message: MessageHeader; host: Profile; box: ChatBox; url: string; hls: boolean }

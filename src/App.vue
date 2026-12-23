@@ -63,6 +63,8 @@ import { sourceIds, sourceDefinitions, sheetSources, needsMatch } from "../share
 import { matchedStream } from "./stream-quality";
 import ChatRoom from "./ChatRoom.vue";
 import RoomAvatar from "./RoomAvatar.vue";
+import ListeningLevel from "./ListeningLevel.vue";
+import { levelInterval, listeningLevel, listeningTime } from "../shared/listening";
 import RoomMembers from "./RoomMembers.vue";
 import GiftStage from "./GiftStage.vue";
 import { useRoom } from "./room";
@@ -822,7 +824,7 @@ watch(
   },
   { immediate: true },
 );
-watch(following, (host) => {
+watch(() => following.value?.id, (host) => {
   if (host) {
     rosterOpen.value = false;
     studio.value = false;
@@ -1416,13 +1418,15 @@ function openDialog(type: string, tracks: Track[] = []) {
       {
         create: "新建歌单",
         rename: "重命名歌单",
+        nickname: "修改昵称",
         add: "加入歌单",
         import: "导入在线歌单",
         delete: "删除歌单",
         restore: "恢复备份",
       } as Record<string, string>
     )[type] || "";
-  formName.value = type === "rename" ? activePlaylist.value?.name || "" : "";
+  formName.value = type === "nickname" ? room.nickname || room.me?.name || ""
+    : type === "rename" ? activePlaylist.value?.name || "" : "";
   importValue.value = "";
   formTarget.value = "favorites";
   pendingTracks.value = tracks;
@@ -1436,7 +1440,22 @@ async function submitDialog() {
     dialogError.value = "请输入歌单名称";
     return;
   }
-  if (dialogType.value === "create") {
+  if (dialogType.value === "nickname") {
+    if (!name) {
+      dialogError.value = "请输入昵称";
+      return;
+    }
+    dialogBusy.value = true;
+    try {
+      await api("session/nickname", { name });
+      notify("昵称已更新");
+    } catch (error) {
+      dialogError.value = (error as Error).message;
+      return;
+    } finally {
+      dialogBusy.value = false;
+    }
+  } else if (dialogType.value === "create") {
     const id = newId();
     library.playlists.push({ id, name, tracks: [] });
     navigate("playlist", id);
@@ -1771,7 +1790,7 @@ watch(playbackError, (value) => {
       <div v-if="mobile && room.me" class="profile-line">
         <RoomAvatar :avatar="room.me.avatar" />
         <div>
-          <strong>{{ room.me.name }}</strong
+          <strong>{{ room.me.name }} <ListeningLevel :level="room.me.level" /></strong
           ><small>{{ room.me.ip }}</small>
         </div>
         <UiButton variant="ghost" size="sm" @click="openMembers(true)">
@@ -2131,8 +2150,20 @@ watch(playbackError, (value) => {
             <h2>当前登录</h2>
             <div class="setting-row">
               <span class="truncate">{{ room.me?.name || room.status }}</span>
-              <UiButton size="sm" @click="logout">退出登录</UiButton>
+              <div class="button-row account-actions">
+                <UiButton size="sm" :disabled="!room.me" @click="openDialog('nickname')">
+                  <Pencil :size="14" />修改昵称
+                </UiButton>
+                <UiButton size="sm" @click="logout">退出登录</UiButton>
+              </div>
             </div>
+            <div class="level-progress">
+              <ListeningLevel :level="listeningLevel(room.listenedMs)" />
+              <span>累计听歌 {{ listeningTime(room.listenedMs) }}</span>
+              <span class="muted">每听满 1 小时升一级，无上限</span>
+              <progress :max="levelInterval" :value="room.listenedMs % levelInterval" aria-label="听歌升级进度" />
+            </div>
+            <p class="muted">在此浏览器用当前昵称和口令重新登录，可继续累计时长、管理已分享的歌单。</p>
           </section>
           <section class="settings-section">
             <h2>播放</h2>
@@ -2928,6 +2959,13 @@ watch(playbackError, (value) => {
       @close="closeDialog"
     >
       <form @submit.prevent="submitDialog">
+        <template v-if="dialogType === 'nickname'">
+          <label>昵称
+            <input v-model="formName" maxlength="20" autocomplete="nickname" autofocus
+              placeholder="输入新昵称" :disabled="dialogBusy" @focus="($event.target as HTMLInputElement).select()" />
+          </label>
+          <p class="muted">最多 20 个字符。聊天室、演播厅和已分享的歌单会同步改名。下次登录请用新昵称。</p>
+        </template>
         <label v-if="['create', 'rename', 'import'].includes(dialogType)"
           >歌单名称<input
             v-model="formName"
@@ -2994,12 +3032,12 @@ watch(playbackError, (value) => {
               dialogBusy
                 ? favoriteBatchController
                   ? favoriteBatchProgress
-                  : "导入中…"
+                  : dialogType === "nickname" ? "保存中…" : "导入中…"
                 : dialogType === "delete"
                   ? "删除"
                   : dialogType === "restore"
                     ? "替换并恢复"
-                    : "确定"
+                    : dialogType === "nickname" ? "保存" : "确定"
             }}
           </UiButton>
         </div>

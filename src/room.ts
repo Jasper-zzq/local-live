@@ -18,6 +18,8 @@ import { useStudio } from "./studio";
 export function useRoom<View>(openChat: () => void, view: { save: () => View; restore: (state: View) => void }) {
   const alerts = useRoomAlerts(openChat);
   const me = shallowRef<(Profile & { ip: string }) | null>(null);
+  const nickname = ref("");
+  const listenedMs = ref(0);
   const users = shallowRef<Listener[]>([]);
   const messages = ref<ChatMessage[]>([]);
   const giftQueue = ref<GiftMessage[]>([]);
@@ -179,8 +181,20 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   }, { flush: "sync" });
 
   let buffering = false;
-  function onWaiting() { buffering = true; tick(); }
-  function onPlaying() { buffering = false; tick(); }
+  let measuring = false;
+  function reportListening(active: boolean, position = audio.currentTime) {
+    if (!me.value || (!active && !measuring)) return;
+    measuring = active;
+    send({ type: "listening", active, position });
+  }
+  function measure() {
+    reportListening(!buffering && !audio.paused && !audio.ended && !audio.seeking && !audio.muted && audio.volume > 0);
+  }
+  function onWaiting() { buffering = true; tick(); measure(); }
+  function onPlaying() { buffering = false; tick(); measure(); }
+  // The seeking event already exposes the destination, not the last played position.
+  function onSeek() { reportListening(false, 0); }
+  function pulseRoom() { tick(); measure(); }
   function clock() {
     return { position: audio.currentTime || 0, playing: playing.value && !buffering && !audio.paused && !audio.ended };
   }
@@ -225,6 +239,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     () => studio.independent.value && !following.value ? duration.value : 0,
     () => hideTitle.value ? null : library.queue.map((track) => track.title)], publish);
   watch(playing, (active) => { if (!active) tick(); });
+  watch(broadcastSource, source => { if (source) measure(); });
 
   async function sendFile(file: Blob, token: string, signal: AbortSignal) {
     const response = await fetch("/api/room/audio", {
@@ -315,7 +330,21 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         uploadError.value = "";
         resumeRoom(event);
         break;
-      case "online": users.value = event.users; break;
+      case "online": {
+        users.value = event.users;
+        nickname.value = event.nickname;
+        listenedMs.value = event.listenedMs;
+        const mine = self.value;
+        if (me.value && mine && (me.value.name !== mine.name || me.value.level !== mine.level))
+          me.value = { ...me.value, name: mine.name, level: mine.level };
+        const host = following.value;
+        if (host) {
+          const online = event.users.find(user => user.id === host.id);
+          if (online && host.name !== online.name) following.value = { ...host, name: online.name };
+        }
+        break;
+      }
+      case "listening": listenedMs.value = event.ms; break;
       case "studio-clock":
       case "studio-status":
       case "studio-upload":
@@ -437,6 +466,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     }
   }
   function disconnect(resumable = false) {
+    reportListening(false);
     window.clearTimeout(retryTimer);
     socket?.close(resumable ? 4002 : 1000);
     socket = null;
@@ -444,7 +474,9 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   }
   onMounted(() => {
     connect();
-    pulse = window.setInterval(tick, 3000);
+    pulse = window.setInterval(pulseRoom, 3000);
+    for (const event of ["volumechange", "pause", "ended", "seeked"]) audio.addEventListener(event, measure);
+    audio.addEventListener("seeking", onSeek);
     audio.addEventListener("seeked", tick);
     audio.addEventListener("waiting", onWaiting);
     audio.addEventListener("playing", onPlaying);
@@ -453,6 +485,8 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   });
   onUnmounted(() => {
     window.clearInterval(pulse);
+    for (const event of ["volumechange", "pause", "ended", "seeked"]) audio.removeEventListener(event, measure);
+    audio.removeEventListener("seeking", onSeek);
     audio.removeEventListener("seeked", tick);
     audio.removeEventListener("waiting", onWaiting);
     audio.removeEventListener("playing", onPlaying);
@@ -460,7 +494,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     window.removeEventListener("pageshow", connect);
     disconnect();
   });
-  return reactive({ me, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
+  return reactive({ me, nickname, listenedMs, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
     independent: studio.independent, unattended: studio.unattended, prepared: studio.prepared, studioError: studio.failure,
     uploadError, retryUpload() { uploadError.value = ""; publish(); }, chat, join, leave });
 }

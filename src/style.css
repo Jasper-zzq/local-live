@@ -2136,6 +2136,32 @@ dialog .muted {
 .setting-row select {
   min-width: 130px;
 }
+.account-actions {
+  flex: none;
+  gap: 8px;
+}
+.level-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.level-progress .muted { margin-left: auto; font-size: 12px; }
+.level-progress progress {
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: none;
+  background: #ffffff14;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.level-progress progress::-webkit-progress-bar { background: transparent; }
+.level-progress progress::-webkit-progress-value { background: linear-gradient(90deg, #ff805b, #ffd493); }
+.level-progress progress::-moz-progress-bar { background: #ffab6b; }
 .provider-detail summary {
   cursor: pointer;
   margin: 8px 0 0 24px;

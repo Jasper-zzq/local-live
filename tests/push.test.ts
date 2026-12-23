@@ -9,7 +9,7 @@ import { app } from "../server/app.js";
 const endpoint = "https://fcm.googleapis.com/fcm/send/test";
 const keys = { p256dh: generateVAPIDKeys().publicKey, auth: randomBytes(16).toString("base64url") };
 function listener(): Session {
-  return { voter: Symbol(), expires: Date.now() + 60000, user: { name: "测试", avatar: 2 },
+  return { voter: Symbol(), owner: "test", listenedMs: 0, expires: Date.now() + 60000, user: { name: "测试", avatar: 2 },
     controller: new AbortController(), push: { endpoint, keys } };
 }
 

@@ -6,7 +6,9 @@ import { historyLimit, reloadGrace, songRequestLifetime, type SongVote, type Cha
   type GiftMessage, type Profile, type RoomCommand, type RoomEvent } from "../shared/room.js";
 import { comboWindow, findGift } from "../shared/gifts.js";
 import { studioArtwork } from "../shared/room-artwork.js";
-import { getSession, offlineActivity, type Session } from "./session.js";
+import { getSession, offlineActivity, onNicknameChange, saveListening, type Session } from "./session.js";
+import { listeningLevel } from "../shared/listening.js";
+import { listeningMeter } from "./listening.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
 import { reserveAudio } from "./room-audio.js";
@@ -43,6 +45,13 @@ function send(peer: Peer, event: RoomEvent) {
   if (peer.socket.readyState !== WebSocket.OPEN) return;
   if (peer.socket.bufferedAmount > 4 * 1024 * 1024) return peer.socket.terminate();
   peer.socket.send(JSON.stringify(event));
+}
+
+function displayName(base: string, taken: Set<string>) {
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = base + " (" + i + ")";
+  taken.add(name);
+  return name;
 }
 
 function validBox(box?: ChatBox): ChatBox | undefined {
@@ -141,8 +150,16 @@ export function attachRoom(server: Server) {
       uploading: peer.track?.url === "local", listeners: counts.get(peer) || 0,
       unattended: Boolean(peer.detached && peer.studio?.unattended),
     }));
-    for (const peer of peers.values()) send(peer, { type: "online", users });
+    for (const peer of peers.values()) send(peer, { type: "online", users, nickname: peer.session.user.name, listenedMs: peer.session.listenedMs });
   }
+  const unsubscribeNickname = onNicknameChange(session => {
+    // All tabs share one login. Keep the same peers, keys, listeners and clocks.
+    const tabs = [...peers.values()].filter(peer => peer.session === session);
+    if (!tabs.length) return;
+    const taken = new Set([...peers.values()].filter(peer => peer.session !== session).map(peer => peer.profile.name));
+    for (const tab of tabs) tab.profile.name = displayName(session.user.name, taken);
+    announce();
+  });
   function endFollowers(host: Peer, reason: string) {
     for (const peer of peers.values()) {
       if (peer.host !== host) continue;
@@ -230,10 +247,10 @@ export function attachRoom(server: Server) {
     const { user, expires, controller } = session;
     // A public profile ID is only a lookup hint. Never replace a live socket or cross logins.
     const previous = resumePeer(req.url || "", session);
-    const names = new Set(Array.from(peers.values(), (peer) => peer.profile.name));
-    let name = user.name;
-    for (let i = 2; names.has(name); i++) name = user.name + " (" + i + ")";
-    const profile = previous?.profile ?? { id: randomUUID(), name, avatar: user.avatar };
+    const profile = previous?.profile ?? {
+      id: randomUUID(), avatar: user.avatar,
+      name: displayName(user.name, new Set(Array.from(peers.values(), peer => peer.profile.name))),
+    };
     const peer: Peer = previous ?? { profile, session, socket, expires, publicKey: "", host: null, track: null,
       hideTitle: false, alive: true, at: 0, requestedFiles: new Map(), reloadKey: randomBytes(32).toString("base64") };
     if (previous) {
@@ -247,6 +264,8 @@ export function attachRoom(server: Server) {
         peer.upload = undefined;
       }
     }
+    const meter = listeningMeter(session);
+    profile.level = listeningLevel(session.listenedMs);
     const logout = () => socket.close(4001, "Session ended");
     controller.signal.addEventListener("abort", logout, { once: true });
     peers.set(profile.id, peer);
@@ -288,6 +307,19 @@ export function attachRoom(server: Server) {
       let command: RoomCommand;
       try { command = JSON.parse(raw.toString()); } catch { return; }
       switch (command?.type) {
+        case "listening": {
+          const track = (peer.host ?? peer).track;
+          if (typeof command.active !== "boolean" || !meter(track?.id, command.active, command.position, now)) return;
+          saveListening();
+          const level = listeningLevel(session.listenedMs);
+          const promoted = level !== profile.level;
+          for (const tab of peers.values()) if (tab.session === session) {
+            tab.profile.level = level;
+            if (!promoted) send(tab, { type: "listening", ms: session.listenedMs });
+          }
+          if (promoted) announce();
+          break;
+        }
         case "key":
           if (!peer.publicKey && typeof command.publicKey === "string" && /^[A-Za-z0-9+/]{43}=$/.test(command.publicKey)) {
             peer.publicKey = command.publicKey;
@@ -555,6 +587,7 @@ export function attachRoom(server: Server) {
   heartbeat.unref();
   server.once("close", () => {
     closed = true;
+    unsubscribeNickname();
     clearInterval(broadcastTimer);
     clearInterval(heartbeat);
     for (const peer of peers.values()) {

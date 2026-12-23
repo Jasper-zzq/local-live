@@ -6,6 +6,8 @@ import { getRequestListener } from "@hono/node-server";
 import { WebSocket } from "ws";
 import { login, testPasscode } from "./session-helper.js";
 import { app } from "../server/app.js";
+import { getSession } from "../server/session.js";
+import { levelInterval } from "../shared/listening.js";
 import { attachRoom } from "../server/room.js";
 import { registerMedia } from "../server/media.js";
 import { createChatKeys } from "../src/chat-crypto.js";
@@ -51,6 +53,63 @@ const track: Broadcast = {
   offset: 0, hls: false, url: "local", hideTitle: false, hideLyrics: false,
   position: 13, playing: true, queue: ["歌名甲", "歌名乙"], queueStart: 0, index: 0, total: 2,
 };
+
+test("改昵称只更新当前登录的所有标签页，重名自动编号，演播厅和跟听连接保持不变", async t => {
+  const { connect, origin } = await fixture(t);
+  const host = await connect("主持人"), listener = await connect("小北");
+  const tab = await connect("", host.cookie);
+  const rename = (name: string, cookie = host.cookie) => fetch(origin + "/api/session/nickname", {
+    method: "POST", headers: { origin, cookie, "content-type": "application/json" },
+    body: JSON.stringify({ name, id: listener.me.id }),
+  });
+  assert.equal((await rename("改名", "")).status, 401);
+  for (const invalid of ["  ", "\u200b", "测试\n昵称", "字".repeat(21)])
+    assert.equal((await rename(invalid)).status, 400);
+  host.send({ type: "publish", track: { ...track, url: registerMedia("bilibili", { url: "https://example.org/a.mp3" }) } });
+  while (!(await listener.take("online")).users.some(user => user.title === track.title)) { /* wait for publish */ }
+  listener.send({ type: "join", hostId: host.me.id });
+  await listener.take("broadcast");
+  const reply = await rename(" 小北  ");
+  assert.equal(reply.status, 200);
+  assert.deepEqual((await reply.json()).user, { name: "小北", avatar: host.me.avatar });
+  for (const peer of [listener, host, tab]) {
+    let online = await peer.take("online");
+    while (!online.users.some(user => user.name === "小北 (3)")) online = await peer.take("online");
+    const users = online.users;
+    assert.equal(users.find(u => u.id === host.me.id)?.name, "小北 (2)");
+    assert.equal(users.find(u => u.id === tab.me.id)?.name, "小北 (3)");
+    assert.equal(users.find(u => u.id === listener.me.id)?.name, "小北");
+    assert.equal(users.find(u => u.id === listener.me.id)?.hostId, host.me.id);
+  }
+  host.send({ type: "clock", clock: { position: 51, playing: false } });
+  assert.equal((await listener.take("clock")).clock.position, 51);
+  assert.ok(listener.events.every(e => e.type !== "ended" && e.type !== "broadcast"));
+  assert.equal((await (await fetch(origin + "/api/session", { headers: { cookie: host.cookie } })).json()).user.name, "小北");
+});
+
+test("听众跟听升级时全员看到新等级，只有本人收到精确时长", async t => {
+  const { connect } = await fixture(t);
+  const host = await connect("主持人"), listener = await connect("听众");
+  const source = registerMedia("bilibili", { url: "https://example.org/level.mp3" });
+  host.send({ type: "publish", track: { ...track, url: source } });
+  while (!(await listener.take("online")).users.some(user => user.title === track.title)) { /* wait for publish */ }
+  listener.send({ type: "join", hostId: host.me.id });
+  await listener.take("broadcast");
+  getSession(listener.cookie)!.listenedMs = levelInterval - 1;
+  listener.send({ type: "listening", position: 13, active: true });
+  listener.send({ type: "key", publicKey: createChatKeys().publicKey });
+  while (!(await listener.take("online")).users.some(user => user.id === listener.me.id && user.publicKey)) { /* sample received */ }
+  await new Promise(resolve => setTimeout(resolve, 10));
+  listener.send({ type: "listening", position: 13.05, active: true });
+  for (const peer of [host, listener]) {
+    let online = await peer.take("online");
+    while (!online.users.some(user => user.id === listener.me.id && user.level === 2))
+      online = await peer.take("online");
+    assert.ok(online.users.every(user => !("listenedMs" in user)));
+    if (peer === listener) assert.ok(online.listenedMs >= levelInterval);
+    else assert.equal(online.listenedMs, 0);
+  }
+});
 
 test("仅接受同源房间连接，在线名单不含 IP，拒绝自己跟听和任意媒体地址", async (t) => {
   const { connect, url } = await fixture(t);

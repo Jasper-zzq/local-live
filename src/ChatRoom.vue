@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-vue-next";
 import { current, duration, following, formatTime, time } from "./player";
+import ListeningLevel from "./ListeningLevel.vue";
 import type { Room } from "./room";
 import RoomAvatar from "./RoomAvatar.vue";
 import TrackCover from "./TrackCover.vue";
@@ -210,7 +211,7 @@ function onKey(event: KeyboardEvent) {
     <div v-else-if="room.me" class="listen">
       <RoomAvatar :avatar="room.me.avatar" />
       <div>
-        <strong>{{ room.me.name }} · 我</strong
+        <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong
         ><small class="truncate">{{ room.self?.title || "播放后可邀请朋友跟听" }}</small>
       </div>
       <UiButton variant="subtle" size="xs" @click="$emit('studio')">演播厅</UiButton>
@@ -262,6 +263,7 @@ function onKey(event: KeyboardEvent) {
               <strong :class="{ mine: message.author.id === room.me?.id }">{{
                 message.author.name
               }}</strong>
+              <ListeningLevel :level="message.author.level" />
               <time>{{ clock.format(message.at) }}</time>
             </header>
             <SongRequestCard v-if="message.song" :id="message.id" :song="message.song"

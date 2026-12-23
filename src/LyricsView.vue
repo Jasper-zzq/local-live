@@ -81,7 +81,7 @@ watch(viewport, (el, _, cleanup) => {
   observer.observe(el);
   cleanup(() => observer.disconnect());
 }, { flush: "post" });
-watch(following, () => { settings.value = false; });
+watch(() => following.value?.id, () => { settings.value = false; });
 onBeforeUnmount(() => cancelAnimationFrame(frame));
 </script>
 

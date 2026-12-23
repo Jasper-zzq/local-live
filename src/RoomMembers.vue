@@ -21,6 +21,7 @@ import { library } from "./store";
 import type { Listener } from "../shared/room";
 import type { Room } from "./room";
 import RoomAvatar from "./RoomAvatar.vue";
+import ListeningLevel from "./ListeningLevel.vue";
 import TrackCover from "./TrackCover.vue";
 import { UiButton, UiTabs, UiSwitch, type TabItem } from "./ui";
 const props = defineProps<{ room: Room; studio: boolean }>();
@@ -75,7 +76,7 @@ function select(user: Listener) {
       <div v-if="room.me" class="identity">
         <RoomAvatar :avatar="room.me.avatar" />
         <div>
-          <strong>{{ room.me.name }} · 我</strong><small>{{ room.me.ip }}</small>
+          <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong><small>{{ room.me.ip }}</small>
         </div>
       </div>
       <p v-else class="muted">{{ room.status }}</p>
@@ -176,7 +177,7 @@ function select(user: Listener) {
           >
             <RoomAvatar :avatar="user.avatar" />
             <div>
-              <strong>{{ user.name }} <AudioLines v-if="user.playing" :size="14" /></strong
+              <strong>{{ user.name }} <ListeningLevel :level="user.level" /> <AudioLines v-if="user.playing" :size="14" /></strong
               ><small class="truncate">{{ description(user) }}</small>
             </div>
             <span>{{ following?.id === user.id ? "退出" : "加入" }}</span>
@@ -184,7 +185,7 @@ function select(user: Listener) {
           <div v-else class="identity member">
             <RoomAvatar :avatar="user.avatar" />
             <div>
-              <strong>{{ user.name }}</strong
+              <strong>{{ user.name }} <ListeningLevel :level="user.level" /></strong
               ><small>{{ description(user) }}</small>
             </div>
           </div>
