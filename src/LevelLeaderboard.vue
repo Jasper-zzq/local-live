@@ -138,7 +138,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
           title="点击前往设置修改头像或昵称"
           @click="emit('openSettings')"
         >
-          <RoomAvatar :avatar="props.me.avatar" :src="props.me.avatarUrl" :user="props.me" size="lg" />
+          <RoomAvatar :avatar="props.me.avatar" :src="props.me.avatarUrl" :user="props.me" :previewable="false" size="lg" />
           <div class="my-identity">
             <div class="my-name-line">
               <strong class="truncate">{{ props.me.name }}</strong>

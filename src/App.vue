@@ -41,7 +41,6 @@ import {
   ThumbsUp,
   Trophy,
   Camera,
-  Dices,
   KeyRound,
   Zap,
   Sparkles,
@@ -665,24 +664,6 @@ async function selectPresetAvatar(avatarId: number) {
     notify("已切换预置头像");
   } catch (err) {
     notify((err as Error).message || "头像切换失败");
-  } finally {
-    avatarSaving.value = false;
-  }
-}
-
-async function pickRandomAvatar() {
-  if (!room.me || avatarSaving.value) return;
-  avatarSaving.value = true;
-  try {
-    const res = await api<{ user: { name: string; avatar: number; avatarUrl?: string } }>("session/avatar", {
-      random: true,
-    });
-    if (room.me && res.user) {
-      room.me = { ...room.me, avatar: res.user.avatar, avatarUrl: res.user.avatarUrl };
-    }
-    notify("已随机更换头像");
-  } catch (err) {
-    notify((err as Error).message || "随机头像更换失败");
   } finally {
     avatarSaving.value = false;
   }
@@ -2061,7 +2042,7 @@ watch(playbackError, (value) => {
           title="点击前往个人设置与头像管理"
           @click="navigate('settings')"
         >
-          <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="md" />
+          <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" :previewable="false" size="md" />
           <span class="profile-card__body">
             <span class="profile-card__top">
               <strong class="truncate">{{ room.me.name }}</strong>
@@ -2526,9 +2507,6 @@ watch(playbackError, (value) => {
                     @click="room.me && openAvatarLightbox(room.me, room.me.avatarUrl)"
                   >
                     查看大图
-                  </UiButton>
-                  <UiButton size="xs" :disabled="!room.me || avatarSaving" @click="pickRandomAvatar">
-                    <Dices :size="13" />随机头像
                   </UiButton>
                   <UiButton
                     size="xs"
@@ -3169,7 +3147,7 @@ watch(playbackError, (value) => {
               title="点击前往设置修改头像或昵称"
               @click="navigate('settings')"
             >
-              <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="lg" />
+              <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" :previewable="false" size="lg" />
               <span class="hub-profile-card__main">
                 <span class="hub-profile-card__top">
                   <strong class="truncate">{{ room.me.name }}</strong>
