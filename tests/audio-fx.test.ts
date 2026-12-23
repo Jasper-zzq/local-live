@@ -47,9 +47,39 @@ class FakeCompressorNode extends FakeNode {
   release = new FakeParam();
 }
 
+class FakeWaveShaperNode extends FakeNode {
+  curve: Float32Array | null = null;
+  oversample = "none";
+}
+
+class FakeOscillatorNode extends FakeNode {
+  type = "sine";
+  frequency = new FakeParam();
+  periodicWave: unknown = null;
+  started = false;
+  setPeriodicWave(wave: unknown) {
+    this.periodicWave = wave;
+  }
+  start() {
+    this.started = true;
+  }
+}
+
+class FakePannerNode extends FakeNode {
+  panningModel = "HRTF";
+  distanceModel = "inverse";
+  refDistance = 1;
+  rolloffFactor = 1;
+  positionX = new FakeParam();
+  positionY = new FakeParam();
+  positionZ = new FakeParam();
+}
+
 let createdContexts = 0;
 let closedContexts = 0;
 let createdBuffers = 0;
+let lastPanner: FakePannerNode | null = null;
+const oscillators: FakeOscillatorNode[] = [];
 
 class FakeAudioContext {
   sampleRate = 48000;
@@ -83,6 +113,21 @@ class FakeAudioContext {
   createDynamicsCompressor() {
     return new FakeCompressorNode();
   }
+  createWaveShaper() {
+    return new FakeWaveShaperNode();
+  }
+  createOscillator() {
+    const osc = new FakeOscillatorNode();
+    oscillators.push(osc);
+    return osc;
+  }
+  createPeriodicWave(real: Float32Array, imag: Float32Array) {
+    return { real, imag };
+  }
+  createPanner() {
+    lastPanner = new FakePannerNode();
+    return lastPanner;
+  }
   createBuffer(channels: number, length: number, sampleRate: number) {
     createdBuffers++;
     const chData = Array.from({ length: channels }, () => new Float32Array(length));
@@ -108,6 +153,7 @@ const {
   SPATIAL_PRESETS,
   audioFxActive,
   audioFxIntensity,
+  audioFxOrbitSpeed,
   audioFxPreset,
   audioFxSupported,
   bindAudioFx,
@@ -117,89 +163,117 @@ const {
   normalizePresetId,
   resetSpatialFx,
   selectSpatialPreset,
+  setOrbitSpeed,
   setSpatialIntensity,
 } = await import("../src/audio-fx.js");
 
-test("computeSpatialParams 精确区分原声直通、3D 环绕、现场、音乐厅与护耳交叉馈送声学特征", () => {
+test("computeSpatialParams 精准求解鲸云级 7 大音效与旧预设平滑迁移", () => {
   assert.equal(audioFxSupported, true);
-  assert.equal(SPATIAL_PRESETS.length, 5);
+  assert.equal(SPATIAL_PRESETS.length, 8);
   assert.equal(normalizePresetId("unknown"), "off");
+  assert.equal(normalizePresetId("livehouse"), "concert");
+  assert.equal(normalizePresetId("hall"), "concert");
   assert.equal(clampFxIntensity(150), 100);
   assert.equal(clampFxIntensity(2), 10);
 
   const bypass = computeSpatialParams("off", 80);
   assert.equal(bypass.bypass, true);
-  assert.equal(bypass.sideGain, 0);
+  assert.equal(bypass.orbitMix, 0);
   assert.equal(bypass.reverbSendGain, 0);
-  assert.equal(bypass.outputTrim, 1);
 
-  const surroundLow = computeSpatialParams("surround3d", 30);
-  const surroundHigh = computeSpatialParams("surround3d", 90);
-  assert.equal(surroundHigh.bypass, false);
-  assert.ok(surroundHigh.sideGain > surroundLow.sideGain);
-  assert.ok(surroundHigh.airShelfDb > surroundLow.airShelfDb);
-  assert.ok(surroundHigh.outputTrim <= 1);
+  // 1. 3D 脑放环绕：启用 HRTF 360° 轨迹半径、低频锚定与穹顶混响，支持慢/标/快三档转速
+  const orbitSlow = computeSpatialParams("surround3d", 80, "slow");
+  const orbitFast = computeSpatialParams("surround3d", 80, "fast");
+  assert.ok(orbitSlow.orbitMix > 0.9);
+  assert.ok(orbitSlow.orbitRadiusX > 2);
+  assert.ok(orbitFast.orbitHz > orbitSlow.orbitHz);
+  assert.equal(orbitSlow.reverbKind, "dome");
 
-  const hall = computeSpatialParams("hall", 70);
-  const live = computeSpatialParams("livehouse", 70);
-  assert.ok(hall.reverbSendGain > live.reverbSendGain);
-  assert.equal(hall.reverbKind, "hall");
-  assert.equal(live.reverbKind, "livehouse");
+  // 2. 全景宽声场：不旋转（orbitMix = 0），大幅提升 M/S 侧声道与单声道伪立体声展宽
+  const panoramic = computeSpatialParams("panoramic", 80);
+  assert.equal(panoramic.orbitMix, 0);
+  assert.ok(panoramic.sideGain > 0.7);
+  assert.ok(panoramic.pseudoStereoGain > 0.25);
+  assert.equal(panoramic.reverbKind, "cinema");
 
-  const earcare = computeSpatialParams("earcare", 75);
-  assert.equal(earcare.sideGain, 0);
-  assert.equal(earcare.reverbKind, "none");
-  assert.ok(earcare.crossGain > 0);
-  assert.ok(earcare.airShelfDb < 0);
-  assert.ok(earcare.presenceDb < 0);
+  // 3. 超重低音：强力低频架式增益 + 谐波低音激励 + 中低频去浑浊削减
+  const bass = computeSpatialParams("superbass", 80);
+  assert.ok(bass.subBassDb > 8);
+  assert.ok(bass.bassDriveGain > 0.35);
+  assert.ok(bass.mudCutDb < -2);
+
+  // 4. 万人演唱会：高混响发送量 + 干声后退营造场馆纵深
+  const concert = computeSpatialParams("concert", 80);
+  assert.equal(concert.reverbKind, "stadium");
+  assert.ok(concert.reverbSendGain > 0.6);
+  assert.ok(concert.dryChannelGain < 0.8);
+
+  // 5. 清澈人声：削减伴奏浑浊度 + 强力抬升 2.5kHz 人声频段与高频气息感
+  const vocal = computeSpatialParams("vocal", 80);
+  assert.ok(vocal.vocalPresenceDb > 5.5);
+  assert.ok(vocal.airShelfDb > 5);
+  assert.ok(vocal.mudCutDb < -3.5);
+  assert.equal(vocal.reverbKind, "vocalPlate");
+
+  // 6. 复古黑胶：电子管谐波染色 + 模拟唱头高频滚降 + 唱盘微颤
+  const vinyl = computeSpatialParams("vinyl", 80);
+  assert.ok(vinyl.tubeDriveMix > 0.35);
+  assert.ok(vinyl.lowpassCutoffHz < 7000);
+  assert.ok(vinyl.wowDepthSec > 0);
+
+  // 7. 护耳模式：强交叉馈送 + 刺耳高频衰减
+  const earcare = computeSpatialParams("earcare", 80);
+  assert.ok(earcare.crossGain > 0.3);
+  assert.ok(earcare.airShelfDb < -4);
 });
 
-test("原声直通零开销惰性挂载，开启空间预设按需合成并缓存脉冲响应，切回原声彻底旁路", () => {
+test("原生音频图惰性初始化、360° 正交振荡器 HRTF 环绕驱动、脉冲缓存与原声旁路", () => {
   createdContexts = 0;
   closedContexts = 0;
   createdBuffers = 0;
+  oscillators.length = 0;
+  lastPanner = null as FakePannerNode | null;
 
-  const listeners = new Map<string, Set<() => void>>();
   const fakeMedia = {
     paused: false,
-    addEventListener(evt: string, fn: () => void) {
-      if (!listeners.has(evt)) listeners.set(evt, new Set());
-      listeners.get(evt)!.add(fn);
-    },
-    removeEventListener(evt: string, fn: () => void) {
-      listeners.get(evt)?.delete(fn);
-    },
+    addEventListener() {},
+    removeEventListener() {},
   } as unknown as HTMLMediaElement;
 
   resetSpatialFx();
   bindAudioFx(fakeMedia);
-  // 默认 off 原声直通时不创建任何 AudioContext
   assert.equal(createdContexts, 0);
-  assert.equal(audioFxActive.value, false);
 
-  // 切换到 3D 环绕：仅创建 1 个 AudioContext 和 1 份立体声脉冲缓存
+  // 开启 3D 脑放环绕：构建 HRTF Panner + 正交双 LFO + 穹顶脉冲缓存
   selectSpatialPreset("surround3d");
   assert.equal(createdContexts, 1);
   assert.equal(createdBuffers, 1);
-  assert.equal(audioFxActive.value, true);
+  const panner = lastPanner as FakePannerNode | null;
+  assert.ok(panner);
+  assert.equal(panner.panningModel, "HRTF");
+  assert.ok(oscillators.length >= 3); // wowLfo + lfoCos + lfoSin
 
-  // 调节强度不会重复重建 AudioContext 或 IR Buffer
-  setSpatialIntensity(85);
-  assert.equal(audioFxIntensity.value, 85);
-  assert.equal(createdContexts, 1);
-  assert.equal(createdBuffers, 1);
+  setOrbitSpeed("fast");
+  assert.equal(audioFxOrbitSpeed.value, "fast");
+  setSpatialIntensity(90);
+  assert.equal(audioFxIntensity.value, 90);
 
-  // 切换到音乐厅生成音乐厅 IR，再次切回 3D 环绕直接命中缓存不重复合成
-  selectSpatialPreset("hall");
+  // 切换演唱会、人声、全景声分别按需缓存各自的立体声 IR，重复切换不重新生成
+  selectSpatialPreset("concert");
   assert.equal(createdBuffers, 2);
-  selectSpatialPreset("surround3d");
-  assert.equal(createdBuffers, 2);
+  selectSpatialPreset("vocal");
+  assert.equal(createdBuffers, 3);
+  selectSpatialPreset("panoramic");
+  assert.equal(createdBuffers, 4);
+  selectSpatialPreset("concert");
+  assert.equal(createdBuffers, 4);
 
-  // 护耳模式无需混响卷积，不生成新 IR
-  selectSpatialPreset("earcare");
-  assert.equal(createdBuffers, 2);
+  // 超重低音与黑胶无需新增 IR
+  selectSpatialPreset("superbass");
+  selectSpatialPreset("vinyl");
+  assert.equal(createdBuffers, 4);
 
-  // 切回原声直通保持单实例旁路，销毁时正常关闭上下文
+  // 切回原声直通
   resetSpatialFx();
   assert.equal(audioFxPreset.value, "off");
   assert.equal(audioFxActive.value, false);
