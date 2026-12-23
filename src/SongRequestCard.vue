@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref } from "vue";
 import { AudioLines, Headphones, LoaderCircle, Music2, Play, ThumbsDown, ThumbsUp } from "lucide-vue-next";
 import { current, following, loading, playing } from "./player";
+import { displayTitle } from "./presentation";
 import type { SongCard, SongVote } from "../shared/room";
 import { UiButton } from "./ui";
 
@@ -18,7 +19,7 @@ const choices = [
 <template>
   <section class="song-card" aria-label="点歌卡片">
     <small><Music2 :size="14" />{{ recipient ? "向你点歌" : "给 " + song.hostName + " 点歌" }}</small>
-    <strong>{{ concealed ? "歌名已隐藏" : song.title }}</strong>
+    <strong :title="concealed ? undefined : song.title">{{ concealed ? "歌名已隐藏" : displayTitle(song.title) }}</strong>
     <span v-if="!concealed">{{ song.artist && song.artist !== song.source ? song.artist + " · " + song.source : song.source }}</span>
     <div class="votes" role="group" aria-label="为这首歌投票">
       <button v-for="option in choices" :key="option.value" type="button" class="vote-btn"

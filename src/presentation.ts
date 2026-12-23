@@ -2,6 +2,9 @@ import { ListOrdered, Repeat, Repeat1, Shuffle } from "lucide-vue-next";
 import { ref } from "vue";
 import type { Track } from "./types";
 import { formatTime } from "./player";
+import { compactSongTitle } from "../shared/title";
+
+export { compactSongTitle as displayTitle };
 
 export const modeLabels = {
   sequence: "顺序播放",

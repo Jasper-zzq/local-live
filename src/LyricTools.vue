@@ -25,6 +25,7 @@ import LyricResults from "./LyricResults.vue";
 import { lyricSources } from "../shared/lyric-sources";
 import { selectedLyricSources, setLyricSources } from "./lyric-preferences";
 import { trackKey } from "./library";
+import { displayTitle } from "./presentation";
 import { UiButton, UiCheckbox } from "./ui";
 defineProps<{ compact?: boolean }>();
 const emit = defineEmits<{ applied: [] }>();
@@ -142,7 +143,7 @@ function adjust(value: number) {
     </div>
     <div v-if="lyric || currentLyricBinding" class="lyric-binding-actions association">
       <span v-if="currentLyricBinding">
-        {{ currentLyricBinding.automatic ? "已自动关联" : "已关联" }}「{{ currentLyricBinding.title }}」 · {{ lyricSourceNames[currentLyricBinding.source] || "原音源" }}
+        {{ currentLyricBinding.automatic ? "已自动关联" : "已关联" }}「{{ displayTitle(currentLyricBinding.title) }}」 · {{ lyricSourceNames[currentLyricBinding.source] || "原音源" }}
       </span>
       <UiButton
         v-if="lyric"
@@ -195,7 +196,7 @@ function adjust(value: number) {
       </form>
       <p v-if="panelError" class="lyric-match-note" role="alert">{{ panelError }}</p>
       <p v-if="lyricCandidates.length" class="lyric-match-note" role="status">
-        {{ lyricCandidates.length }} 个版本 · 点歌名预览，关联到「{{ current.title }}」
+        {{ lyricCandidates.length }} 个版本 · 点歌名预览，关联到「{{ displayTitle(current.title) }}」
       </p>
       <LyricResults v-if="lyricCandidates.length" :items="lyricCandidates" @applied="emit('applied')" />
       <details v-if="lyricFailures.length" :open="!lyricCandidates.length" class="lyric-match-note">

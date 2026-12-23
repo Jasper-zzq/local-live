@@ -15,7 +15,7 @@ import {
 import { checkingLike, liked, toggleLike } from "./store";
 import { current, following, loading, playbackError, queueNext } from "./player";
 import { trackKey } from "./library";
-import { trackLength } from "./presentation";
+import { trackLength, displayTitle } from "./presentation";
 import { matchedStream } from "./stream-quality";
 import TrackCover from "./TrackCover.vue";
 import type { Track } from "./types";
@@ -69,12 +69,12 @@ function select(event: MouseEvent, track: Track) {
 
 <template>
   <div v-if="following" class="request-hint">
-    <Music2 :size="15" /><span>{{ requesting ? "正在发送「" + requesting + "」" : "给 " + following.name + " 点歌，全群可见" }}</span>
+    <Music2 :size="15" /><span>{{ requesting ? "正在发送「" + displayTitle(requesting) + "」" : "给 " + following.name + " 点歌，全群可见" }}</span>
   </div>
   <div class="track-table" role="list" aria-label="歌曲列表">
     <div class="track-row table-head" aria-hidden="true">
       <span>歌曲</span><span class="album-col">专辑</span><span class="source-cell">来源</span
-      ><span class="time-col">时长</span>
+      ><span class="time-col">时长</span><span></span>
     </div>
     <div
       v-for="(track, index) in props.tracks"
@@ -96,7 +96,7 @@ function select(event: MouseEvent, track: Track) {
         </span>
         <TrackCover :track="track" />
         <span class="song-copy">
-          <strong class="song-name truncate" :title="track.title">{{ track.title }}</strong>
+          <strong class="song-name truncate" :title="track.title">{{ displayTitle(track.title) }}</strong>
           <small v-if="active(track) && playbackError" class="loved truncate" :title="playbackError"
             >播放失败 · 点击重试</small
           >
@@ -157,7 +157,7 @@ function select(event: MouseEvent, track: Track) {
   </div>
   <dialog ref="menu" class="track-options" aria-label="歌曲操作" @click.self="menu?.close()">
     <div v-if="selected">
-      <strong>{{ selected.title }}</strong>
+      <strong :title="selected.title">{{ displayTitle(selected.title) }}</strong>
       <small
         >{{ selected.artist }} · {{ sourceLabel(selected.source) }} · {{ trackLength(selected) }}</small
       >
@@ -224,8 +224,19 @@ function select(event: MouseEvent, track: Track) {
   gap: 12px;
   text-align: left;
   justify-content: start;
-  background: none;
+  background: transparent;
   min-width: 0;
+}
+.track-title:hover:not(:disabled) {
+  background: transparent;
+}
+.track-title:focus-visible {
+  outline: none;
+}
+.track-row:has(.track-title:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: rgba(255, 255, 255, 0.052);
 }
 .row-index {
   width: 22px;
@@ -352,7 +363,7 @@ function select(event: MouseEvent, track: Track) {
   .track-row {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
-    padding: 4px 2px;
+    padding: 4px 6px;
     min-height: 58px;
   }
   .table-head,
@@ -383,7 +394,7 @@ function select(event: MouseEvent, track: Track) {
   .track-row {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
-    padding: 4px 2px;
+    padding: 4px 6px;
     min-height: 58px;
   }
   .table-head,

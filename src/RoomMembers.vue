@@ -18,6 +18,7 @@ import {
 } from "./player";
 import { studioQueueLimit } from "../shared/studio";
 import { library } from "./store";
+import { displayTitle } from "./presentation";
 import type { Listener } from "../shared/room";
 import type { Room } from "./room";
 import RoomAvatar from "./RoomAvatar.vue";
@@ -39,13 +40,13 @@ const members = computed(() =>
   props.studio ? props.room.others.filter((u) => u.hostId === props.room.me?.id) : props.room.others,
 );
 function description(user: Listener) {
-  if (user.unattended) return "无人值守 · " + (user.hideTitle ? "歌名已隐藏" : user.title);
+  if (user.unattended) return "无人值守 · " + (user.hideTitle ? "歌名已隐藏" : displayTitle(user.title));
   if (user.hostId)
     return "跟听 " + (props.room.users.find((item) => item.id === user.hostId)?.name || "");
   if (!user.title) return "在线";
   if (user.uploading) return "正在上传音频";
   if (user.hideTitle) return user.playing ? "正在播放" : "已暂停";
-  return (user.playing ? "" : "已暂停 · ") + user.title;
+  return (user.playing ? "" : "已暂停 · ") + displayTitle(user.title);
 }
 function select(user: Listener) {
   if (user.id === following.value?.id) props.room.leave();
@@ -89,7 +90,7 @@ function select(user: Listener) {
           <TrackCover class="studio-cover" :track="current" />
           <div class="session">
             <div>
-              <h2 class="truncate">{{ current.title }}</h2>
+              <h2 class="truncate" :title="current.title">{{ displayTitle(current.title) }}</h2>
               <small>{{ current.artist }}</small>
             </div>
             <small>{{ room.self?.listeners || 0 }} 人跟听</small>
@@ -118,7 +119,7 @@ function select(user: Listener) {
               :aria-label="onAir ? '演播厅暂停' : '演播厅播放'"
               @click="toggleStudio"
             >
-              <component :is="onAir ? Pause : Play" :size="22" fill="currentColor" />
+              <component :is="onAir ? Pause : Play" :size="22" fill="currentColor" :class="{ 'play-nudge': !onAir }" />
             </button>
             <UiButton variant="icon" size="md" aria-label="演播厅下一首" @click="next(false)">
               <SkipForward fill="currentColor" :size="19" />
@@ -131,7 +132,7 @@ function select(user: Listener) {
         </p>
         <p v-else-if="room.self?.uploading">正在上传当前音频…</p>
         <p v-else-if="room.self?.title">
-          {{ room.self.playing ? "正在共享" : "已暂停" }} · {{ current?.title }}
+          {{ room.self.playing ? "正在共享" : "已暂停" }} · {{ displayTitle(current?.title) }}
         </p>
         <p v-else>播放后自动共享，包含本地音频</p>
         <div class="privacy">
@@ -291,6 +292,9 @@ button.member:hover {
   background: #f2f0ec;
   color: #191a1d;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.studio-play .play-nudge {
+  transform: translateX(1px);
 }
 .studio-play:hover {
   background: #fff;

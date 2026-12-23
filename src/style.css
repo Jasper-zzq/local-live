@@ -43,7 +43,7 @@ select,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
-button {
+:where(button) {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -63,17 +63,14 @@ button {
     box-shadow 150ms var(--ease-out),
     transform 130ms var(--ease-out);
 }
-button:hover:not(:disabled) {
+:where(button:hover:not(:disabled)) {
   background: var(--surface-hover);
 }
-button:disabled {
+:where(button:disabled) {
   opacity: 0.44;
   cursor: not-allowed;
 }
-button:focus-visible,
-a:focus-visible,
-select:focus-visible,
-summary:focus-visible {
+:where(button, a, select, summary):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -81,8 +78,7 @@ a {
   color: inherit;
   text-decoration: none;
 }
-input,
-select {
+:where(input:not([type="range"]):not([type="checkbox"]), select) {
   background: rgba(255, 255, 255, 0.045);
   color: var(--fg);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -95,20 +91,18 @@ select {
     background-color 150ms var(--ease-out),
     box-shadow 150ms var(--ease-out);
 }
-input:not([type="range"]):not([type="checkbox"]):hover:not(:disabled),
-textarea:hover:not(:disabled) {
+:where(input:not([type="range"]):not([type="checkbox"]), textarea):hover:not(:disabled) {
   border-color: rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.065);
 }
-input:not([type="range"]):not([type="checkbox"]):focus-visible,
-textarea:focus-visible {
+:where(input:not([type="range"]):not([type="checkbox"]), textarea):focus-visible {
   outline: none;
   border-color: var(--accent);
   background: rgba(255, 255, 255, 0.075);
   box-shadow: 0 0 0 3px rgba(242, 87, 73, 0.17);
 }
 input::placeholder {
-  color: #828896;
+  color: #878e9d;
 }
 input[type="range"] {
   padding: 0;
@@ -234,9 +228,6 @@ h1 small {
   letter-spacing: 0;
   color: var(--muted);
   margin-left: 12px;
-}
-button {
-  border-radius: var(--radius-md);
 }
 textarea {
   color: inherit;
@@ -509,7 +500,8 @@ dialog {
 .sidebar-bottom > button.active {
   color: #faf8f4;
   font-weight: 560;
-  background: rgba(255, 255, 255, 0.085);
+  background: linear-gradient(90deg, rgba(242, 87, 73, 0.14) 0%, rgba(255, 255, 255, 0.055) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .sidebar nav button.active > svg,
 .sidebar-bottom > button.active > svg {
@@ -524,16 +516,18 @@ dialog {
   bottom: 10px;
   border-radius: 99px;
   background: var(--accent);
+  box-shadow: 0 0 10px rgba(242, 87, 73, 0.55);
 }
 .nav-heading {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
-  margin: 24px 8px 8px 12px;
+  margin: 22px 8px 8px 12px;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .playlists button span {
   min-width: 0;
@@ -626,62 +620,92 @@ dialog {
 .topbar {
   position: relative;
   z-index: 2;
-  gap: 12px;
+  gap: 10px;
   padding: 0 var(--gutter);
-  background: rgba(18, 21, 28, 0.68);
-  backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(16, 19, 26, 0.72);
+  backdrop-filter: blur(22px) saturate(145%);
 }
 .history-buttons {
   gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.038);
+  border: 1px solid rgba(255, 255, 255, 0.07);
 }
-.history-buttons button {
-  padding: 6px;
+.history-buttons .ui-btn--icon.ui-btn--md {
+  width: 32px;
+  min-height: 32px;
+  border-radius: 50%;
+}
+.history-buttons .ui-btn:disabled {
+  opacity: 0.28;
 }
 .search-box {
   flex: 1;
-  max-width: 560px;
+  max-width: 540px;
   min-width: 0;
+  height: 40px;
   gap: 6px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  background: rgba(255, 255, 255, 0.052);
+  border: 1px solid rgba(255, 255, 255, 0.095);
   border-radius: 999px;
-  padding: 0 10px;
+  padding: 0 6px 0 8px;
   color: #a6acb8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 2px 10px rgba(0, 0, 0, 0.14);
   transition:
     border-color 160ms var(--ease-out),
     background-color 160ms var(--ease-out),
     box-shadow 160ms var(--ease-out);
 }
 .search-box:hover {
-  background: rgba(255, 255, 255, 0.075);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.072);
+  border-color: rgba(255, 255, 255, 0.155);
 }
-.search-box input {
+.search-box input,
+.search-box input:hover,
+.search-box input:focus-visible {
   flex: 1;
   width: 100%;
+  height: 100%;
   font-size: 13.5px;
-  padding: 0;
-  border: 0;
-  background: none;
-  outline: none;
+  color: var(--fg);
+  padding: 0 2px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  outline: none !important;
   box-shadow: none !important;
-  height: 36px;
 }
 .search-box:focus-within {
-  border-color: rgba(242, 87, 73, 0.65);
-  background: rgba(255, 255, 255, 0.09);
-  box-shadow: 0 0 0 3px rgba(242, 87, 73, 0.16);
+  border-color: rgba(242, 87, 73, 0.62);
+  background: rgba(255, 255, 255, 0.084);
+  box-shadow:
+    0 0 0 3px rgba(242, 87, 73, 0.15),
+    0 8px 22px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 .search-box button {
+  flex: none;
+  width: 28px;
+  height: 28px;
   border: 0;
   background: transparent;
-  padding: 5px;
-  border-radius: var(--radius-sm);
-  color: #aeb3ba;
+  padding: 0;
+  border-radius: 50%;
+  color: #9ea5b3;
+}
+.search-box button[type="button"] {
+  background: rgba(255, 255, 255, 0.07);
+  color: #cfd3dc;
 }
 .search-box button:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.13);
   color: #fff;
+}
+.search-box:focus-within button[type="submit"] {
+  color: var(--highlight);
 }
 .topbar .chat-toggle {
   margin-left: auto;
@@ -874,17 +898,22 @@ dialog {
   gap: 14px;
 }
 .hub-card {
+  --card-tint: rgba(242, 87, 73, 0.14);
   position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 18px 18px;
+  padding: 18px;
   border-radius: 16px;
   text-align: left;
   justify-content: flex-start;
-  background: rgba(255, 255, 255, 0.038);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background:
+    radial-gradient(circle at 0% 0%, var(--card-tint), transparent 64%),
+    rgba(255, 255, 255, 0.036);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
   transition:
     transform 200ms var(--ease-out),
@@ -892,13 +921,27 @@ dialog {
     background-color 200ms var(--ease-out),
     box-shadow 220ms var(--ease-out);
 }
+.hub-card--coral {
+  --card-tint: rgba(242, 87, 73, 0.15);
+}
+.hub-card--amber {
+  --card-tint: rgba(245, 158, 66, 0.14);
+}
+.hub-card--rose {
+  --card-tint: rgba(240, 82, 122, 0.15);
+}
+.hub-card--indigo {
+  --card-tint: rgba(97, 116, 244, 0.16);
+}
 .hub-card:hover:not(:disabled) {
   transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.062);
-  border-color: rgba(255, 255, 255, 0.14);
+  background:
+    radial-gradient(circle at 0% 0%, var(--card-tint), transparent 72%),
+    rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.155);
   box-shadow:
-    0 14px 30px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    0 14px 32px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .hub-card:active:not(:disabled) {
   transform: scale(0.985);
@@ -1383,23 +1426,32 @@ dialog {
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transform: translateY(6px) scale(0.92);
 }
+.card-play svg,
+.quick-track__play svg {
+  transform: translateX(0.75px);
+}
 .result-card strong {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 550;
-  line-height: 1.7;
+  font-size: 13.5px;
+  font-weight: 570;
+  line-height: 1.45;
+  color: #f2f1ed;
+  transition: color 150ms ease;
 }
 .result-card > span {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
-  margin-top: 5px;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .result-card:hover strong {
-  color: var(--accent);
+  color: var(--highlight);
 }
 .empty-state {
   min-height: 320px;
@@ -1543,13 +1595,16 @@ dialog label {
   align-items: center;
   gap: 10px;
   z-index: 50;
-  padding: 10px 14px;
-  background: #25282e;
+  padding: 8px 8px 8px 16px;
+  background: rgba(24, 28, 38, 0.92);
+  backdrop-filter: blur(22px) saturate(150%);
   color: #f3f2ee;
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 13px;
   border-radius: 999px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   animation: toast-in 180ms var(--ease-out);
 }
 .toast > svg {
@@ -1564,16 +1619,20 @@ dialog label {
 .toast .icon-button,
 .toast .ui-btn {
   pointer-events: auto;
+  border-radius: 50%;
 }
 dialog {
-  background: #212327;
+  background: rgba(22, 25, 34, 0.94);
+  backdrop-filter: blur(28px) saturate(150%);
   color: var(--fg);
-  border: 1px solid #3f434a;
-  border-radius: var(--radius-xl);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 20px;
   max-width: calc(100vw - 32px);
   width: 436px;
   padding: 24px;
-  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.62);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 dialog::backdrop {
   background: rgba(8, 9, 12, 0.72);
@@ -1710,18 +1769,21 @@ dialog .muted {
 }
 .parallel-errors {
   margin-bottom: 18px;
-  background: #302521;
-  padding: 10px 12px;
-  border: 1px solid #694034;
-  border-radius: 3px;
+  background: rgba(242, 87, 73, 0.09);
+  padding: 12px 14px;
+  border: 1px solid rgba(242, 87, 73, 0.28);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .parallel-errors > div {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #f5b9ab;
-  font-size: 11px;
-  line-height: 1.7;
+  color: #f9c1b5;
+  font-size: 12px;
+  line-height: 1.6;
 }
 .parallel-errors span {
   flex: 1;
@@ -1761,27 +1823,43 @@ dialog .muted {
 .source-manager-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
-  color: var(--muted);
-  font-size: 12px;
+  margin-bottom: 16px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: var(--metal);
+  font-size: 12.5px;
 }
 .source-manager-toolbar > span {
   margin-right: auto;
+  font-weight: 550;
 }
 .source-manager-toolbar button {
   padding: 6px 9px;
   font-size: 11px;
 }
 .provider-row {
-  border-top: 1px solid var(--line);
-  padding: 21px 0;
+  padding: 16px 18px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.026);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition:
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
+}
+.provider-row:hover {
+  background: rgba(255, 255, 255, 0.042);
+  border-color: rgba(255, 255, 255, 0.115);
 }
 .provider-main {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .provider-select {
   display: flex;
@@ -1797,19 +1875,33 @@ dialog .muted {
 }
 .provider-select strong {
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 600;
+  color: #f3f2ee;
 }
 .provider-state {
-  color: #b9c9bc;
-  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  font-size: 11px;
+  font-weight: 560;
   white-space: nowrap;
 }
-.provider-state.bad,
+.provider-state.bad {
+  color: #fecaca;
+  background: rgba(242, 87, 73, 0.14);
+  border-color: rgba(242, 87, 73, 0.32);
+}
 .provider-activities .bad {
-  color: #ecab9c;
+  color: #f5aba0;
 }
 .provider-state.pending {
-  color: #e4d6af;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.28);
 }
 .provider-actions {
   margin-left: auto;
@@ -2109,13 +2201,13 @@ dialog .muted {
 .lyric-paste-form textarea {
   width: 100%;
   resize: vertical;
-  padding: 10px;
+  padding: 11px 13px;
   color: inherit;
   font: inherit;
-  line-height: 1.6;
-  background: #202224;
-  border: 1px solid #44474a;
-  border-radius: 3px;
+  line-height: 1.65;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: var(--radius-md);
 }
 .lyric-paste-form textarea:focus-visible {
   outline: 2px solid var(--accent);
@@ -2294,14 +2386,19 @@ dialog .muted {
 .list-toolbar > button {
   padding: 9px 12px;
 }
+.recent {
+  margin-bottom: 22px;
+}
 .recent header {
   display: flex;
   gap: 8px;
   align-items: center;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--metal);
-  margin-bottom: 9px;
+  margin-bottom: 10px;
 }
-.recent .text-button {
+.recent header > .ui-btn {
   margin-left: auto;
 }
 .recent > button {
@@ -2311,18 +2408,8 @@ dialog .muted {
   margin: 0 8px 6px 0;
 }
 .result-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
   align-items: start;
-}
-.result-card strong {
-  font-size: 14px;
-}
-.result-card > span,
-.resource-origin .origin-name {
-  font-size: 12px;
-}
-.result-art {
-  border-radius: var(--radius-lg);
 }
 .card-play {
   opacity: 0;
@@ -2384,7 +2471,6 @@ dialog .muted {
 }
 .provider-actions button,
 .provider-meta,
-.provider-state,
 .provider-activities > div,
 .provider-config label,
 .provider-config-needed,
@@ -2398,9 +2484,6 @@ dialog .muted {
 .provider-config label {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.provider-row {
-  padding: 16px 0;
 }
 .provider-config input {
   width: 100%;
@@ -2569,8 +2652,14 @@ dialog input {
   .topbar .icon-button {
     min-height: 38px;
   }
-  .history-buttons button {
-    padding: 4px;
+  .history-buttons {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .history-buttons .ui-btn--icon.ui-btn--md {
+    width: 34px;
+    min-height: 34px;
   }
   .history-buttons button:disabled,
   .history-buttons .ui-btn:disabled {
@@ -2578,8 +2667,8 @@ dialog input {
   }
   .search-box {
     height: 36px;
-    padding: 0 9px;
-    gap: 5px;
+    padding: 0 5px 0 7px;
+    gap: 4px;
   }
   .topbar .chat-toggle,
   .topbar .chat-toggle.ui-btn {

@@ -8,6 +8,7 @@ import {
   time, togglePlay,
 } from "./player";
 import { library, notify } from "./store";
+import { displayTitle } from "./presentation";
 import styles from "./desktop-lyrics.css?inline";
 import { UiButton } from "./ui";
 
@@ -67,7 +68,7 @@ onBeforeUnmount(() => {
 const hidden = computed(() => following.value && roomTrack.value?.hideLyrics);
 const title = computed(() => {
   if (following.value && roomTrack.value?.hideTitle) return "歌名已隐藏";
-  return current.value?.title || (following.value ? "等待房主播放" : "Music Web");
+  return current.value ? displayTitle(current.value.title) : following.value ? "等待房主播放" : "Music Web";
 });
 const status = computed(() => {
   if (following.value) return "跟听 · " + following.value.name;

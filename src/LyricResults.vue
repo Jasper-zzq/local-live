@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ChevronDown, Link2, LoaderCircle } from "lucide-vue-next";
 import { trackKey } from "./library";
+import { displayTitle } from "./presentation";
 import { lyricSourceNames } from "./lyric-matching";
 import {
   chooseLyricCandidate, current, following, formatTime, lyricError, previewLyricCandidate,
@@ -74,7 +75,7 @@ async function select(item: Track, associate = false) {
         <button type="button" class="preview-toggle" :aria-expanded="selected === trackKey(item)"
           :aria-label="'预览 ' + item.title + ' ' + (item.artist || '')" @click="select(item)">
           <span>
-            <strong class="truncate" :title="item.title">{{ item.title }}</strong>
+            <strong class="truncate" :title="item.title">{{ displayTitle(item.title) }}</strong>
             <small class="truncate">{{ item.artist || "歌手未知" }} · {{ lyricSourceNames[item.source] }}
               {{ item.synced ? ' · 同步' : item.synced === false ? ' · 纯文本' : '' }}
               {{ item.duration ? ' · ' + formatTime(Number(item.duration)) : '' }}
@@ -113,18 +114,24 @@ async function select(item: Track, associate = false) {
 <style scoped>
 article {
   border-bottom: 1px solid var(--line);
-  padding: 3px 6px;
+  padding: 3px 8px;
+  border-radius: 10px;
+  transition: background-color 150ms var(--ease-out);
+}
+article:hover {
+  background: rgba(255, 255, 255, 0.032);
 }
 article.selected {
-  background: #ffffff08;
-  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.052);
+  border-radius: 10px;
 }
 .version-row, .lyric-preview > div {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.preview-toggle {
+.preview-toggle,
+.preview-toggle:hover:not(:disabled) {
   flex: 1;
   min-width: 0;
   min-height: 58px;
@@ -132,7 +139,7 @@ article.selected {
   justify-content: space-between;
   text-align: left;
   border: 0;
-  background: none;
+  background: transparent;
 }
 .preview-toggle span {
   display: grid;

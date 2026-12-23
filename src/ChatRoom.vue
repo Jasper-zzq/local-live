@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-vue-next";
 import { current, duration, following, formatTime, time } from "./player";
+import { displayTitle } from "./presentation";
 import ListeningLevel from "./ListeningLevel.vue";
 import type { Room } from "./room";
 import RoomAvatar from "./RoomAvatar.vue";
@@ -42,11 +43,11 @@ const host = computed(
     props.room.others.find((user) => user.title !== null),
 );
 const unattended = computed(() => props.room.others.find(user => user.id === host.value?.id)?.unattended);
-const playingTitle = computed(() =>
-  following.value
-    ? current.value?.title || "等待房主播放"
-    : props.room.others.find((u) => u.id === host.value?.id)?.title,
-);
+const playingTitle = computed(() => {
+  if (following.value) return current.value ? displayTitle(current.value.title) : "等待房主播放";
+  const raw = props.room.others.find((u) => u.id === host.value?.id)?.title;
+  return raw ? displayTitle(raw) : raw;
+});
 function atEnd() {
   const el = log.value;
   return !el || el.scrollHeight - el.clientHeight - el.scrollTop < 40;
@@ -212,7 +213,7 @@ function onKey(event: KeyboardEvent) {
       <RoomAvatar :avatar="room.me.avatar" />
       <div>
         <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong
-        ><small class="truncate">{{ room.self?.title || "播放后可邀请朋友跟听" }}</small>
+        ><small class="truncate">{{ room.self?.title ? displayTitle(room.self.title) : "播放后可邀请朋友跟听" }}</small>
       </div>
       <UiButton variant="subtle" size="xs" @click="$emit('studio')">演播厅</UiButton>
     </div>

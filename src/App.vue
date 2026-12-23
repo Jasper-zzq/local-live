@@ -47,7 +47,7 @@ import LyricsView from "./LyricsView.vue";
 import LyricResults from "./LyricResults.vue";
 import TrackList from "./TrackList.vue";
 import TrackCover from "./TrackCover.vue";
-import { artwork, coverFailed, modes, modeLabels, modeIcons } from "./presentation";
+import { artwork, coverFailed, modes, modeLabels, modeIcons, displayTitle } from "./presentation";
 import {
   UiButton,
   UiTabs,
@@ -2182,7 +2182,7 @@ watch(playbackError, (value) => {
         <section v-else-if="page === 'lyric-preview'" class="lyric-preview-view">
           <div class="page-heading">
             <div>
-              <h1>{{ lyricPreview?.title }}</h1>
+              <h1 :title="lyricPreview?.title">{{ displayTitle(lyricPreview?.title) }}</h1>
               <div class="heading-meta">
                 <span>{{ lyricPreview?.artist }}</span
                 ><span>{{ providerName(lyricPreview?.source || "") }}</span>
@@ -2662,7 +2662,7 @@ watch(playbackError, (value) => {
             </div>
           </section>
           <p v-if="isLyricSearch && visibleTracks.length" class="muted">
-            {{ following ? "跟听中，退出跟听后可关联歌词" : current ? "点击歌名预览，关联到「" + current.title + "」" : "可点击歌名预览。先播放一首歌，再关联歌词。" }}
+            {{ following ? "跟听中，退出跟听后可关联歌词" : current ? "点击歌名预览，关联到「" + displayTitle(current.title) + "」" : "可点击歌名预览。先播放一首歌，再关联歌词。" }}
           </p>
           <div v-else-if="!isCollectionHero && isTrackView && (visibleTracks.length || filter)" class="list-toolbar">
             <UiButton
@@ -2843,7 +2843,7 @@ watch(playbackError, (value) => {
                 >
                   <TrackCover :track="item" />
                   <span class="quick-track__copy">
-                    <strong class="truncate">{{ item.title }}</strong>
+                    <strong class="truncate" :title="item.title">{{ displayTitle(item.title) }}</strong>
                     <small class="truncate">{{ item.artist || providerName(item.source) }}</small>
                   </span>
                   <span class="quick-track__play" aria-hidden="true">

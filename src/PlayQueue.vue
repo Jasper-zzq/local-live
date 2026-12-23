@@ -4,7 +4,7 @@ import { AudioLines, Crosshair, GripVertical, ListMusic, Trash2, X } from "lucid
 import { current, currentIndex, following, roomTrack, playTrack } from "./player";
 import { trackKey } from "./library";
 import { library } from "./store";
-import { modes, modeLabels, modeIcons, trackLength } from "./presentation";
+import { modes, modeLabels, modeIcons, trackLength, displayTitle } from "./presentation";
 import TrackCover from "./TrackCover.vue";
 import { UiButton, UiSelect, UiModal, type SelectOption } from "./ui";
 
@@ -93,7 +93,7 @@ function clear() {
           :class="{ 'is-current': roomTrack.queueStart + i === index }"
         >
           <small>{{ roomTrack.queueStart + i + 1 }}</small
-          ><strong class="truncate">{{ title }}</strong>
+          ><strong class="truncate" :title="title">{{ displayTitle(title) }}</strong>
         </div>
       </template>
       <p v-else class="muted">等待房主播放</p>
@@ -126,7 +126,7 @@ function clear() {
         </button>
         <button class="queue-song" @click="playTrack(track)" :title="track.title">
           <TrackCover :track="track" /><span
-            ><strong class="truncate">{{ track.title }}</strong>
+            ><strong class="truncate">{{ displayTitle(track.title) }}</strong>
             <small class="truncate">{{ track.artist || "未知歌手" }}</small></span
           >
         </button>
@@ -207,14 +207,21 @@ function clear() {
 }
 .queue-item button {
   border: 0;
-  background: none;
+  background: transparent;
   padding: 0;
+}
+.queue-item button:hover:not(:disabled) {
+  background: transparent;
 }
 .handle,
 .remove {
-  min-width: 22px;
-  height: 38px;
+  min-width: 26px;
+  height: 28px;
+  border-radius: 50%;
   color: var(--muted);
+}
+.remove:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
 }
 .handle {
   touch-action: none;

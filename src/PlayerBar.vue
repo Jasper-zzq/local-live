@@ -40,7 +40,7 @@ import {
   toggleStudio,
 } from "./player";
 import { checkingLike, library, liked, toggleLike } from "./store";
-import { modeLabels, modes, modeIcons, artwork } from "./presentation";
+import { modeLabels, modes, modeIcons, artwork, displayTitle } from "./presentation";
 import { matchedStream, streamQuality } from "./stream-quality";
 import { needsMatch } from "../shared/sources";
 import { qualityLabel } from "../shared/audio-quality";
@@ -119,7 +119,7 @@ watch(current, () => {
         <TrackCover :track="current" />
         <span class="song-text">
           <strong class="truncate" :title="current?.title">{{
-            current?.title || (following ? "等待房主播放" : "选择一首音乐")
+            current ? displayTitle(current.title) : following ? "等待房主播放" : "选择一首音乐"
           }}</strong>
           <small v-if="!following && current && needsMatch(current.source)" class="truncate"
             :title="matchedStream?.matched?.title || current.artist">
@@ -207,7 +207,7 @@ watch(current, () => {
             :size="20"
             fill="currentColor"
           />
-          <Play v-else :size="20" fill="currentColor" />
+          <Play v-else :size="20" fill="currentColor" class="play-nudge" />
         </button>
         <UiButton
           variant="icon"
@@ -427,6 +427,9 @@ watch(current, () => {
     transform 140ms var(--ease-out),
     background-color 150ms ease,
     box-shadow 150ms ease;
+}
+.main-play .play-nudge {
+  transform: translateX(1px);
 }
 .main-play:hover:not(:disabled) {
   background: #fff;

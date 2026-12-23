@@ -5,7 +5,7 @@ import { current, following, playing } from "./player";
 import { checkingLike, liked, toggleLike } from "./store";
 import TrackCover from "./TrackCover.vue";
 import LyricsView from "./LyricsView.vue";
-import { artwork } from "./presentation";
+import { artwork, displayTitle } from "./presentation";
 import type { Provider } from "./types";
 import { UiButton } from "./ui";
 defineProps<{ provider?: Provider }>();
@@ -27,7 +27,7 @@ const background = computed(() =>
       <TrackCover :track="current" class="record-cover" :class="{ 'is-playing': playing }" />
       <div class="record-meta">
         <div>
-          <h1 :title="current?.title" class="truncate">{{ current?.title || "等待房主播放" }}</h1>
+          <h1 :title="current?.title" class="truncate">{{ current ? displayTitle(current.title) : "等待房主播放" }}</h1>
           <p class="truncate">
             {{ current?.artist }}<span v-if="current?.album"> · {{ current.album }}</span>
           </p>
