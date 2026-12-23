@@ -3304,10 +3304,13 @@ dialog input {
   align-items: center;
   width: min(350px, calc(100vw - 28px));
   padding-right: 6px;
-  background: #24262b;
-  border: 1px solid rgba(240, 90, 70, 0.42);
-  border-radius: 12px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  background: rgba(24, 27, 36, 0.92);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(242, 87, 73, 0.38);
+  border-radius: 14px;
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   animation: alert-in 0.18s var(--ease-out);
 }
 .app-shell.with-panel .message-alert { top: calc(env(safe-area-inset-top) + 64px); }
@@ -3319,9 +3322,13 @@ dialog input {
   flex: 1;
   text-align: left;
   gap: 11px;
-  padding: 13px;
+  padding: 12px 13px;
   background: transparent;
   border: none;
+  border-radius: 12px;
+}
+.jump-message:hover {
+  background: rgba(255, 255, 255, 0.04);
 }
 .jump-message > span:not(.unread, .room-avatar) {
   display: grid;
@@ -3332,3 +3339,22 @@ dialog input {
 .jump-message strong { color: #ffac99; }
 .jump-message small { font-size: 13px; }
 .jump-message .unread { text-align: center; }
+.message-alert.is-mention {
+  border-color: rgba(251, 146, 60, 0.58);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.58),
+    0 0 0 1px rgba(242, 87, 73, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.mention-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff5e6;
+  background: linear-gradient(135deg, #f25749 0%, #f59e0b 100%);
+  vertical-align: 1px;
+}

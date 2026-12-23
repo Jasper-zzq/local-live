@@ -20,6 +20,7 @@ export function useRoomAlerts(openChat: () => void) {
   let toastTimer = 0;
   let blinkTimer = 0;
   let lastWasSong = false;
+  let lastWasMention = false;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   function dismiss() {
     window.clearTimeout(toastTimer);
@@ -32,6 +33,7 @@ export function useRoomAlerts(openChat: () => void) {
   }
   function clearTab() {
     tabCount = 0;
+    lastWasMention = false;
     if (badge && originalIcon && badge.href !== originalIcon) badge.href = originalIcon;
     window.clearInterval(blinkTimer);
     blinkTimer = 0;
@@ -41,10 +43,17 @@ export function useRoomAlerts(openChat: () => void) {
     focused.value = !document.hidden && document.hasFocus();
     if (focused.value || (event?.type === "visibilitychange" && !document.hidden)) clearTab();
   }
-  function flash(song: boolean) {
+  function flash(song: boolean, mentioned = false) {
     lastWasSong = song;
+    if (mentioned) lastWasMention = true;
     updateBadge(++tabCount);
-    const label = () => "【" + tabCount + (lastWasSong ? " 条未读 · 点歌" : " 条新消息") + "】" + title;
+    const label = () =>
+      "【" +
+      (lastWasMention ? "有人@你 · " : "") +
+      tabCount +
+      (lastWasSong ? " 条未读 · 点歌" : " 条新消息") +
+      "】" +
+      title;
     document.title = label();
     if (blinkTimer || reduce.matches) return;
     blinkTimer = window.setInterval(() => {
@@ -53,18 +62,25 @@ export function useRoomAlerts(openChat: () => void) {
   }
   function incoming(message: ChatMessage, toHost = false) {
     refreshFocus();
+    const mentioned = Boolean(message.mentionedMe);
     if (reading.value) return;
     unread.value++;
-    if (!focused.value) flash(!!message.song);
-    const silent = ring(!!message.song);
+    if (!focused.value) flash(!!message.song, mentioned);
+    const silent = ring(!!message.song || mentioned);
     if (!focused.value || !open.value) {
-      const label = toHost ? "有人向你点歌" : message.song ? "群里有新点歌" : "聊天室有新消息";
+      const label = mentioned
+        ? `${message.author.name} 在聊天室 @ 了你`
+        : toHost
+          ? "有人向你点歌"
+          : message.song
+            ? "群里有新点歌"
+            : "聊天室有新消息";
       void display("Music Web · " + label, "你有 " + unread.value + " 条未读消息，点击进入聊天室", false, silent);
     }
     if (!open.value) {
       dismiss();
       banner.value = message;
-      toastTimer = window.setTimeout(dismiss, 7000);
+      toastTimer = window.setTimeout(dismiss, mentioned ? 9000 : 7000);
     }
   }
 

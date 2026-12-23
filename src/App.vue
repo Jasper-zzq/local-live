@@ -3397,12 +3397,19 @@ watch(playbackError, (value) => {
         <UserRound :size="21" />我的
       </button>
     </nav>
-    <aside v-if="room.banner && !room.open" class="message-alert" aria-live="polite">
+    <aside
+      v-if="room.banner && !room.open"
+      class="message-alert"
+      :class="{ 'is-mention': room.banner.mentionedMe }"
+      aria-live="polite"
+    >
       <button class="jump-message" @click="room.showMessages()">
-        <RoomAvatar :avatar="room.banner.author.avatar" />
+        <RoomAvatar :avatar="room.banner.author.avatar" :src="room.banner.author.avatarUrl" />
         <span>
-          <strong class="truncate">{{ room.banner.author.name }}{{ room.banner.song ? (room.banner.song.hostId === room.me?.id ? ' 向你点歌' : ' 向 ' + room.banner.song.hostName + ' 点歌') : ' 发来新消息' }}</strong>
-          <small class="truncate">{{ room.banner.song && room.hiddenHosts.has(room.banner.song.hostId) ? "点歌 · 歌名已隐藏" : room.banner.text }}</small>
+          <strong class="truncate">
+            <span v-if="room.banner.mentionedMe" class="mention-alert-pill">@你</span>{{ room.banner.author.name }}{{ room.banner.song ? (room.banner.song.hostId === room.me?.id ? ' 向你点歌' : ' 向 ' + room.banner.song.hostName + ' 点歌') : room.banner.mentionedMe ? ' 在聊天室提到了你' : ' 发来新消息' }}
+          </strong>
+          <small class="truncate">{{ room.banner.song && room.hiddenHosts.has(room.banner.song.hostId) ? "点歌 · 歌名已隐藏" : room.banner.song ? "点歌 · " + displayTitle(room.banner.song.title) : room.banner.text }}</small>
         </span>
         <span class="unread">{{ room.unread }}</span>
       </button>

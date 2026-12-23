@@ -69,6 +69,7 @@ export interface ChatMessage extends MessageHeader {
   text: string;
   song?: SongCard;
   gift?: Gift;
+  mentionedMe?: boolean;
 }
 
 export interface Gift {

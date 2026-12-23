@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
 import { historyLimit, maxAudioBytes, songRequestLifetime, type ChatMessage, type Listener, type Profile,
   type GiftMessage, type RoomCommand, type RoomEvent, type SongVote } from "../shared/room";
+import { hasMentionForMe } from "../shared/mentions";
 import { findGift, type GiftId } from "../shared/gifts";
 import { studioArtwork } from "../shared/room-artwork";
 import { audio, broadcastSource, current, currentIndex, following, lyric, lyricOffset, duration, loading,
@@ -408,6 +409,13 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         const text = event.type === "hidden-song" ? "点歌 · 歌名已隐藏" : sender && keys?.open(event.box, sender.publicKey);
         if (!text) return;
         const message: ChatMessage = { ...event.message, text };
+        if (event.type === "message" && !mine) {
+          const myNames = [me.value?.name || "", nickname.value].filter(Boolean);
+          const known = users.value.map((u) => u.name);
+          if (myNames.length && hasMentionForMe(text, known, myNames)) {
+            message.mentionedMe = true;
+          }
+        }
         if (event.type !== "message") {
           const song: NonNullable<ChatMessage["song"]> = {
             title: "", artist: "", source: "", hostId: event.host.id, hostName: event.host.name,
