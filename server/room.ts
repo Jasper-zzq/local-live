@@ -17,7 +17,7 @@ import {
   type RoomPresenceInfo,
   type Session,
 } from "./session.js";
-import { calcExpMultiplier, listeningLevel, listeningTitle } from "../shared/listening.js";
+import { calcExpMultiplier, listeningExp, listeningLevel, listeningTitle } from "../shared/listening.js";
 import { creditOnline, listeningMeter } from "./listening.js";
 import { onPlaylistsChanged } from "./playlists.js";
 import { allowedHost } from "./access.js";
@@ -176,7 +176,7 @@ export function attachRoom(server: Server) {
     let best = 1;
     for (const p of peers.values()) {
       const activeUnattended = Boolean(p.detached && p.studio?.unattended && p.track?.playing);
-      if (p.session === session && (!p.detached || activeUnattended)) {
+      if (p.session.owner === session.owner && (!p.detached || activeUnattended)) {
         best = Math.max(best, peerExpState(p).multiplier);
       }
     }
@@ -204,6 +204,8 @@ export function attachRoom(server: Server) {
     let promoted = false;
     for (const tab of peers.values()) {
       if (tab.session.owner !== notice.owner) continue;
+      const nextExp = listeningExp(notice.totalMs);
+      tab.profile.exp = nextExp;
       if (tab.profile.level !== notice.level) {
         tab.profile.level = notice.level;
         promoted = true;
@@ -277,12 +279,25 @@ export function attachRoom(server: Server) {
       if (peer.detached && peer.studio?.unattended && !counts.has(peer)) peer.idleSince ??= Date.now();
       else peer.idleSince = undefined;
     }
-    const users: Listener[] = Array.from(peers.values(), (peer) => ({
-      ...peer.profile, publicKey: peer.publicKey, hostId: peer.host?.profile.id || null,
-      hideTitle: peer.hideTitle, title: peer.track?.title ?? null, playing: peer.track?.playing ?? false,
-      uploading: peer.track?.url === "local", listeners: counts.get(peer) || 0,
-      unattended: Boolean(peer.detached && peer.studio?.unattended),
-    }));
+    const users: Listener[] = Array.from(peers.values(), (peer) => {
+      const expState = peerExpState(peer);
+      const hidden = peer.hideTitle || Boolean(peer.track?.hideTitle);
+      return {
+        ...peer.profile,
+        level: listeningLevel(peer.session.listenedMs),
+        exp: listeningExp(peer.session.listenedMs),
+        multiplier: expState.multiplier,
+        publicKey: peer.publicKey,
+        hostId: peer.host?.profile.id || null,
+        hideTitle: peer.hideTitle,
+        title: peer.track?.title ?? null,
+        artist: hidden ? "" : (peer.track?.artist ?? ""),
+        playing: peer.track?.playing ?? false,
+        uploading: peer.track?.url === "local",
+        listeners: counts.get(peer) || 0,
+        unattended: Boolean(peer.detached && peer.studio?.unattended),
+      };
+    });
     for (const peer of peers.values()) {
       send(peer, {
         type: "online",
@@ -294,12 +309,14 @@ export function attachRoom(server: Server) {
     }
   }
   const unsubscribeNickname = onNicknameChange(session => {
-    // All tabs share one login. Keep the same peers, keys, listeners and clocks.
-    const tabs = [...peers.values()].filter(peer => peer.session === session);
+    // All tabs and browsers of the same owner share one profile identity.
+    const tabs = [...peers.values()].filter(peer => peer.session.owner === session.owner);
     if (!tabs.length) return;
-    const taken = new Set([...peers.values()].filter(peer => peer.session !== session).map(peer => peer.profile.name));
+    const taken = new Set([...peers.values()].filter(peer => peer.session.owner !== session.owner).map(peer => peer.profile.name));
     for (const tab of tabs) {
-      tab.profile.name = displayName(session.user.name, taken);
+      const nextName = displayName(session.user.name, taken);
+      tab.profile.name = nextName;
+      taken.add(nextName);
       tab.profile.avatar = session.user.avatar;
       if (session.user.avatarUrl) tab.profile.avatarUrl = session.user.avatarUrl;
       else delete tab.profile.avatarUrl;
@@ -427,6 +444,7 @@ export function attachRoom(server: Server) {
     }
     const meter = listeningMeter(session);
     profile.level = listeningLevel(session.listenedMs);
+    profile.exp = listeningExp(session.listenedMs);
     const logout = () => socket.close(4001, "Session ended");
     controller.signal.addEventListener("abort", logout, { once: true });
     peers.set(profile.id, peer);
@@ -476,9 +494,11 @@ export function attachRoom(server: Server) {
           const level = listeningLevel(session.listenedMs);
           const promoted = level !== profile.level;
           const bestMult = sessionBestMultiplier(session);
-          for (const tab of peers.values()) if (tab.session === session) {
+          const exp = listeningExp(session.listenedMs);
+          for (const tab of peers.values()) if (tab.session.owner === session.owner) {
             const prevLv = tab.profile.level || 1;
             tab.profile.level = level;
+            tab.profile.exp = exp;
             if (!promoted) send(tab, { type: "listening", ms: session.listenedMs, multiplier: bestMult });
             else if (level > prevLv && !tab.detached) {
               send(tab, {
@@ -807,7 +827,7 @@ export function attachRoom(server: Server) {
   broadcastTimer.unref();
   const onlineXpTimer = setInterval(() => {
     const now = Date.now();
-    const updatedSessions = new Set<Session>();
+    const updatedByOwner = new Map<string, Session>();
     let anyPromoted = false;
     for (const peer of peers.values()) {
       const activeUnattended = Boolean(peer.detached && peer.studio?.unattended && peer.track?.playing);
@@ -826,15 +846,17 @@ export function attachRoom(server: Server) {
           changed = true;
         }
       }
-      if (changed) updatedSessions.add(peer.session);
+      if (changed) updatedByOwner.set(peer.session.owner, peer.session);
     }
-    if (!updatedSessions.size) return;
+    if (!updatedByOwner.size) return;
     saveListening();
-    for (const session of updatedSessions) {
+    for (const [owner, session] of updatedByOwner) {
       const level = listeningLevel(session.listenedMs);
+      const exp = listeningExp(session.listenedMs);
       const bestMult = sessionBestMultiplier(session);
       for (const tab of peers.values()) {
-        if (tab.session !== session) continue;
+        if (tab.session.owner !== owner) continue;
+        tab.profile.exp = exp;
         const prevLv = tab.profile.level || 1;
         if (tab.profile.level !== level) {
           tab.profile.level = level;

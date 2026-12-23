@@ -18,7 +18,7 @@ import {
   type SharedPlaylist,
 } from "../shared/playlists.js";
 import { needsMatch, sourceDefinitions } from "../shared/sources.js";
-import { getSession, grantOwnerExp, onNicknameChange, type Session } from "./session.js";
+import { accountName, getSession, grantOwnerExp, onNicknameChange, onOwnerMerge, type Session } from "./session.js";
 
 interface Song {
   source: string;
@@ -74,6 +74,11 @@ if (existsSync(root)) {
       if (data.id !== dir || !Array.isArray(data.tracks) || !Array.isArray(data.files) ||
           data.files.some(file => !/^[a-f0-9-]{36}$/.test(file.id) || !Number.isSafeInteger(file.size)))
         throw new Error();
+      const author = accountName(data.owner);
+      if (author && author !== data.author) {
+        data.author = author;
+        try { save(data); } catch { console.warn("分享者名称暂未写入歌单"); }
+      }
       index(data);
       used += data.files.reduce((sum, file) => sum + file.size, 0);
     } catch { console.warn("无法读取共享歌单", dir); }
@@ -84,6 +89,16 @@ onNicknameChange(session => {
   for (const record of lists.values()) if (record.owner === session.owner) {
     record.author = session.user.name;
     try { save(record); } catch { console.warn("分享者名称暂未写入歌单"); }
+    updated = true;
+  }
+  if (updated) changed();
+});
+onOwnerMerge((fromOwner, toOwner, user) => {
+  let updated = false;
+  for (const record of lists.values()) if (record.owner === fromOwner) {
+    record.owner = toOwner;
+    record.author = user.name;
+    try { save(record); } catch { console.warn("共享歌单归属合并暂未保存"); }
     updated = true;
   }
   if (updated) changed();

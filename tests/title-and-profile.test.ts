@@ -245,3 +245,37 @@ test("演播厅人数共振倍率、全员排行榜展示与礼物经验雨/公�
     ),
   );
 });
+
+test("用户等级排行榜最多只返回并展示前 10 名，未进前 10 的用户仍可获知真实排名", async (t: TestContext) => {
+  const server = createServer(getRequestListener(app.fetch));
+  attachRoom(server);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== "string");
+  const origin = `http://127.0.0.1:${addr.port}`;
+
+  const cookies: string[] = [];
+  for (let i = 1; i <= 12; i++) {
+    const cookie = await login(`冲榜成员${i}`);
+    cookies.push(cookie);
+    getSession(cookie)!.listenedMs = (13 - i) * 100_000;
+  }
+  const tailCookie = await login("榜外萌新");
+  getSession(tailCookie)!.listenedMs = 0;
+
+  const res = await fetch(`${origin}/api/session/leaderboard`, {
+    headers: { cookie: tailCookie },
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.items.length, 10);
+  assert.deepEqual(
+    body.items.map((item: any) => item.rank),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  );
+  assert.ok(body.total >= 13);
+  assert.ok(body.myRank > 10);
+  assert.equal(body.items.some((item: any) => item.name === "榜外萌新"), false);
+});

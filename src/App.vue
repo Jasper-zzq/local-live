@@ -42,6 +42,7 @@ import {
   Trophy,
   Camera,
   Dices,
+  KeyRound,
   Zap,
   Sparkles,
   Flame,
@@ -1552,6 +1553,9 @@ const dialog = ref<InstanceType<typeof UiModal>>();
 const dialogType = ref("");
 const dialogTitle = ref("");
 const formName = ref("");
+const sessionHasPin = ref(true);
+const formCurrentPin = ref("");
+const formNewPin = ref("");
 const formCover = ref("");
 const playlistCoverInput = ref<HTMLInputElement>();
 const playlistCoverBusy = ref(false);
@@ -1611,6 +1615,7 @@ function openDialog(type: string, tracks: Track[] = []) {
         create: "新建歌单",
         rename: "编辑歌单",
         nickname: "修改昵称",
+        pin: sessionHasPin.value ? "修改个人 PIN" : "设置个人 PIN",
         add: "加入歌单",
         import: "导入在线歌单",
         delete: "删除歌单",
@@ -1619,6 +1624,8 @@ function openDialog(type: string, tracks: Track[] = []) {
     )[type] || "";
   formName.value = type === "nickname" ? room.nickname || room.me?.name || ""
     : type === "rename" ? activePlaylist.value?.name || "" : "";
+  formCurrentPin.value = "";
+  formNewPin.value = "";
   formCover.value = type === "rename" ? activePlaylist.value?.cover || "" : "";
   importValue.value = "";
   formTarget.value = "favorites";
@@ -1642,6 +1649,31 @@ async function submitDialog() {
     try {
       await api("session/nickname", { name });
       notify("昵称已更新");
+    } catch (error) {
+      dialogError.value = (error as Error).message;
+      return;
+    } finally {
+      dialogBusy.value = false;
+    }
+  } else if (dialogType.value === "pin") {
+    const currentPin = formCurrentPin.value.trim();
+    const newPin = formNewPin.value.trim();
+    if (sessionHasPin.value && !/^\d{4}$/.test(currentPin)) {
+      dialogError.value = "请输入当前 4 位数字个人 PIN";
+      return;
+    }
+    if (!/^\d{4}$/.test(newPin)) {
+      dialogError.value = "请输入新的 4 位数字个人 PIN";
+      return;
+    }
+    dialogBusy.value = true;
+    try {
+      const res = await api<{ ok: boolean; hasPin: boolean; merged?: boolean }>("session/pin", {
+        ...(sessionHasPin.value ? { currentPin } : {}),
+        newPin,
+      });
+      sessionHasPin.value = Boolean(res.hasPin);
+      notify(res.merged ? "已合并至同名账号，等级与经验已同步" : "个人 PIN 已保存");
     } catch (error) {
       dialogError.value = (error as Error).message;
       return;
@@ -1935,6 +1967,11 @@ onMounted(async () => {
   window.visualViewport?.addEventListener("resize", syncViewport);
   syncViewport();
   try {
+    void api<{ user: unknown; hasPin?: boolean }>("session")
+      .then((res) => {
+        if (typeof res?.hasPin === "boolean") sessionHasPin.value = res.hasPin;
+      })
+      .catch(() => {});
     providers.value = activeProviders(await api("providers"));
     saveSearchPreferences();
   } catch (err) {
@@ -2452,6 +2489,9 @@ watch(playbackError, (value) => {
               <div class="button-row account-actions">
                 <UiButton size="sm" :disabled="!room.me" @click="openDialog('nickname')">
                   <Pencil :size="14" />修改昵称
+                </UiButton>
+                <UiButton size="sm" :disabled="!room.me" @click="openDialog('pin')">
+                  <KeyRound :size="14" />{{ sessionHasPin ? "修改个人 PIN" : "设置个人 PIN" }}
                 </UiButton>
                 <UiButton size="sm" @click="logout">退出登录</UiButton>
               </div>
@@ -3468,6 +3508,35 @@ watch(playbackError, (value) => {
           </label>
           <p class="muted">最多 20 个字符。聊天室、演播厅和已分享的歌单会同步改名。下次登录请用新昵称。</p>
         </template>
+        <template v-if="dialogType === 'pin'">
+          <label v-if="sessionHasPin">当前个人 PIN
+            <input
+              v-model="formCurrentPin"
+              type="password"
+              inputmode="numeric"
+              pattern="\d{4}"
+              maxlength="4"
+              autocomplete="current-password"
+              autofocus
+              placeholder="输入当前 4 位 PIN"
+              :disabled="dialogBusy"
+            />
+          </label>
+          <label>{{ sessionHasPin ? "新个人 PIN" : "设置个人 PIN" }}
+            <input
+              v-model="formNewPin"
+              type="password"
+              inputmode="numeric"
+              pattern="\d{4}"
+              maxlength="4"
+              autocomplete="new-password"
+              :autofocus="!sessionHasPin"
+              placeholder="设置 4 位数字专属 PIN"
+              :disabled="dialogBusy"
+            />
+          </label>
+          <p class="muted">在其他浏览器或手机输入相同的「昵称 + 房间口令 + 个人 PIN」，即可共享同一身份、等级经验与头像。</p>
+        </template>
         <div v-if="['create', 'rename'].includes(dialogType)" class="playlist-cover-editor">
           <button
             type="button"
@@ -3609,12 +3678,12 @@ watch(playbackError, (value) => {
               dialogBusy
                 ? favoriteBatchController
                   ? favoriteBatchProgress
-                  : dialogType === "nickname" ? "保存中…" : "导入中…"
+                  : ["nickname", "pin"].includes(dialogType) ? "保存中…" : "导入中…"
                 : dialogType === "delete"
                   ? "删除"
                   : dialogType === "restore"
                     ? "替换并恢复"
-                    : dialogType === "nickname" ? "保存" : "确定"
+                    : ["nickname", "pin"].includes(dialogType) ? "保存" : "确定"
             }}
           </UiButton>
         </div>

@@ -31,6 +31,9 @@ const file = new URL("sessions.json", directory);
 const persistent = process.env.NODE_ENV === "production";
 const failures = new Map<string, { count: number; until: number }>();
 
+const pinPattern = /^\d{4}$/;
+const savedPinPattern = /^([a-f0-9]{32}):([a-f0-9]{64})$/;
+
 function loginConfig() {
   const code = process.env.MUSIC_PASSCODE;
   if (code !== undefined) {
@@ -54,14 +57,26 @@ export interface User {
   avatar: number;
   avatarUrl?: string;
 }
-interface StoredProfile {
+
+export interface OwnerAccount {
   owner: string;
-  listenedMs: number;
   user: User;
+  listenedMs: number;
   device?: string;
-}
-export interface Session extends StoredProfile {
+  pinSalt?: Buffer;
+  pinVerifier?: Buffer;
+  creditedThrough?: number;
+  onlineThrough?: number;
   voter: symbol;
+}
+
+export interface Session {
+  readonly owner: string;
+  user: User;
+  listenedMs: number;
+  device?: string;
+  readonly hasPin?: boolean;
+  readonly voter: symbol;
   lastVote?: number;
   push?: ReturnType<typeof subscription>;
   lastPush?: number;
@@ -70,6 +85,95 @@ export interface Session extends StoredProfile {
   onlineThrough?: number;
   expires: number;
   controller: AbortController;
+}
+
+interface InternalSession extends Session {
+  account: OwnerAccount;
+  readonly hasPin: boolean;
+}
+
+function initialPinCredential() {
+  // Keep the migration credential out of source, browser assets and error messages.
+  config ??= loginConfig();
+  if (!config) throw new Error("请先设置房间口令，再迁移旧账号");
+  return config;
+}
+
+async function hashPin(pin: string, salt = randomBytes(16)) {
+  return { salt, verifier: (await derive(pin, salt, 32)) as Buffer };
+}
+
+async function verifyPin(pin: string, salt: Buffer, verifier: Buffer): Promise<boolean> {
+  if (!pinPattern.test(pin)) return false;
+  const derived = (await derive(pin, salt, verifier.length)) as Buffer;
+  return timingSafeEqual(derived, verifier);
+}
+
+function encodePinCredential(salt?: Buffer, verifier?: Buffer): string | undefined {
+  return salt && verifier ? `${salt.toString("hex")}:${verifier.toString("hex")}` : undefined;
+}
+
+function decodePinCredential(raw: unknown): { salt: Buffer; verifier: Buffer } | null {
+  if (typeof raw !== "string") return null;
+  const match = savedPinPattern.exec(raw);
+  return match ? { salt: Buffer.from(match[1], "hex"), verifier: Buffer.from(match[2], "hex") } : null;
+}
+
+function createSession(
+  account: OwnerAccount,
+  init: {
+    expires: number;
+    device?: string;
+    push?: ReturnType<typeof subscription>;
+  },
+): InternalSession {
+  let currentAccount = account;
+  const controller = new AbortController();
+  return {
+    get account() {
+      return currentAccount;
+    },
+    set account(next: OwnerAccount) {
+      currentAccount = next;
+    },
+    get owner() {
+      return currentAccount.owner;
+    },
+    get user() {
+      return currentAccount.user;
+    },
+    set user(next: User) {
+      currentAccount.user = next;
+    },
+    get listenedMs() {
+      return currentAccount.listenedMs;
+    },
+    set listenedMs(next: number) {
+      currentAccount.listenedMs = next;
+    },
+    get hasPin() {
+      return Boolean(currentAccount.pinSalt && currentAccount.pinVerifier);
+    },
+    get voter() {
+      return currentAccount.voter;
+    },
+    get creditedThrough() {
+      return currentAccount.creditedThrough;
+    },
+    set creditedThrough(next: number | undefined) {
+      currentAccount.creditedThrough = next;
+    },
+    get onlineThrough() {
+      return currentAccount.onlineThrough;
+    },
+    set onlineThrough(next: number | undefined) {
+      currentAccount.onlineThrough = next;
+    },
+    device: init.device ?? currentAccount.device,
+    push: init.push,
+    expires: init.expires,
+    controller,
+  };
 }
 
 const avatarKeyPattern = /^[a-f0-9]{16}-[a-f0-9]{20}$/;
@@ -145,9 +249,15 @@ function removeOwnerAvatars(ownerPrefix: string, keepKey?: string) {
   }
 }
 
+function nickname(value: unknown) {
+  const name = typeof value === "string" ? value.normalize("NFKC").trim() : "";
+  return name.length <= 20 && !/[\p{Cc}\p{Zl}\p{Zp}\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(name) ? name : "";
+}
+
 function sanitizeLoadedUser(raw: User): User {
+  const cleanName = nickname(raw?.name) || "听众";
   const clean: User = {
-    name: typeof raw?.name === "string" ? raw.name : "听众",
+    name: cleanName,
     avatar: normalizeAvatarIndex(raw?.avatar),
   };
   if (typeof raw?.avatarUrl === "string" && /^\/api\/session\/avatar\/[a-f0-9]{16}-[a-f0-9]{20}$/.test(raw.avatarUrl)) {
@@ -157,38 +267,229 @@ function sanitizeLoadedUser(raw: User): User {
   return clean;
 }
 
-const sessions = new Map<string, Session>();
-// Signed-out profiles carry no login credential, push subscription or room state.
-// Only a successful login on the same browser with the latest nickname can resume one.
-const profiles = new Map<string, StoredProfile>();
-function remember({ owner, user, listenedMs, device }: StoredProfile) {
-  if (device) profiles.set(device + ":" + user.name, { owner, user, listenedMs, device });
+function digest(token: string) {
+  return createHash("sha256").update(token).digest("hex");
 }
+
+const sessions = new Map<string, InternalSession>();
+// PIN-protected global accounts indexed by nickname (one canonical owner across all browsers/IPs).
+const pinAccountsByName = new Map<string, OwnerAccount>();
+// Device-scoped fallback profiles used only when no PIN is supplied (legacy automated tests).
+const legacyProfiles = new Map<string, OwnerAccount>();
+// Redirect only after a user explicitly joins an account using its PIN.
+const mergedOwners = new Map<string, string>();
+
+export function canonicalOwner(owner: string): string {
+  let cur = owner;
+  const seen = new Set<string>();
+  while (mergedOwners.has(cur) && !seen.has(cur)) {
+    seen.add(cur);
+    cur = mergedOwners.get(cur)!;
+  }
+  return cur;
+}
+
+const mergeListeners = new Set<(fromOwner: string, toOwner: string, user: User) => void>();
+export function onOwnerMerge(listener: (fromOwner: string, toOwner: string, user: User) => void) {
+  mergeListeners.add(listener);
+  return () => mergeListeners.delete(listener);
+}
+
 function deviceId(c: Context) {
   const existing = parse(c.req.header("cookie") || "", profileCookie)[profileCookie];
   const key = existing && /^[a-f0-9]{64}$/.test(existing) ? existing : randomBytes(32).toString("hex");
   setCookie(c, profileCookie, key, { ...cookieOptions, path: "/api/session", maxAge: 365 * 86400 });
   return digest(key);
 }
-type SavedSession = [string | null, User, number, unknown?, number?, string?, string?];
+
+export type SavedSession = [string | null, User, number, unknown?, number?, string?, string?, string?];
+
+/**
+ * Parses and migrates persisted `sessions.json` rows:
+ * - For legacy accounts, snapshot the configured credential once, until the user changes their PIN.
+ * - A shared nickname does not establish identity. Only rows with the same owner coalesce.
+ */
+export function parseAndMigrateSavedEntries(entries: SavedSession[], now = Date.now()) {
+  interface OwnerBucket {
+    owner: string;
+    user: User;
+    listenedMs: number;
+    device?: string;
+    pin: { salt: Buffer; verifier: Buffer } | null;
+    hasActiveSession: boolean;
+  }
+
+  const byOwner = new Map<string, OwnerBucket>();
+  const activeRows: Array<{
+    id: string;
+    owner: string;
+    expires: number;
+    push: ReturnType<typeof subscription>;
+    device?: string;
+  }> = [];
+  let migrated = false;
+
+  for (const [id, rawUser, expires, rawPush, rawMs = 0, rawOwner, device, rawPin] of entries) {
+    const user = sanitizeLoadedUser(rawUser);
+    const listenedMs = Number.isFinite(rawMs) && rawMs > 0 ? Math.floor(rawMs) : 0;
+    const owner = rawOwner || (id ? digest(id) : "");
+    if (!owner) continue;
+    const pin = decodePinCredential(rawPin);
+    if (!pin) migrated = true;
+    const isActive = Boolean(id && expires > now);
+
+    const existing = byOwner.get(owner);
+    if (!existing) {
+      byOwner.set(owner, {
+        owner,
+        user,
+        listenedMs,
+        device,
+        pin,
+        hasActiveSession: isActive,
+      });
+    } else {
+      if (listenedMs >= existing.listenedMs) {
+        existing.listenedMs = listenedMs;
+        existing.user = {
+          ...user,
+          ...(user.avatarUrl || !existing.user.avatarUrl ? {} : { avatarUrl: existing.user.avatarUrl }),
+        };
+      } else if (!existing.user.avatarUrl && user.avatarUrl) {
+        existing.user.avatarUrl = user.avatarUrl;
+      }
+      if (!existing.pin && pin) existing.pin = pin;
+      if (!existing.device && device) existing.device = device;
+      if (isActive) existing.hasActiveSession = true;
+    }
+
+    if (isActive && id) {
+      activeRows.push({
+        id,
+        owner,
+        expires,
+        push: subscription(rawPush),
+        device,
+      });
+    }
+  }
+
+  const byName = new Map<string, OwnerBucket[]>();
+  for (const bucket of byOwner.values()) {
+    const list = byName.get(bucket.user.name) || [];
+    list.push(bucket);
+    byName.set(bucket.user.name, list);
+  }
+
+  const migratedAccounts = new Map<string, OwnerAccount>();
+  const reservedNames = new Set(byName.keys());
+
+  for (const [name, buckets] of byName) {
+    if (buckets.length > 1) migrated = true;
+    buckets.sort((a, b) => {
+      if (Boolean(a.pin) !== Boolean(b.pin)) return a.pin ? -1 : 1;
+      if (b.listenedMs !== a.listenedMs) return b.listenedMs - a.listenedMs;
+      if (Boolean(a.user.avatarUrl) !== Boolean(b.user.avatarUrl)) return a.user.avatarUrl ? -1 : 1;
+      if (a.hasActiveSession !== b.hasActiveSession) return a.hasActiveSession ? -1 : 1;
+      return 0;
+    });
+
+    let suffix = 2;
+    for (const item of buckets) {
+      let assigned = name;
+      if (item !== buckets[0]) {
+        do {
+          const tag = " (" + suffix++ + ")";
+          // Keep the login limit without splitting a UTF-16 surrogate pair.
+          const prefix = name.slice(0, 20 - tag.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+          assigned = prefix + tag;
+        } while (reservedNames.has(assigned));
+        reservedNames.add(assigned);
+      }
+      const credential = item.pin ?? initialPinCredential();
+      migratedAccounts.set(item.owner, {
+        owner: item.owner,
+        user: { ...item.user, name: assigned },
+        listenedMs: item.listenedMs,
+        device: item.device,
+        pinSalt: credential.salt,
+        pinVerifier: credential.verifier,
+        voter: Symbol(),
+      });
+    }
+  }
+
+  return {
+    accounts: migratedAccounts,
+    activeRows,
+    migrated,
+  };
+}
+
+export function serializeSavedEntries(
+  activeSessions: Iterable<[string, InternalSession]>,
+  pinAccounts: Iterable<OwnerAccount>,
+  unboundProfiles: Iterable<OwnerAccount> = [],
+): SavedSession[] {
+  const entries: SavedSession[] = [];
+  const savedOwners = new Set<string>();
+
+  for (const [id, session] of activeSessions) {
+    const pinCred = encodePinCredential(session.account.pinSalt, session.account.pinVerifier);
+    entries.push(
+      pinCred
+        ? [id, session.user, session.expires, session.push, session.listenedMs, session.owner, session.device, pinCred]
+        : [id, session.user, session.expires, session.push, session.listenedMs, session.owner, session.device],
+    );
+    savedOwners.add(session.owner);
+  }
+
+  for (const account of pinAccounts) {
+    if (savedOwners.has(account.owner)) continue;
+    const pinCred = encodePinCredential(account.pinSalt, account.pinVerifier);
+    entries.push(
+      pinCred
+        ? [null, account.user, 0, null, account.listenedMs, account.owner, account.device, pinCred]
+        : [null, account.user, 0, null, account.listenedMs, account.owner, account.device],
+    );
+    savedOwners.add(account.owner);
+  }
+
+  for (const account of unboundProfiles) {
+    if (savedOwners.has(account.owner)) continue;
+    entries.push([null, account.user, 0, null, account.listenedMs, account.owner, account.device]);
+    savedOwners.add(account.owner);
+  }
+
+  return entries;
+}
+
+function save() {
+  if (!persistent) return;
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const temp = new URL("sessions.tmp", directory);
+  const entries = serializeSavedEntries(sessions.entries(), pinAccountsByName.values(), legacyProfiles.values());
+  writeFileSync(temp, JSON.stringify(entries), { mode: 0o600 });
+  renameSync(temp, file);
+}
+
 if (persistent) {
   try {
-    const entries: SavedSession[] = JSON.parse(readFileSync(file, "utf8"));
-    for (const [id, rawUser, expires, push, listenedMs = 0, owner, device] of entries) {
-      const user = sanitizeLoadedUser(rawUser);
-      if (id && expires > Date.now()) {
-        sessions.set(id, {
-          user,
-          expires,
-          push: subscription(push),
-          owner: owner || digest(id),
-          device,
-          listenedMs,
-          controller: new AbortController(),
-          voter: Symbol(),
-        });
-      } else if (owner) {
-        remember({ user, owner, device, listenedMs });
+    const rawEntries: SavedSession[] = JSON.parse(readFileSync(file, "utf8"));
+    const loaded = parseAndMigrateSavedEntries(rawEntries);
+    for (const account of loaded.accounts.values()) {
+      pinAccountsByName.set(account.user.name, account);
+    }
+    for (const row of loaded.activeRows) {
+      const account = loaded.accounts.get(row.owner);
+      if (!account) continue;
+      sessions.set(row.id, createSession(account, { expires: row.expires, push: row.push, device: row.device }));
+    }
+    if (loaded.migrated) {
+      try {
+        save();
+      } catch {
+        console.warn("旧账号 PIN 迁移暂未落盘");
       }
     }
   } catch (error) {
@@ -196,39 +497,62 @@ if (persistent) {
   }
 }
 
-function save() {
-  if (!persistent) return;
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const temp = new URL("sessions.tmp", directory);
-  const entries: SavedSession[] = [];
-  for (const { user, listenedMs, owner, device } of profiles.values())
-    entries.push([null, user, 0, null, listenedMs, owner, device]);
-  for (const [id, { user, expires, push, listenedMs, owner, device }] of sessions)
-    entries.push([id, user, expires, push, listenedMs, owner, device]);
-  writeFileSync(temp, JSON.stringify(entries), { mode: 0o600 });
-  renameSync(temp, file);
-}
-
 let listeningSave: NodeJS.Timeout | undefined;
 export function saveListening() {
   if (!persistent || listeningSave) return;
   listeningSave = setTimeout(() => {
     listeningSave = undefined;
-    try { save(); } catch { console.warn("听歌时长暂未保存"); }
+    try {
+      save();
+    } catch {
+      console.warn("听歌时长暂未保存");
+    }
   }, 1500).unref();
 }
 if (persistent) process.once("exit", () => { if (listeningSave) save(); });
 
+function allKnownAccounts(now = Date.now()): Map<string, OwnerAccount> {
+  const map = new Map<string, OwnerAccount>();
+  for (const account of legacyProfiles.values()) map.set(account.owner, account);
+  for (const account of pinAccountsByName.values()) map.set(account.owner, account);
+  for (const session of sessions.values()) {
+    if (session.expires > now) map.set(session.owner, session.account);
+  }
+  return map;
+}
+
+export function accountName(owner: string) {
+  for (const account of pinAccountsByName.values()) {
+    if (account.owner === owner) return account.user.name;
+  }
+}
+
+function absorbUnboundAccount(target: OwnerAccount, source: OwnerAccount) {
+  if (target.owner === source.owner || source.pinVerifier) return;
+  target.listenedMs += source.listenedMs;
+  if (!target.user.avatarUrl && source.user.avatarUrl) {
+    target.user.avatarUrl = source.user.avatarUrl;
+  }
+  mergedOwners.set(source.owner, target.owner);
+  for (const [key, entry] of legacyProfiles) {
+    if (entry.owner === source.owner) legacyProfiles.delete(key);
+  }
+  for (const session of sessions.values()) {
+    if (session.owner === source.owner) {
+      session.account = target;
+    }
+  }
+  for (const listener of mergeListeners) listener(source.owner, target.owner, target.user);
+}
+
 function revoke(id: string) {
   const session = sessions.get(id);
   if (!session) return;
-  remember(session);
+  if (!session.hasPin && session.device) {
+    legacyProfiles.set(session.device + ":" + session.user.name, session.account);
+  }
   session.controller.abort();
   sessions.delete(id);
-}
-
-function digest(token: string) {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 function sessionId(header?: string) {
@@ -239,11 +563,6 @@ function sessionId(header?: string) {
 export function getSession(header?: string) {
   const session = sessions.get(sessionId(header));
   return session && session.expires > Date.now() ? session : null;
-}
-
-function nickname(value: unknown) {
-  const name = typeof value === "string" ? value.normalize("NFKC").trim() : "";
-  return name.length <= 20 && !/[\p{Cc}\p{Zl}\p{Zp}\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(name) ? name : "";
 }
 
 const nameListeners = new Set<(session: Session) => void>();
@@ -283,8 +602,8 @@ export function onExpGain(listener: (notice: ExpGainNotice) => void) {
 }
 
 /**
- * Grants instant bonus EXP (`1 EXP = 1000 listenedMs`) to all active sessions and
- * stored profiles belonging to `owner`, persists to disk, and notifies active sockets.
+ * Grants instant bonus EXP (`1 EXP = 1000 listenedMs`) to the canonical `OwnerAccount`
+ * for `owner`, persists to disk, and notifies all active sockets across browsers.
  */
 export function grantOwnerExp(
   owner: string,
@@ -294,32 +613,19 @@ export function grantOwnerExp(
 ): boolean {
   const amount = Math.floor(exp);
   if (!owner || !Number.isFinite(amount) || amount <= 0) return false;
-  const deltaMs = amount * 1000;
-  let found = false;
-  let previousMs = 0;
-  let nextMs = 0;
+  const targetOwner = canonicalOwner(owner);
+  const account = allKnownAccounts(0).get(targetOwner);
+  if (!account) return false;
 
-  for (const session of sessions.values()) {
-    if (session.owner !== owner) continue;
-    previousMs = Math.max(previousMs, session.listenedMs);
-    session.listenedMs += deltaMs;
-    nextMs = Math.max(nextMs, session.listenedMs);
-    found = true;
-  }
-  for (const profile of profiles.values()) {
-    if (profile.owner !== owner) continue;
-    if (!found) previousMs = Math.max(previousMs, profile.listenedMs);
-    profile.listenedMs = Math.max(nextMs, profile.listenedMs + deltaMs);
-    nextMs = Math.max(nextMs, profile.listenedMs);
-    found = true;
-  }
-  if (!found) return false;
+  const previousMs = account.listenedMs;
+  const nextMs = previousMs + amount * 1000;
+  account.listenedMs = nextMs;
 
   saveListening();
   const previousLevel = listeningLevel(previousMs);
   const level = listeningLevel(nextMs);
   const notice: ExpGainNotice = {
-    owner,
+    owner: targetOwner,
     amount,
     reason,
     kind,
@@ -331,56 +637,41 @@ export function grantOwnerExp(
   return true;
 }
 
-export function buildLeaderboard(currentOwner: string): LeaderboardEntry[] {
-  const merged = new Map<string, { owner: string; user: User; listenedMs: number; activeSession: boolean }>();
-  for (const entry of profiles.values()) {
-    const prev = merged.get(entry.owner);
-    if (!prev || entry.listenedMs >= prev.listenedMs) {
-      merged.set(entry.owner, {
-        owner: entry.owner,
-        user: entry.user,
-        listenedMs: Math.max(prev?.listenedMs ?? 0, entry.listenedMs),
-        activeSession: false,
-      });
-    }
-  }
-  const now = Date.now();
-  for (const entry of sessions.values()) {
-    if (entry.expires <= now) continue;
-    const prev = merged.get(entry.owner);
-    merged.set(entry.owner, {
-      owner: entry.owner,
-      user: entry.user,
-      listenedMs: Math.max(prev?.listenedMs ?? 0, entry.listenedMs),
-      activeSession: true,
-    });
-  }
+export const maxLeaderboardItems = 10;
 
+export function buildLeaderboardData(currentOwner: string): {
+  items: LeaderboardEntry[];
+  total: number;
+  myRank: number;
+} {
+  const resolvedOwner = canonicalOwner(currentOwner);
+  const merged = allKnownAccounts();
   const live = presenceProvider ? presenceProvider() : new Map<string, RoomPresenceInfo>();
-  const rows = [...merged.values()].map((item) => {
-    const state = live.get(item.owner) || {
+
+  const rows = [...merged.values()].map((account) => {
+    const state = live.get(account.owner) || {
       online: false,
       listening: false,
       multiplier: 0,
       studioPeers: 0,
     };
-    const level = listeningLevel(item.listenedMs);
+    const level = listeningLevel(account.listenedMs);
     return {
-      owner: item.owner,
-      name: item.user.name,
-      avatar: normalizeAvatarIndex(item.user.avatar),
-      ...(item.user.avatarUrl ? { avatarUrl: item.user.avatarUrl } : {}),
-      listenedMs: item.listenedMs,
+      owner: account.owner,
+      name: account.user.name,
+      avatar: normalizeAvatarIndex(account.user.avatar),
+      ...(account.user.avatarUrl ? { avatarUrl: account.user.avatarUrl } : {}),
+      listenedMs: account.listenedMs,
       level,
       title: listeningTitle(level),
       tier: listeningTier(level),
-      exp: listeningExp(item.listenedMs),
-      progress: Math.min(1, Math.max(0, (item.listenedMs % levelInterval) / levelInterval)),
+      exp: listeningExp(account.listenedMs),
+      progress: Math.min(1, Math.max(0, (account.listenedMs % levelInterval) / levelInterval)),
       online: state.online,
       listening: state.listening,
       multiplier: state.multiplier,
       studioPeers: state.studioPeers,
-      mine: item.owner === currentOwner,
+      mine: account.owner === resolvedOwner,
     };
   });
 
@@ -391,10 +682,33 @@ export function buildLeaderboard(currentOwner: string): LeaderboardEntry[] {
     return a.name.localeCompare(b.name, "zh-CN");
   });
 
-  return rows.map(({ owner: _owner, listenedMs: _ms, ...rest }, idx) => ({
+  const allRanked = rows.map(({ owner: _owner, listenedMs: _ms, ...rest }, idx) => ({
     rank: idx + 1,
     ...rest,
   }));
+  const myRank = allRanked.find((entry) => entry.mine)?.rank ?? allRanked.length + 1;
+  return {
+    items: allRanked.slice(0, maxLeaderboardItems),
+    total: allRanked.length,
+    myRank,
+  };
+}
+
+export function buildLeaderboard(currentOwner: string): LeaderboardEntry[] {
+  return buildLeaderboardData(currentOwner).items;
+}
+
+function consumeRateLimit(c: Context, now = Date.now()) {
+  for (const [ip, state] of failures) if (state.until <= now) failures.delete(ip);
+  const ip = c.env?.incoming?.socket.remoteAddress || "local";
+  const attempts = failures.get(ip) || { count: 0, until: now + 60000 };
+  if (attempts.count >= 10) {
+    c.header("Retry-After", String(Math.ceil((attempts.until - now) / 1000)));
+    return { blocked: true as const, ip };
+  }
+  attempts.count++;
+  failures.set(ip, attempts);
+  return { blocked: false as const, ip };
 }
 
 export const sessionRoutes = new Hono<{ Bindings: HttpBindings }>();
@@ -441,7 +755,7 @@ sessionRoutes.post("/push/test", bodyLimit({ maxSize: 128 }), async c => {
 sessionRoutes.get("/leaderboard", (c) => {
   const session = getSession(c.req.header("cookie"));
   if (!session) return c.json({ error: "请先登录" }, 401);
-  return c.json({ items: buildLeaderboard(session.owner) });
+  return c.json(buildLeaderboardData(session.owner));
 });
 sessionRoutes.get("/avatar/:key", (c) => {
   if (!getSession(c.req.header("cookie"))) return c.json({ error: "请先登录" }, 401);
@@ -515,9 +829,78 @@ sessionRoutes.get("/", (c) => {
   // Upgrade existing logins in place without interrupting playback.
   if (session && !session.device) {
     session.device = deviceId(c);
+    session.account.device ??= session.device;
     save();
   }
-  return c.json({ user: session?.user ?? null });
+  return c.json({ user: session?.user ?? null, hasPin: Boolean(session?.hasPin) });
+});
+sessionRoutes.post("/pin", bodyLimit({ maxSize: 1024 }), async (c) => {
+  if (!c.req.header("content-type")?.startsWith("application/json"))
+    return c.json({ error: "请使用 JSON 格式设置个人 PIN" }, 415);
+  const session = getSession(c.req.header("cookie"));
+  if (!session) return c.json({ error: "请先登录" }, 401);
+  const input = await c.req.json().catch(() => null);
+  const newPin = typeof input?.newPin === "string" ? input.newPin.trim() : "";
+  if (!pinPattern.test(newPin)) {
+    return c.json({ error: "新个人 PIN 需为 4 位数字" }, 400);
+  }
+
+  if (session.hasPin) {
+    const currentPin = typeof input?.currentPin === "string" ? input.currentPin.trim() : "";
+    if (!pinPattern.test(currentPin)) {
+      return c.json({ error: "请输入当前 4 位个人 PIN" }, 400);
+    }
+    const rate = consumeRateLimit(c);
+    if (rate.blocked) return c.json({ error: "尝试次数过多，请稍后再试" }, 429);
+    const ok = await verifyPin(currentPin, session.account.pinSalt!, session.account.pinVerifier!);
+    if (!ok) {
+      return c.json({ error: "当前个人 PIN 不正确" }, 401);
+    }
+    failures.delete(rate.ip);
+    const { salt, verifier } = await hashPin(newPin);
+    session.account.pinSalt = salt;
+    session.account.pinVerifier = verifier;
+    pinAccountsByName.set(session.user.name, session.account);
+    try {
+      save();
+    } catch {
+      return c.json({ error: "个人 PIN 保存失败，请稍后重试" }, 500);
+    }
+    return c.json({ ok: true, hasPin: true, user: session.user });
+  }
+
+  // Unbound session setting a PIN for the first time: if another browser already bound this
+  // nickname with the matching PIN, merge both accounts seamlessly.
+  const existing = pinAccountsByName.get(session.user.name);
+  if (existing && existing.owner !== session.owner) {
+    const rate = consumeRateLimit(c);
+    if (rate.blocked) return c.json({ error: "尝试次数过多，请稍后再试" }, 429);
+    const matched = await verifyPin(newPin, existing.pinSalt!, existing.pinVerifier!);
+    if (!matched) {
+      return c.json({ error: "该昵称已被绑定；输入一致的个人 PIN 可合并身份，或先修改昵称" }, 409);
+    }
+    failures.delete(rate.ip);
+    absorbUnboundAccount(existing, session.account);
+    try {
+      save();
+    } catch {
+      return c.json({ error: "身份合并保存失败，请稍后重试" }, 500);
+    }
+    for (const listener of nameListeners) listener(session);
+    return c.json({ ok: true, hasPin: true, merged: true, user: session.user });
+  }
+
+  const { salt, verifier } = await hashPin(newPin);
+  session.account.pinSalt = salt;
+  session.account.pinVerifier = verifier;
+  pinAccountsByName.set(session.user.name, session.account);
+  if (session.device) legacyProfiles.delete(session.device + ":" + session.user.name);
+  try {
+    save();
+  } catch {
+    return c.json({ error: "个人 PIN 保存失败，请稍后重试" }, 500);
+  }
+  return c.json({ ok: true, hasPin: true, user: session.user });
 });
 sessionRoutes.post("/nickname", bodyLimit({ maxSize: 1024 }), async (c) => {
   if (!c.req.header("content-type")?.startsWith("application/json"))
@@ -529,13 +912,30 @@ sessionRoutes.post("/nickname", bodyLimit({ maxSize: 1024 }), async (c) => {
   if (!name) return c.json({ error: "请输入 1 至 20 个字符的昵称" }, 400);
   const previous = session.user.name;
   if (name !== previous) {
-    if (session.device && profiles.has(session.device + ":" + name))
-      return c.json({ error: "此浏览器已保存该昵称的听歌记录，请换一个昵称" }, 409);
+    const takenPin = pinAccountsByName.get(name);
+    if (takenPin && takenPin.owner !== session.owner) {
+      return c.json({ error: "该昵称已被其他用户占用，请换一个昵称" }, 409);
+    }
+    if (session.device) {
+      const legacy = legacyProfiles.get(session.device + ":" + name);
+      if (legacy && legacy.owner !== session.owner) {
+        return c.json({ error: "此浏览器已保存该昵称的听歌记录，请换一个昵称" }, 409);
+      }
+    }
+    const wasRegisteredPin = session.hasPin && pinAccountsByName.get(previous) === session.account;
+    if (wasRegisteredPin) {
+      pinAccountsByName.delete(previous);
+      pinAccountsByName.set(name, session.account);
+    }
     session.user.name = name;
     try {
       save();
     } catch {
       session.user.name = previous;
+      if (wasRegisteredPin) {
+        pinAccountsByName.delete(name);
+        pinAccountsByName.set(previous, session.account);
+      }
       return c.json({ error: "昵称未能保存，请稍后重试" }, 500);
     }
     for (const listener of nameListeners) listener(session);
@@ -550,23 +950,50 @@ sessionRoutes.post("/", bodyLimit({ maxSize: 1024 }), async (c) => {
   if (!name)
     return c.json({ error: "请输入 1 至 20 个字符的昵称" }, 400);
 
-  const now = Date.now();
-  for (const [ip, state] of failures) if (state.until <= now) failures.delete(ip);
-  const ip = c.env?.incoming?.socket.remoteAddress || "local";
-  const attempts = failures.get(ip) || { count: 0, until: now + 60000 };
-  if (attempts.count >= 10) {
-    c.header("Retry-After", String(Math.ceil((attempts.until - now) / 1000)));
-    return c.json({ error: "尝试次数过多，请稍后再试" }, 429);
+  const rawPin = input?.pin;
+  const hasPinInput = rawPin !== undefined && rawPin !== null && rawPin !== "";
+  if (hasPinInput && (typeof rawPin !== "string" || !pinPattern.test(rawPin))) {
+    return c.json({ error: "个人 PIN 需为 4 位数字" }, 400);
   }
-  attempts.count++;
-  failures.set(ip, attempts);
+
+  const now = Date.now();
+  const rate = consumeRateLimit(c, now);
+  if (rate.blocked) return c.json({ error: "尝试次数过多，请稍后再试" }, 429);
+
   config ??= loginConfig();
   if (!config) return c.json({ error: "请联系管理员设置音乐室口令" }, 503);
   const { salt, verifier } = config;
   if (typeof input?.passcode !== "string" || !/^\d{4}$/.test(input.passcode) ||
       !timingSafeEqual(await derive(input.passcode, salt, verifier.length) as Buffer, verifier))
-    return c.json({ error: "口令不正确，请重新输入" }, 401);
-  failures.delete(ip);
+    return c.json({ error: "房间口令不正确，请重新输入" }, 401);
+
+  const existingPinAccount = pinAccountsByName.get(name);
+  if (existingPinAccount) {
+    if (!hasPinInput) {
+      return c.json({ error: "该昵称已绑定个人 PIN，请输入 4 位个人 PIN" }, 401);
+    }
+    const ok = await verifyPin(rawPin, existingPinAccount.pinSalt!, existingPinAccount.pinVerifier!);
+    if (!ok) {
+      return c.json({ error: "个人 PIN 不正确；若是新用户请换一个昵称" }, 401);
+    }
+    failures.delete(rate.ip);
+    for (const [id, item] of sessions) if (item.expires <= now) revoke(id);
+    revoke(sessionId(c.req.header("cookie")));
+    const token = randomBytes(32).toString("hex");
+    const id = digest(token);
+    setCookie(c, cookie, token, { ...cookieOptions, maxAge: lifetime });
+    const device = deviceId(c);
+    existingPinAccount.device ??= device;
+    const legacy = legacyProfiles.get(device + ":" + name);
+    if (legacy && legacy.owner !== existingPinAccount.owner && !legacy.pinVerifier) {
+      absorbUnboundAccount(existingPinAccount, legacy);
+    }
+    sessions.set(id, createSession(existingPinAccount, { device, expires: now + lifetime * 1000 }));
+    save();
+    return c.json({ user: existingPinAccount.user, hasPin: true });
+  }
+
+  failures.delete(rate.ip);
   for (const [id, item] of sessions) if (item.expires <= now) revoke(id);
   revoke(sessionId(c.req.header("cookie")));
   const token = randomBytes(32).toString("hex");
@@ -574,19 +1001,37 @@ sessionRoutes.post("/", bodyLimit({ maxSize: 1024 }), async (c) => {
   setCookie(c, cookie, token, { ...cookieOptions, maxAge: lifetime });
   const device = deviceId(c);
   const key = device + ":" + name;
-  const previous = profiles.get(key);
-  profiles.delete(key);
-  const user: User = previous
+  const previous = legacyProfiles.get(key);
+  legacyProfiles.delete(key);
+
+  const account: OwnerAccount = previous
     ? {
-        name: previous.user.name,
-        avatar: normalizeAvatarIndex(previous.user.avatar),
-        ...(previous.user.avatarUrl ? { avatarUrl: previous.user.avatarUrl } : {}),
+        ...previous,
+        device,
+        user: {
+          name: previous.user.name,
+          avatar: normalizeAvatarIndex(previous.user.avatar),
+          ...(previous.user.avatarUrl ? { avatarUrl: previous.user.avatarUrl } : {}),
+        },
       }
-    : { name, avatar: randomInt(presetAvatarCount) };
-  sessions.set(id, { user, device, owner: previous?.owner ?? digest(id), listenedMs: previous?.listenedMs ?? 0,
-    expires: now + lifetime * 1000, controller: new AbortController(), voter: Symbol() });
+    : {
+        owner: digest(id),
+        device,
+        listenedMs: 0,
+        user: { name, avatar: randomInt(presetAvatarCount) },
+        voter: Symbol(),
+      };
+
+  if (hasPinInput) {
+    const pinHash = await hashPin(rawPin);
+    account.pinSalt = pinHash.salt;
+    account.pinVerifier = pinHash.verifier;
+    pinAccountsByName.set(name, account);
+  }
+
+  sessions.set(id, createSession(account, { device, expires: now + lifetime * 1000 }));
   save();
-  return c.json({ user });
+  return c.json({ user: account.user, hasPin: Boolean(hasPinInput) });
 });
 sessionRoutes.delete("/", (c) => {
   const id = sessionId(c.req.header("cookie"));

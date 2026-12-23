@@ -3,6 +3,7 @@ import type { StudioCommand, StudioEvent, StudioOptions, StudioResume } from "./
 
 export interface Profile {
   level?: number;
+  exp?: number;
   id: string;
   name: string;
   avatar: number;
@@ -33,6 +34,8 @@ export interface Listener extends Profile {
   hostId: string | null;
   listeners: number;
   title: string | null;
+  artist?: string;
+  multiplier?: number;
   playing: boolean;
   uploading: boolean;
   unattended?: boolean;

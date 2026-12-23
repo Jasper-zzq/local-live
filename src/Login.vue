@@ -11,9 +11,11 @@ const signedIn = ref(false);
 const submitting = ref(false);
 const name = ref("");
 const passcode = ref("");
+const pin = ref("");
 const error = ref("");
 const nicknameField = ref<HTMLInputElement>();
 const passcodeField = ref<HTMLInputElement>();
+const pinField = ref<HTMLInputElement>();
 
 onMounted(async () => {
   try {
@@ -34,16 +36,40 @@ async function enter() {
     nicknameField.value?.focus();
     return;
   }
+  if (!/^\d{4}$/.test(passcode.value)) {
+    error.value = "请输入 4 位数字房间口令";
+    passcodeField.value?.focus();
+    return;
+  }
+  if (!/^\d{4}$/.test(pin.value)) {
+    error.value = "请输入 4 位数字个人 PIN";
+    pinField.value?.focus();
+    return;
+  }
   submitting.value = true;
   error.value = "";
   try {
-    const result = await api("session", { name: name.value.trim(), passcode: passcode.value });
+    const result = await api("session", {
+      name: name.value.trim(),
+      passcode: passcode.value,
+      pin: pin.value,
+    });
     signedIn.value = Boolean(result.user);
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : "登录失败，请重试";
-    passcodeField.value?.focus();
-  } finally {
     passcode.value = "";
+    pin.value = "";
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : "登录失败，请重试";
+    error.value = message;
+    if (message.includes("个人 PIN")) {
+      pin.value = "";
+      pinField.value?.focus();
+    } else if (message.includes("昵称")) {
+      nicknameField.value?.focus();
+    } else {
+      passcode.value = "";
+      passcodeField.value?.focus();
+    }
+  } finally {
     submitting.value = false;
   }
 }
@@ -61,12 +87,47 @@ async function enter() {
       </div>
       <h1>进入音乐室</h1>
       <label>昵称
-        <input ref="nicknameField" v-model="name" autocomplete="username" placeholder="你在聊天室的名字"
-          maxlength="20" required :readonly="submitting" />
+        <input
+          ref="nicknameField"
+          v-model="name"
+          autocomplete="username"
+          placeholder="你在聊天室的名字"
+          maxlength="20"
+          required
+          :readonly="submitting"
+        />
       </label>
-      <label>口令
-        <input ref="passcodeField" v-model="passcode" type="password" inputmode="numeric" autocomplete="current-password"
-          placeholder="输入 4 位口令" required maxlength="4" :readonly="submitting" />
+      <label>房间口令
+        <input
+          ref="passcodeField"
+          v-model="passcode"
+          type="password"
+          inputmode="numeric"
+          pattern="\d{4}"
+          autocomplete="current-password"
+          placeholder="输入 4 位房间口令"
+          required
+          maxlength="4"
+          :readonly="submitting"
+        />
+      </label>
+      <label>
+        <span class="field-head">
+          <span>个人 PIN</span>
+          <small>旧账号初始 PIN 请向管理员确认</small>
+        </span>
+        <input
+          ref="pinField"
+          v-model="pin"
+          type="password"
+          inputmode="numeric"
+          pattern="\d{4}"
+          autocomplete="off"
+          placeholder="设置或输入你的 4 位专属 PIN"
+          required
+          maxlength="4"
+          :readonly="submitting"
+        />
       </label>
       <p v-if="error" role="alert">{{ error }}</p>
       <UiButton
@@ -81,7 +142,7 @@ async function enter() {
         {{ submitting ? "正在登录" : "进入音乐室" }}
         <ArrowRight v-if="!submitting" :size="17" />
       </UiButton>
-      <p class="muted">此浏览器将保留登录状态 30 天。可在设置中退出。</p>
+      <p class="muted">首次使用的昵称将自动绑定此 PIN；换浏览器或手机输入相同昵称与 PIN 即可同步等级与头像。</p>
     </form>
   </main>
 </template>
@@ -95,7 +156,7 @@ async function enter() {
   height: 100%;
   min-height: 100%;
   overflow: auto;
-  padding: 32px 24px;
+  padding: 28px 24px;
   background: #0a0b0e;
 }
 .entrance-glow {
@@ -108,8 +169,8 @@ async function enter() {
     radial-gradient(circle 460px at 66% 72%, rgba(88, 108, 224, 0.14), transparent 75%);
 }
 .entrance form {
-  width: min(100%, 392px);
-  padding: 34px 30px;
+  width: min(100%, 400px);
+  padding: 32px 28px;
   background: rgba(20, 23, 31, 0.78);
   backdrop-filter: blur(28px) saturate(150%);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -143,27 +204,59 @@ async function enter() {
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 h1 {
-  margin: 24px 0 18px;
-  font-size: 26px;
+  margin: 20px 0 16px;
+  font-size: 25px;
 }
-label { display: grid; gap: 9px; margin-top: 16px; color: var(--metal); font-size: 13px; }
-input { width: 100%; height: 45px; font-size: 16px; border-radius: 11px; }
-.login-submit { margin: 24px 0 14px; height: 46px; }
-p[role="alert"] { color: #ffb5a9; font-size: 13px; margin-top: 16px; }
+label {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--metal);
+  font-size: 13px;
+}
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.field-head small {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+input {
+  width: 100%;
+  height: 44px;
+  font-size: 16px;
+  border-radius: 11px;
+}
+.login-submit {
+  margin: 22px 0 12px;
+  height: 46px;
+}
+p[role="alert"] {
+  color: #ffb5a9;
+  font-size: 13px;
+  margin-top: 14px;
+}
 @media (max-width: 480px) {
   .entrance {
-    padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   }
   .entrance form {
-    padding: 26px 22px;
+    padding: 24px 20px;
     border-radius: 18px;
   }
   h1 {
-    margin: 18px 0 14px;
+    margin: 16px 0 12px;
     font-size: 22px;
   }
+  label {
+    margin-top: 12px;
+  }
   .login-submit {
-    margin: 20px 0 12px;
+    margin: 18px 0 10px;
     height: 44px;
   }
 }
