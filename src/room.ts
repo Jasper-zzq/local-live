@@ -15,12 +15,15 @@ import type { Track } from "./types";
 import { sheetSources, sourceDefinitions } from "../shared/sources";
 import { useStudio } from "./studio";
 import { sharedFileSource } from "../shared/playlists";
+import { resetExpTracker, trackContinuousExp, triggerInteractiveExp } from "./exp-float";
 
 export function useRoom<View>(openChat: () => void, view: { save: () => View; restore: (state: View) => void }) {
   const alerts = useRoomAlerts(openChat);
   const me = shallowRef<(Profile & { ip: string }) | null>(null);
   const nickname = ref("");
   const listenedMs = ref(0);
+  const expMultiplier = ref(1);
+  let expInitialized = false;
   const playlistRevision = ref(0);
   const users = shallowRef<Listener[]>([]);
   const messages = ref<ChatMessage[]>([]);
@@ -184,19 +187,22 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
 
   let buffering = false;
   let measuring = false;
-  function reportListening(active: boolean, position = audio.currentTime) {
-    if (!me.value || (!active && !measuring)) return;
+  function isActivelyListening() {
+    return !buffering && !audio.paused && !audio.ended && !audio.seeking && !audio.muted && audio.volume > 0;
+  }
+  function reportListening(active: boolean, position = audio.currentTime, forceHeartbeat = false) {
+    if (!me.value || (!active && !measuring && !forceHeartbeat)) return;
     measuring = active;
-    send({ type: "listening", active, position });
+    send({ type: "listening", active, position: active ? position : 0 });
   }
   function measure() {
-    reportListening(!buffering && !audio.paused && !audio.ended && !audio.seeking && !audio.muted && audio.volume > 0);
+    reportListening(isActivelyListening());
   }
   function onWaiting() { buffering = true; tick(); measure(); }
   function onPlaying() { buffering = false; tick(); measure(); }
   // The seeking event already exposes the destination, not the last played position.
   function onSeek() { reportListening(false, 0); }
-  function pulseRoom() { tick(); measure(); }
+  function pulseRoom() { tick(); reportListening(isActivelyListening(), audio.currentTime, true); }
   function clock() {
     return { position: audio.currentTime || 0, playing: playing.value && !buffering && !audio.paused && !audio.ended };
   }
@@ -324,6 +330,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   function receive(event: RoomEvent) {
     switch (event.type) {
       case "welcome":
+        expInitialized = false;
         playlistRevision.value++;
         me.value = event.me;
         keys = createChatKeys();
@@ -336,10 +343,31 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
       case "online": {
         users.value = event.users;
         nickname.value = event.nickname;
+        if (typeof event.multiplier === "number") expMultiplier.value = event.multiplier;
+        if (!expInitialized) {
+          expInitialized = true;
+          resetExpTracker(event.listenedMs);
+        } else {
+          trackContinuousExp(event.listenedMs, expMultiplier.value);
+        }
         listenedMs.value = event.listenedMs;
         const mine = self.value;
-        if (me.value && mine && (me.value.name !== mine.name || me.value.level !== mine.level))
-          me.value = { ...me.value, name: mine.name, level: mine.level };
+        if (
+          me.value &&
+          mine &&
+          (me.value.name !== mine.name ||
+            me.value.level !== mine.level ||
+            me.value.avatar !== mine.avatar ||
+            me.value.avatarUrl !== mine.avatarUrl)
+        ) {
+          me.value = {
+            ...me.value,
+            name: mine.name,
+            level: mine.level,
+            avatar: mine.avatar,
+            avatarUrl: mine.avatarUrl,
+          };
+        }
         const host = following.value;
         if (host) {
           const online = event.users.find(user => user.id === host.id);
@@ -347,7 +375,15 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         }
         break;
       }
-      case "listening": listenedMs.value = event.ms; break;
+      case "listening":
+        if (typeof event.multiplier === "number") expMultiplier.value = event.multiplier;
+        trackContinuousExp(event.ms, expMultiplier.value);
+        listenedMs.value = event.ms;
+        break;
+      case "exp-gain":
+        triggerInteractiveExp(event.amount, event.reason, event.kind, event.ms);
+        listenedMs.value = Math.max(listenedMs.value, event.ms);
+        break;
       case "playlists-changed": playlistRevision.value++; break;
       case "studio-clock":
       case "studio-status":
@@ -498,7 +534,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     window.removeEventListener("pageshow", connect);
     disconnect();
   });
-  return reactive({ me, nickname, listenedMs, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
+  return reactive({ me, nickname, listenedMs, expMultiplier, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
     independent: studio.independent, unattended: studio.unattended, prepared: studio.prepared, studioError: studio.failure,
     uploadError, retryUpload() { uploadError.value = ""; publish(); }, chat, join, leave });
 }

@@ -6,7 +6,27 @@ export interface Profile {
   id: string;
   name: string;
   avatar: number;
+  avatarUrl?: string;
 }
+
+export interface LeaderboardEntry {
+  rank: number;
+  name: string;
+  avatar: number;
+  avatarUrl?: string;
+  level: number;
+  title: string;
+  tier: number;
+  exp: number;
+  progress: number;
+  online: boolean;
+  listening: boolean;
+  multiplier: number;
+  studioPeers: number;
+  mine: boolean;
+}
+
+export type ExpGainKind = "bonus" | "crit" | "levelup";
 
 export interface Listener extends Profile {
   publicKey: string;
@@ -110,11 +130,12 @@ export type RoomCommand =
 
 export type RoomEvent =
   | StudioEvent
-  | { type: "listening"; ms: number }
+  | { type: "listening"; ms: number; multiplier?: number }
+  | { type: "exp-gain"; amount: number; reason: string; kind: ExpGainKind; ms: number }
   | { type: "playlists-changed" }
   | { type: "welcome"; me: Profile & { ip: string }; reloadKey: string;
       resume?: { hostId?: string; source?: ResumeSource; studio?: StudioResume } }
-  | { type: "online"; users: Listener[]; nickname: string; listenedMs: number }
+  | { type: "online"; users: Listener[]; nickname: string; listenedMs: number; multiplier?: number }
   | { type: "message"; message: MessageHeader; box: ChatBox }
   | { type: "gift"; message: GiftMessage }
   | { type: "song"; message: MessageHeader; host: Profile; box: ChatBox; url: string; hls: boolean }

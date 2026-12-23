@@ -6,9 +6,19 @@ import { historyLimit, reloadGrace, songRequestLifetime, type SongVote, type Cha
   type GiftMessage, type Profile, type RoomCommand, type RoomEvent } from "../shared/room.js";
 import { comboWindow, findGift } from "../shared/gifts.js";
 import { studioArtwork } from "../shared/room-artwork.js";
-import { getSession, offlineActivity, onNicknameChange, saveListening, type Session } from "./session.js";
-import { listeningLevel } from "../shared/listening.js";
-import { listeningMeter } from "./listening.js";
+import {
+  getSession,
+  grantOwnerExp,
+  offlineActivity,
+  onExpGain,
+  onNicknameChange,
+  saveListening,
+  setRoomPresenceProvider,
+  type RoomPresenceInfo,
+  type Session,
+} from "./session.js";
+import { calcExpMultiplier, listeningLevel, listeningTitle } from "../shared/listening.js";
+import { creditOnline, listeningMeter } from "./listening.js";
 import { onPlaylistsChanged } from "./playlists.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
@@ -37,6 +47,7 @@ interface Peer {
   cancelRequest?: () => void;
   requestedFiles: Map<string, { release: () => void; expired: boolean }>;
   at: number;
+  onlineAt: number;
   alive: boolean;
 }
 
@@ -134,12 +145,130 @@ export function attachRoom(server: Server) {
   let closed = false;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const peers = new Map<string, Peer>();
+
+  // Count distinct listener accounts following `hostPeer` (excluding the host's own tabs).
+  function uniqueFollowerCount(hostPeer: Peer): number {
+    const owners = new Set<string>();
+    for (const p of peers.values()) {
+      if (!p.detached && p.host === hostPeer && p.session.owner !== hostPeer.session.owner) {
+        owners.add(p.session.owner);
+      }
+    }
+    return owners.size;
+  }
+
+  function peerExpState(peer: Peer): { listening: boolean; multiplier: number; studioPeers: number } {
+    const hostPeer = peer.host ?? peer;
+    const isListening = Boolean(hostPeer.track?.playing);
+    if (!isListening) return { listening: false, multiplier: 1, studioPeers: 0 };
+    const followers = uniqueFollowerCount(hostPeer);
+    const isHost = peer.host === null && followers > 0;
+    const studioPeers = followers > 0 || peer.host !== null ? followers + 1 : 0;
+    const multiplier = calcExpMultiplier({
+      listening: true,
+      followers: peer.host !== null ? Math.max(1, followers) : followers,
+      isHost,
+    });
+    return { listening: true, multiplier, studioPeers };
+  }
+
+  function sessionBestMultiplier(session: Session): number {
+    let best = 1;
+    for (const p of peers.values()) {
+      const activeUnattended = Boolean(p.detached && p.studio?.unattended && p.track?.playing);
+      if (p.session === session && (!p.detached || activeUnattended)) {
+        best = Math.max(best, peerExpState(p).multiplier);
+      }
+    }
+    return best;
+  }
+
+  const unsubscribePresence = setRoomPresenceProvider(() => {
+    const map = new Map<string, RoomPresenceInfo>();
+    for (const peer of peers.values()) {
+      const isOnline = !peer.detached || Boolean(peer.studio?.unattended && peer.track?.playing);
+      if (!isOnline) continue;
+      const state = peerExpState(peer);
+      const prev = map.get(peer.session.owner);
+      map.set(peer.session.owner, {
+        online: true,
+        listening: Boolean(prev?.listening || state.listening),
+        multiplier: Math.max(prev?.multiplier ?? 1, state.multiplier),
+        studioPeers: Math.max(prev?.studioPeers ?? 0, state.studioPeers),
+      });
+    }
+    return map;
+  });
+
+  const unsubscribeExpGain = onExpGain((notice) => {
+    let promoted = false;
+    for (const tab of peers.values()) {
+      if (tab.session.owner !== notice.owner) continue;
+      if (tab.profile.level !== notice.level) {
+        tab.profile.level = notice.level;
+        promoted = true;
+      }
+      if (!tab.detached) {
+        send(tab, {
+          type: "exp-gain",
+          amount: notice.amount,
+          reason: notice.reason,
+          kind: notice.kind,
+          ms: notice.totalMs,
+        });
+        if (notice.level > notice.previousLevel) {
+          send(tab, {
+            type: "exp-gain",
+            amount: 0,
+            reason: `升级 Lv.${notice.level} · ${listeningTitle(notice.level)}`,
+            kind: "levelup",
+            ms: notice.totalMs,
+          });
+        }
+      }
+    }
+    if (promoted) announce();
+  });
+
   const unsubscribePlaylists = onPlaylistsChanged(() => {
     for (const peer of peers.values()) send(peer, { type: "playlists-changed" });
   });
   // One choice per login, even across tabs. Only sessions that received
   // the card may vote. Do not retain the chat text or playback URL here.
-  const polls = new Map<string, { until: number; choices: Map<symbol, SongVote> }>();
+  const polls = new Map<
+    string,
+    {
+      until: number;
+      choices: Map<symbol, SongVote>;
+      requesterOwner: string;
+      hostOwner: string;
+      votedVoters: Set<symbol>;
+      upVoters: Set<symbol>;
+    }
+  >();
+  const requestedSongs = new Map<
+    string,
+    { requesterOwner: string; hostOwner: string; rewarded: boolean; until: number }
+  >();
+  const chatExpAt = new Map<string, number>();
+  const requestExpAt = new Map<string, number>();
+  const voteExpHistory = new Map<string, number[]>();
+  const giftExpBudget = new Map<string, { windowAt: number; earned: number }>();
+  let lastSceneRainAt = 0;
+
+  function canEarnGiftExp(owner: string, amount: number, now: number): number {
+    const slot = giftExpBudget.get(owner);
+    if (!slot || now - slot.windowAt >= 60_000) {
+      const grant = Math.min(40, amount);
+      giftExpBudget.set(owner, { windowAt: now, earned: grant });
+      return grant;
+    }
+    const remaining = Math.max(0, 40 - slot.earned);
+    const grant = Math.min(remaining, amount);
+    slot.earned += grant;
+    return grant;
+  }
+
   const online = () => new Set([...peers.values()].filter(peer => !peer.detached).map(peer => peer.session));
   function announce() {
     const counts = new Map<Peer, number>();
@@ -154,14 +283,27 @@ export function attachRoom(server: Server) {
       uploading: peer.track?.url === "local", listeners: counts.get(peer) || 0,
       unattended: Boolean(peer.detached && peer.studio?.unattended),
     }));
-    for (const peer of peers.values()) send(peer, { type: "online", users, nickname: peer.session.user.name, listenedMs: peer.session.listenedMs });
+    for (const peer of peers.values()) {
+      send(peer, {
+        type: "online",
+        users,
+        nickname: peer.session.user.name,
+        listenedMs: peer.session.listenedMs,
+        multiplier: sessionBestMultiplier(peer.session),
+      });
+    }
   }
   const unsubscribeNickname = onNicknameChange(session => {
     // All tabs share one login. Keep the same peers, keys, listeners and clocks.
     const tabs = [...peers.values()].filter(peer => peer.session === session);
     if (!tabs.length) return;
     const taken = new Set([...peers.values()].filter(peer => peer.session !== session).map(peer => peer.profile.name));
-    for (const tab of tabs) tab.profile.name = displayName(session.user.name, taken);
+    for (const tab of tabs) {
+      tab.profile.name = displayName(session.user.name, taken);
+      tab.profile.avatar = session.user.avatar;
+      if (session.user.avatarUrl) tab.profile.avatarUrl = session.user.avatarUrl;
+      else delete tab.profile.avatarUrl;
+    }
     announce();
   });
   function endFollowers(host: Peer, reason: string) {
@@ -237,6 +379,14 @@ export function attachRoom(server: Server) {
     peer.track = track;
     peer.at = Date.now();
     if (peer.upload && studio?.duration) peer.upload.duration = studio.duration;
+    const reqReward = requestedSongs.get(track.url);
+    if (reqReward && !reqReward.rewarded && reqReward.hostOwner === peer.session.owner && reqReward.until > Date.now()) {
+      reqReward.rewarded = true;
+      if (reqReward.requesterOwner !== peer.session.owner) {
+        grantOwnerExp(reqReward.requesterOwner, 40, "点歌被采纳", "crit");
+        grantOwnerExp(peer.session.owner, 25, "采纳点歌", "bonus");
+      }
+    }
     refresh(peer);
     if (studio) send(peer, { type: "studio-clock", id: track.id, clock: snapshot(peer) });
   }
@@ -251,17 +401,24 @@ export function attachRoom(server: Server) {
     const { user, expires, controller } = session;
     // A public profile ID is only a lookup hint. Never replace a live socket or cross logins.
     const previous = resumePeer(req.url || "", session);
-    const profile = previous?.profile ?? {
-      id: randomUUID(), avatar: user.avatar,
+    const connectedAt = Date.now();
+    const profile: Profile = previous?.profile ?? {
+      id: randomUUID(),
+      avatar: user.avatar,
+      ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
       name: displayName(user.name, new Set(Array.from(peers.values(), peer => peer.profile.name))),
     };
     const peer: Peer = previous ?? { profile, session, socket, expires, publicKey: "", host: null, track: null,
-      hideTitle: false, alive: true, at: 0, requestedFiles: new Map(), reloadKey: randomBytes(32).toString("base64") };
+      hideTitle: false, alive: true, at: 0, onlineAt: connectedAt, requestedFiles: new Map(), reloadKey: randomBytes(32).toString("base64") };
     if (previous) {
       peer.detached?.();
       peer.detached = undefined;
       peer.socket = socket;
       peer.alive = true;
+      peer.onlineAt = connectedAt;
+      profile.avatar = user.avatar;
+      if (user.avatarUrl) profile.avatarUrl = user.avatarUrl;
+      else delete profile.avatarUrl;
       // An interrupted PUT needs a new single-use token. Keep completed uploads intact.
       if (peer.track?.url === "local") {
         peer.upload?.release();
@@ -313,13 +470,25 @@ export function attachRoom(server: Server) {
       switch (command?.type) {
         case "listening": {
           const track = (peer.host ?? peer).track;
-          if (typeof command.active !== "boolean" || !meter(track?.id, command.active, command.position, now)) return;
+          const mult = peerExpState(peer).multiplier;
+          if (typeof command.active !== "boolean" || !meter(track?.id, command.active, command.position, now, mult)) return;
           saveListening();
           const level = listeningLevel(session.listenedMs);
           const promoted = level !== profile.level;
+          const bestMult = sessionBestMultiplier(session);
           for (const tab of peers.values()) if (tab.session === session) {
+            const prevLv = tab.profile.level || 1;
             tab.profile.level = level;
-            if (!promoted) send(tab, { type: "listening", ms: session.listenedMs });
+            if (!promoted) send(tab, { type: "listening", ms: session.listenedMs, multiplier: bestMult });
+            else if (level > prevLv && !tab.detached) {
+              send(tab, {
+                type: "exp-gain",
+                amount: 0,
+                reason: `升级 Lv.${level} · ${listeningTitle(level)}`,
+                kind: "levelup",
+                ms: session.listenedMs,
+              });
+            }
           }
           if (promoted) announce();
           break;
@@ -343,11 +512,18 @@ export function attachRoom(server: Server) {
               delivered = true;
             }
           }
-          if (delivered) offlineActivity(online(), "chat");
+          if (delivered) {
+            offlineActivity(online(), "chat");
+            if (now - (chatExpAt.get(session.owner) || 0) >= 60_000) {
+              chatExpAt.set(session.owner, now);
+              grantOwnerExp(session.owner, 8, "畅聊互动", "bonus");
+            }
+          }
           break;
         }
         case "gift": {
-          if (!peer.publicKey || !findGift(command.kind)) return;
+          const giftItem = findGift(command.kind);
+          if (!peer.publicKey || !giftItem) return;
           const target = command.targetId === null ? null : peers.get(command.targetId);
           if (command.targetId !== null && (!target?.publicKey || target === peer))
             return send(peer, { type: "error", message: "请选择其他在线成员" });
@@ -363,6 +539,25 @@ export function attachRoom(server: Server) {
             gift: { kind: command.kind, recipient: target?.profile ?? null, count: extend ? last.gift.count + 1 : 1 },
           };
           for (const recipient of peers.values()) send(recipient, { type: "gift", message });
+
+          if ("scene" in giftItem && command.targetId === null && !extend && now - lastSceneRainAt >= 120_000) {
+            lastSceneRainAt = now;
+            const onlineOwners = new Set<string>();
+            for (const p of peers.values()) {
+              if (!p.detached && p.publicKey) onlineOwners.add(p.session.owner);
+            }
+            grantOwnerExp(session.owner, 25, "召唤经验雨", "crit");
+            for (const owner of onlineOwners) {
+              if (owner !== session.owner) grantOwnerExp(owner, 15, "全场经验雨", "crit");
+            }
+          } else {
+            const selfGrant = canEarnGiftExp(session.owner, 5, now);
+            if (selfGrant > 0) grantOwnerExp(session.owner, selfGrant, "赠送礼物", "bonus");
+            if (target && target.session.owner !== session.owner) {
+              const targetGrant = canEarnGiftExp(target.session.owner + ":recv", 8, now);
+              if (targetGrant > 0) grantOwnerExp(target.session.owner, targetGrant, "收到礼物", "bonus");
+            }
+          }
           break;
         }
         case "vote": {
@@ -385,6 +580,22 @@ export function attachRoom(server: Server) {
             const mine = poll.choices.get(client.session.voter);
             if (mine !== undefined) send(client, { type: "votes", id, votes: { up, down, mine } });
           }
+          if (choice !== null && !poll.votedVoters.has(session.voter)) {
+            poll.votedVoters.add(session.voter);
+            const recent = (voteExpHistory.get(session.owner) || []).filter((t) => now - t < 600_000);
+            if (recent.length < 6) {
+              recent.push(now);
+              voteExpHistory.set(session.owner, recent);
+              grantOwnerExp(session.owner, 5, "参与鉴歌", "bonus");
+            }
+          }
+          if (choice === "up" && !poll.upVoters.has(session.voter) && session.owner !== poll.requesterOwner) {
+            poll.upVoters.add(session.voter);
+            grantOwnerExp(poll.requesterOwner, 10, "点歌获赞", "bonus");
+            if (poll.hostOwner !== poll.requesterOwner && poll.hostOwner !== session.owner) {
+              grantOwnerExp(poll.hostOwner, 5, "选曲获赞", "bonus");
+            }
+          }
           break;
         }
         case "request-song": {
@@ -397,7 +608,8 @@ export function attachRoom(server: Server) {
           if (!toHost || !toSelf) return fail("点歌卡片无效");
           if (peer.cancelRequest || now - lastRequest < 2000) return fail("点歌太快，请稍后再试");
           const deliver = (url: string, hls: boolean) => {
-            const message = { id: randomUUID(), author: profile, at: Date.now() };
+            const sentAt = Date.now();
+            const message = { id: randomUUID(), author: profile, at: sentAt };
             const choices = new Map<symbol, SongVote>();
             for (const recipient of peers.values()) {
               const box = validBox(command.boxes[recipient.profile.id]);
@@ -412,7 +624,24 @@ export function attachRoom(server: Server) {
                 url: recipient === host ? url : "", hls: recipient === host && hls });
             }
             if (polls.size >= historyLimit) polls.delete(polls.keys().next().value!);
-            polls.set(message.id, { choices, until: message.at + songRequestLifetime });
+            polls.set(message.id, {
+              choices,
+              until: message.at + songRequestLifetime,
+              requesterOwner: session.owner,
+              hostOwner: host.session.owner,
+              votedVoters: new Set(),
+              upVoters: new Set(),
+            });
+            requestedSongs.set(url, {
+              requesterOwner: session.owner,
+              hostOwner: host.session.owner,
+              rewarded: false,
+              until: message.at + songRequestLifetime,
+            });
+            if (sentAt - (requestExpAt.get(session.owner) || 0) >= 180_000) {
+              requestExpAt.set(session.owner, sentAt);
+              grantOwnerExp(session.owner, 15, "点歌互动", "bonus");
+            }
             offlineActivity(online(), "song");
           };
           if (command.url !== "local") {
@@ -576,8 +805,61 @@ export function attachRoom(server: Server) {
     }
   }, 200);
   broadcastTimer.unref();
+  const onlineXpTimer = setInterval(() => {
+    const now = Date.now();
+    const updatedSessions = new Set<Session>();
+    let anyPromoted = false;
+    for (const peer of peers.values()) {
+      const activeUnattended = Boolean(peer.detached && peer.studio?.unattended && peer.track?.playing);
+      if (peer.detached && !activeUnattended) continue;
+      if (!peer.detached && peer.socket.readyState !== WebSocket.OPEN) continue;
+      if (peer.expires <= now) continue;
+      const before = peer.onlineAt;
+      peer.onlineAt = now;
+      let changed = creditOnline(peer.session, before, now);
+      if (activeUnattended) {
+        const bonusAvail = now - Math.max(before, peer.session.creditedThrough ?? 0);
+        if (bonusAvail > 0 && now - before <= 75000) {
+          const bonusFactor = Math.max(1, peerExpState(peer).multiplier - 1);
+          peer.session.listenedMs += Math.round(bonusAvail * bonusFactor);
+          peer.session.creditedThrough = now;
+          changed = true;
+        }
+      }
+      if (changed) updatedSessions.add(peer.session);
+    }
+    if (!updatedSessions.size) return;
+    saveListening();
+    for (const session of updatedSessions) {
+      const level = listeningLevel(session.listenedMs);
+      const bestMult = sessionBestMultiplier(session);
+      for (const tab of peers.values()) {
+        if (tab.session !== session) continue;
+        const prevLv = tab.profile.level || 1;
+        if (tab.profile.level !== level) {
+          tab.profile.level = level;
+          anyPromoted = true;
+          if (level > prevLv && !tab.detached) {
+            send(tab, {
+              type: "exp-gain",
+              amount: 0,
+              reason: `升级 Lv.${level} · ${listeningTitle(level)}`,
+              kind: "levelup",
+              ms: session.listenedMs,
+            });
+          }
+        } else if (!tab.detached) {
+          send(tab, { type: "listening", ms: session.listenedMs, multiplier: bestMult });
+        }
+      }
+    }
+    if (anyPromoted) announce();
+  }, 5000);
+  onlineXpTimer.unref();
   const heartbeat = setInterval(() => {
-    for (const [id, poll] of polls) if (poll.until <= Date.now()) polls.delete(id);
+    const now = Date.now();
+    for (const [id, poll] of polls) if (poll.until <= now) polls.delete(id);
+    for (const [url, entry] of requestedSongs) if (entry.until <= now) requestedSongs.delete(url);
     for (const peer of peers.values()) {
       if (peer.detached) {
         if (peer.expires <= Date.now()) remove(peer);
@@ -591,9 +873,12 @@ export function attachRoom(server: Server) {
   heartbeat.unref();
   server.once("close", () => {
     closed = true;
+    unsubscribePresence();
+    unsubscribeExpGain();
     unsubscribeNickname();
     unsubscribePlaylists();
     clearInterval(broadcastTimer);
+    clearInterval(onlineXpTimer);
     clearInterval(heartbeat);
     for (const peer of peers.values()) {
       if (peer.detached) remove(peer);

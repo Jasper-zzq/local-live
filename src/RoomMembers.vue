@@ -75,7 +75,7 @@ function select(user: Listener) {
     </header>
     <div class="member-body">
       <div v-if="room.me" class="identity">
-        <RoomAvatar :avatar="room.me.avatar" />
+        <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" />
         <div>
           <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong><small>{{ room.me.ip }}</small>
         </div>
@@ -176,7 +176,7 @@ function select(user: Listener) {
             @click="select(user)"
             :aria-label="following?.id === user.id ? '退出跟听' : '加入 ' + user.name + ' 的演播厅'"
           >
-            <RoomAvatar :avatar="user.avatar" />
+            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" />
             <div>
               <strong>{{ user.name }} <ListeningLevel :level="user.level" /> <AudioLines v-if="user.playing" :size="14" /></strong
               ><small class="truncate">{{ description(user) }}</small>
@@ -184,7 +184,7 @@ function select(user: Listener) {
             <span>{{ following?.id === user.id ? "退出" : "加入" }}</span>
           </button>
           <div v-else class="identity member">
-            <RoomAvatar :avatar="user.avatar" />
+            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" />
             <div>
               <strong>{{ user.name }} <ListeningLevel :level="user.level" /></strong
               ><small>{{ description(user) }}</small>

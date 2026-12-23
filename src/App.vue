@@ -39,6 +39,12 @@ import {
   Maximize2,
   Minimize2,
   ThumbsUp,
+  Trophy,
+  Camera,
+  Dices,
+  Zap,
+  Sparkles,
+  Flame,
 } from "lucide-vue-next";
 import NowPlaying from "./NowPlaying.vue";
 import PlayQueue from "./PlayQueue.vue";
@@ -47,7 +53,10 @@ import LyricsView from "./LyricsView.vue";
 import LyricResults from "./LyricResults.vue";
 import TrackList from "./TrackList.vue";
 import TrackCover from "./TrackCover.vue";
+import LevelLeaderboard from "./LevelLeaderboard.vue";
 import { artwork, coverFailed, modes, modeLabels, modeIcons, displayTitle } from "./presentation";
+import { presetAvatars, normalizeAvatarIndex } from "../shared/avatars";
+import { encodeAvatarFile } from "./avatar-upload";
 import {
   UiButton,
   UiTabs,
@@ -66,11 +75,22 @@ import { sourceIds, sourceDefinitions, sheetSources, needsMatch } from "../share
 import { matchedStream } from "./stream-quality";
 import ChatRoom from "./ChatRoom.vue";
 import RoomAvatar from "./RoomAvatar.vue";
+import AvatarExpFloat from "./AvatarExpFloat.vue";
 import ListeningLevel from "./ListeningLevel.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
 import SharePlaylist from "./SharePlaylist.vue";
 import { sharedFileSource } from "../shared/playlists";
-import { levelInterval, listeningLevel, listeningTime } from "../shared/listening";
+import {
+  calcExpMultiplier,
+  levelCurrentExp,
+  levelExpInterval,
+  levelInterval,
+  levelRemainingExp,
+  listeningExp,
+  listeningLevel,
+  listeningTime,
+  nextListeningTitle,
+} from "../shared/listening";
 import RoomMembers from "./RoomMembers.vue";
 import GiftStage from "./GiftStage.vue";
 import { useRoom } from "./room";
@@ -433,6 +453,21 @@ const discoverTabItems = computed<TabItem[]>(() => [
   { value: "rank", label: "排行榜" },
   { value: "recommend", label: "推荐歌单", disabled: !canRecommend.value },
 ]);
+const rankBoardTab = ref<"music" | "levels">("music");
+const rankBoardTabItems: TabItem[] = [
+  { value: "music", label: "音乐榜单", icon: Radio },
+  { value: "levels", label: "等级排行榜", icon: Trophy },
+];
+function onRankBoardTabChange(tab: string) {
+  rankBoardTab.value = tab === "levels" ? "levels" : "music";
+  if (rankBoardTab.value === "music" && !results.value.length && !busy.value && hasRank.value) {
+    void showRankings();
+  }
+}
+function openLevelLeaderboard() {
+  rankBoardTab.value = "levels";
+  navigate("rank");
+}
 const panelTabItems = computed<TabItem[]>(() => [
   { value: "chat", label: "聊天室", badge: room.unread || undefined },
   ...(!queueHidden.value ? [{ value: "queue", label: "队列" }] : []),
@@ -577,6 +612,94 @@ async function loadComments() {
 const localInput = ref<HTMLInputElement>();
 const backupInput = ref<HTMLInputElement>();
 const playlistInput = ref<HTMLInputElement>();
+const avatarInput = ref<HTMLInputElement>();
+const avatarSaving = ref(false);
+const myLevel = computed(() => listeningLevel(room.listenedMs));
+const myExp = computed(() => listeningExp(room.listenedMs));
+const myLevelProgressPct = computed(() =>
+  Math.min(100, Math.round(((room.listenedMs % levelInterval) / levelInterval) * 100)),
+);
+const studioFollowerCount = computed(() => {
+  if (!room.me) return 0;
+  if (following.value) {
+    const hostUser = room.users.find((u) => u.id === following.value?.id);
+    return Math.max(1, hostUser?.listeners || 1);
+  }
+  return room.self?.listeners || 0;
+});
+const studioPeersCount = computed(() =>
+  studioFollowerCount.value > 0 ? studioFollowerCount.value + 1 : 0,
+);
+const currentExpMultiplier = computed(() => {
+  if (!room.me) return 1;
+  const localMult = calcExpMultiplier({
+    listening: playing.value,
+    followers: studioFollowerCount.value,
+    isHost: !following.value && studioFollowerCount.value > 0,
+  });
+  return playing.value ? Math.max(localMult, room.expMultiplier || 1) : 1;
+});
+const isDoubleExp = computed(() => currentExpMultiplier.value > 1);
+const isResonanceExp = computed(() => currentExpMultiplier.value >= 2.5);
+
+async function selectPresetAvatar(avatarId: number) {
+  if (!room.me || avatarSaving.value) return;
+  if (!room.me.avatarUrl && normalizeAvatarIndex(room.me.avatar) === avatarId) return;
+  avatarSaving.value = true;
+  try {
+    const res = await api<{ user: { name: string; avatar: number; avatarUrl?: string } }>("session/avatar", {
+      avatar: avatarId,
+    });
+    if (room.me && res.user) {
+      room.me = { ...room.me, avatar: res.user.avatar, avatarUrl: res.user.avatarUrl };
+    }
+    notify("已切换预置头像");
+  } catch (err) {
+    notify((err as Error).message || "头像切换失败");
+  } finally {
+    avatarSaving.value = false;
+  }
+}
+
+async function pickRandomAvatar() {
+  if (!room.me || avatarSaving.value) return;
+  avatarSaving.value = true;
+  try {
+    const res = await api<{ user: { name: string; avatar: number; avatarUrl?: string } }>("session/avatar", {
+      random: true,
+    });
+    if (room.me && res.user) {
+      room.me = { ...room.me, avatar: res.user.avatar, avatarUrl: res.user.avatarUrl };
+    }
+    notify("已随机更换头像");
+  } catch (err) {
+    notify((err as Error).message || "随机头像更换失败");
+  } finally {
+    avatarSaving.value = false;
+  }
+}
+
+async function uploadCustomAvatar(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || !room.me || avatarSaving.value) return;
+  avatarSaving.value = true;
+  try {
+    const dataUrl = await encodeAvatarFile(file);
+    const res = await api<{ user: { name: string; avatar: number; avatarUrl?: string } }>("session/avatar", {
+      dataUrl,
+    });
+    if (room.me && res.user) {
+      room.me = { ...room.me, avatar: res.user.avatar, avatarUrl: res.user.avatarUrl };
+    }
+    notify("自定义头像已上传保存");
+  } catch (err) {
+    notify((err as Error).message || "头像上传失败");
+  } finally {
+    avatarSaving.value = false;
+  }
+}
 const playlistImportBusy = ref(false);
 const localBusy = ref(false);
 const filter = ref("");
@@ -1829,14 +1952,42 @@ watch(playbackError, (value) => {
         <span class="brand-mark"><Disc3 :size="19" /></span>
         <span>Music<span class="brand-light">Web</span></span>
       </a>
-      <div v-if="mobile && room.me" class="profile-line">
-        <RoomAvatar :avatar="room.me.avatar" />
-        <div>
-          <strong>{{ room.me.name }} <ListeningLevel :level="room.me.level" /></strong
-          ><small>{{ room.me.ip }}</small>
-        </div>
-        <UiButton variant="ghost" size="sm" @click="openMembers(true)">
-          {{ following ? "在线用户" : "我的演播厅" }}
+      <div v-if="room.me" class="sidebar-profile-wrap">
+        <button
+          type="button"
+          class="profile-card"
+          :class="{ active: page === 'settings' }"
+          title="点击前往个人设置与头像管理"
+          @click="navigate('settings')"
+        >
+          <AvatarExpFloat>
+            <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" size="md" />
+          </AvatarExpFloat>
+          <span class="profile-card__body">
+            <span class="profile-card__top">
+              <strong class="truncate">{{ room.me.name }}</strong>
+              <span
+                class="profile-card__rate"
+                :class="{ 'is-resonance': isResonanceExp, 'is-double': isDoubleExp && !isResonanceExp }"
+              >
+                {{ currentExpMultiplier }}×
+              </span>
+            </span>
+            <ListeningLevel :level="myLevel" />
+          </span>
+          <ChevronRight :size="15" class="profile-card__arrow" />
+          <span class="profile-card__bar" aria-hidden="true">
+            <i :style="{ width: `${myLevelProgressPct}%` }"></i>
+          </span>
+        </button>
+        <UiButton
+          v-if="mobile"
+          variant="ghost"
+          size="xs"
+          class="mobile-studio-shortcut"
+          @click="openMembers(true)"
+        >
+          <Radio :size="13" />{{ following ? "在线用户" : "我的演播厅" }}
         </UiButton>
       </div>
       <div class="nav-body">
@@ -1844,7 +1995,7 @@ watch(playbackError, (value) => {
           <button :class="{ active: page === 'search' }" @click="navigate('search')">
             <Search />搜索音乐
           </button>
-          <button :class="{ active: page === 'rank' }" :disabled="!hasRank" @click="navigate('rank')">
+          <button :class="{ active: page === 'rank' }" @click="navigate('rank')">
             <Radio />排行榜
           </button>
           <button
@@ -2212,9 +2363,43 @@ watch(playbackError, (value) => {
             <h1>设置</h1>
           </div>
           <section class="settings-section">
-            <h2>当前登录</h2>
-            <div class="setting-row">
-              <span class="truncate">{{ room.me?.name || room.status }}</span>
+            <h2>个人名片与等级</h2>
+            <div class="settings-profile-hero">
+              <button
+                type="button"
+                class="settings-avatar-trigger"
+                :disabled="!room.me || avatarSaving"
+                title="点击上传本地自定义头像"
+                @click="avatarInput?.click()"
+              >
+                <AvatarExpFloat>
+                  <RoomAvatar :avatar="room.me?.avatar" :src="room.me?.avatarUrl" size="xl" />
+                </AvatarExpFloat>
+                <span class="settings-avatar-badge" aria-hidden="true"><Camera :size="12" /></span>
+              </button>
+              <div class="settings-profile-meta">
+                <div class="settings-profile-name">
+                  <strong class="truncate">{{ room.me?.name || room.status }}</strong>
+                  <span
+                    class="exp-speed-chip"
+                    :class="{ resonance: isResonanceExp, double: isDoubleExp && !isResonanceExp }"
+                  >
+                    <Flame v-if="isResonanceExp" :size="12" fill="currentColor" />
+                    <Zap v-else-if="isDoubleExp" :size="12" fill="currentColor" />
+                    <Sparkles v-else :size="12" />
+                    {{
+                      isResonanceExp
+                        ? `演播厅 ${studioPeersCount}人共鸣 +${currentExpMultiplier} EXP/秒`
+                        : isDoubleExp
+                          ? "听歌双倍 +2 EXP/秒"
+                          : "在线挂机 +1 EXP/秒"
+                    }}
+                  </span>
+                </div>
+                <div class="settings-profile-tags">
+                  <ListeningLevel :level="myLevel" size="md" />
+                </div>
+              </div>
               <div class="button-row account-actions">
                 <UiButton size="sm" :disabled="!room.me" @click="openDialog('nickname')">
                   <Pencil :size="14" />修改昵称
@@ -2222,13 +2407,65 @@ watch(playbackError, (value) => {
                 <UiButton size="sm" @click="logout">退出登录</UiButton>
               </div>
             </div>
-            <div class="level-progress">
-              <ListeningLevel :level="listeningLevel(room.listenedMs)" />
-              <span>累计听歌 {{ listeningTime(room.listenedMs) }}</span>
-              <span class="muted">每听满 1 小时升一级，无上限</span>
-              <progress :max="levelInterval" :value="room.listenedMs % levelInterval" aria-label="听歌升级进度" />
+
+            <div class="avatar-picker">
+              <div class="avatar-picker__head">
+                <span>选择预置头像（10 款）或上传本地图片</span>
+                <div class="avatar-picker__actions">
+                  <UiButton size="xs" :disabled="!room.me || avatarSaving" @click="pickRandomAvatar">
+                    <Dices :size="13" />随机头像
+                  </UiButton>
+                  <UiButton
+                    size="xs"
+                    variant="subtle"
+                    :disabled="!room.me"
+                    :loading="avatarSaving"
+                    @click="avatarInput?.click()"
+                  >
+                    <Camera v-if="!avatarSaving" :size="13" />上传本地头像
+                  </UiButton>
+                </div>
+              </div>
+              <div class="avatar-preset-grid" role="radiogroup" aria-label="10 款预置头像">
+                <button
+                  v-for="preset in presetAvatars"
+                  :key="preset.id"
+                  type="button"
+                  role="radio"
+                  class="avatar-preset-item"
+                  :class="{
+                    selected:
+                      room.me && !room.me.avatarUrl && normalizeAvatarIndex(room.me.avatar) === preset.id,
+                  }"
+                  :aria-checked="
+                    Boolean(room.me && !room.me.avatarUrl && normalizeAvatarIndex(room.me.avatar) === preset.id)
+                  "
+                  :aria-label="preset.name"
+                  :title="preset.name"
+                  :disabled="!room.me || avatarSaving"
+                  @click="selectPresetAvatar(preset.id)"
+                >
+                  <RoomAvatar :avatar="preset.id" size="md" />
+                  <small class="truncate">{{ preset.name }}</small>
+                </button>
+              </div>
             </div>
-            <p class="muted">在此浏览器用当前昵称和口令重新登录，可继续累计时长、管理已分享的歌单。</p>
+
+            <div class="level-progress">
+              <span>累计 <b>{{ myExp.toLocaleString("zh-CN") }}</b> EXP（等效 {{ listeningTime(room.listenedMs) }}）</span>
+              <span class="muted">
+                本级 {{ levelCurrentExp(room.listenedMs) }} / {{ levelExpInterval }} · 距「{{
+                  nextListeningTitle(myLevel)
+                }}」还差 {{ levelRemainingExp(room.listenedMs) }} EXP
+              </span>
+              <progress :max="levelInterval" :value="room.listenedMs % levelInterval" aria-label="等级经验进度" />
+            </div>
+            <div class="button-row" style="margin-top: 12px">
+              <UiButton size="sm" variant="subtle" @click="openLevelLeaderboard">
+                <Trophy :size="14" />查看全部用户等级排行榜
+              </UiButton>
+            </div>
+            <p class="muted">保持在线自动涨经验，听歌翻倍，演播厅跟听人数越多经验倍率越高（最高 5×），点歌、获赞、送礼与分享歌单还会触发额外经验跳字。</p>
           </section>
           <section class="settings-section">
             <h2>播放</h2>
@@ -2446,7 +2683,9 @@ watch(playbackError, (value) => {
                     ? parallelActive
                       ? searchRun.query
                       : request?.args[0]
-                    : heading
+                    : page === "rank" && rankBoardTab === "levels"
+                      ? "等级排行榜"
+                      : heading
                 }}
                 <small v-if="isSearch && (request || parallelActive)"
                   >搜索结果 · {{ displayedResults.length }}</small
@@ -2461,15 +2700,39 @@ watch(playbackError, (value) => {
                     ? resultSourceFilter
                       ? `${providerName(resultSourceFilter)} · ${displayedResults.length} 个结果`
                       : `${searchStates.length} 个音源 · ${results.length} 个结果`
-                    : page === "rank" && resultType === "rank"
-                      ? "独立音源音乐榜单"
-                      : providerName(request?.source || source)
+                    : page === "rank" && rankBoardTab === "levels"
+                      ? "在线挂机涨经验 · 听歌双倍加速 · 30 阶 150 级音乐职位"
+                      : page === "rank" && resultType === "rank"
+                        ? "独立音源音乐榜单"
+                        : providerName(request?.source || source)
                 }}</span>
               </div>
             </div>
           </div>
+          <UiTabs
+            v-if="mobile && ['rank', 'recommend'].includes(page)"
+            class="view-tabs"
+            :model-value="page"
+            :items="discoverTabItems"
+            variant="segmented"
+            stretch
+            aria-label="发现分类"
+            @change="navigate($event)"
+          />
+          <UiTabs
+            v-if="page === 'rank' && !isCollectionHero"
+            class="view-tabs"
+            :model-value="rankBoardTab"
+            :items="rankBoardTabItems"
+            variant="underline"
+            aria-label="排行榜类型"
+            @change="onRankBoardTabChange"
+          />
           <div
-            v-if="page === 'rank' || (request?.method === 'getMusicSheetInfo' && (rankChecking || rankChecked || rankPending.length))"
+            v-if="
+              (page === 'rank' && rankBoardTab === 'music') ||
+              (request?.method === 'getMusicSheetInfo' && (rankChecking || rankChecked || rankPending.length))
+            "
             class="notice rank-status"
             role="status"
           >
@@ -2492,16 +2755,6 @@ watch(playbackError, (value) => {
               检查接下来 {{ Math.min(20, rankPending.length) }} 首
             </UiButton>
           </div>
-          <UiTabs
-            v-if="mobile && ['rank', 'recommend'].includes(page)"
-            class="view-tabs"
-            :model-value="page"
-            :items="discoverTabItems"
-            variant="segmented"
-            stretch
-            aria-label="发现分类"
-            @change="navigate($event)"
-          />
           <UiTabs
             v-if="isSearch"
             class="view-tabs search-tabs"
@@ -2686,7 +2939,7 @@ watch(playbackError, (value) => {
               />
             </div>
           </div>
-          <div v-if="error" class="notice error" role="alert">
+          <div v-if="error && !(page === 'rank' && rankBoardTab === 'levels')" class="notice error" role="alert">
             <AlertCircle :size="21" />
             <div>
               {{ error
@@ -2701,7 +2954,15 @@ watch(playbackError, (value) => {
               </UiButton>
             </div>
           </div>
-          <div v-if="displayedResultsLoading && !displayedResults.length" class="empty-state">
+          <LevelLeaderboard
+            v-if="page === 'rank' && rankBoardTab === 'levels' && !isCollectionHero"
+            :me="room.me"
+            :listened-ms="room.listenedMs"
+            :multiplier="currentExpMultiplier"
+            :studio-peers="studioPeersCount"
+            @open-settings="navigate('settings')"
+          />
+          <div v-else-if="displayedResultsLoading && !displayedResults.length" class="empty-state">
             <LoaderCircle class="spin" :size="32" />
             <p>正在加载</p>
           </div>
@@ -2763,6 +3024,39 @@ watch(playbackError, (value) => {
             class="discover-hub"
             aria-label="音乐探索入口"
           >
+            <button
+              v-if="mobile && room.me"
+              type="button"
+              class="hub-profile-card"
+              title="点击前往设置修改头像或昵称"
+              @click="navigate('settings')"
+            >
+              <AvatarExpFloat>
+                <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" size="lg" />
+              </AvatarExpFloat>
+              <span class="hub-profile-card__main">
+                <span class="hub-profile-card__top">
+                  <strong class="truncate">{{ room.me.name }}</strong>
+                  <span
+                    class="profile-card__rate"
+                    :class="{ 'is-resonance': isResonanceExp, 'is-double': isDoubleExp && !isResonanceExp }"
+                  >
+                    {{
+                      isResonanceExp
+                        ? `共鸣 ${currentExpMultiplier}×`
+                        : isDoubleExp
+                          ? "听歌 2×"
+                          : "在线 1×"
+                    }}
+                  </span>
+                </span>
+                <ListeningLevel :level="myLevel" />
+              </span>
+              <ChevronRight :size="16" class="profile-card__arrow" />
+              <span class="profile-card__bar" aria-hidden="true">
+                <i :style="{ width: `${myLevelProgressPct}%` }"></i>
+              </span>
+            </button>
             <div class="hub-grid">
               <button
                 type="button"
@@ -2779,13 +3073,12 @@ watch(playbackError, (value) => {
               <button
                 type="button"
                 class="hub-card hub-card--amber"
-                :disabled="!hasRank"
                 @click="navigate('rank')"
               >
                 <span class="hub-card__icon"><Radio :size="22" /></span>
                 <span class="hub-card__copy">
                   <strong>热门排行榜</strong>
-                  <small>实时校验可播放曲目</small>
+                  <small>音乐榜单与等级排行</small>
                 </span>
               </button>
               <button
@@ -3073,6 +3366,13 @@ watch(playbackError, (value) => {
       type="file"
       accept="application/json,.json"
       @change="importPlaylistJson"
+    />
+    <input
+      ref="avatarInput"
+      hidden
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+      @change="uploadCustomAvatar"
     />
     <SharePlaylist ref="shareDialog" @published="navigate('shared', undefined, true)" />
     <UiModal

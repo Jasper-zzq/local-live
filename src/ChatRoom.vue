@@ -193,7 +193,7 @@ function onKey(event: KeyboardEvent) {
     </section>
     <div v-if="host" class="listen">
       <TrackCover v-if="following && current?.source === 'room'" :track="current" class="listen-cover" />
-      <RoomAvatar v-else :avatar="host.avatar" />
+      <RoomAvatar v-else :avatar="host.avatar" :src="host.avatarUrl" />
       <div>
         <strong>{{ following ? "正在跟听 " : "" }}{{ host.name }}{{ unattended ? " · 无人值守" : "" }} <AudioLines :size="15" /></strong>
         <small class="truncate"
@@ -210,7 +210,7 @@ function onKey(event: KeyboardEvent) {
       <UiButton v-else variant="subtle" size="xs" @click="room.join(host.id)">加入跟听</UiButton>
     </div>
     <div v-else-if="room.me" class="listen">
-      <RoomAvatar :avatar="room.me.avatar" />
+      <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" />
       <div>
         <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong
         ><small class="truncate">{{ room.self?.title ? displayTitle(room.self.title) : "播放后可邀请朋友跟听" }}</small>
@@ -256,9 +256,9 @@ function onKey(event: KeyboardEvent) {
             title="查看演播厅"
             @click="selectedId = message.author.id"
           >
-            <RoomAvatar :avatar="message.author.avatar" /><Headphones :size="14" />
+            <RoomAvatar :avatar="message.author.avatar" :src="message.author.avatarUrl" /><Headphones :size="14" />
           </button>
-          <RoomAvatar v-else :avatar="message.author.avatar" />
+          <RoomAvatar v-else :avatar="message.author.avatar" :src="message.author.avatarUrl" />
           <div class="msg-col" :class="{ request: message.song }">
             <header>
               <strong :class="{ mine: message.author.id === room.me?.id }">{{
