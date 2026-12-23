@@ -14,12 +14,14 @@ import { readAudio } from "./local-audio";
 import type { Track } from "./types";
 import { sheetSources, sourceDefinitions } from "../shared/sources";
 import { useStudio } from "./studio";
+import { sharedFileSource } from "../shared/playlists";
 
 export function useRoom<View>(openChat: () => void, view: { save: () => View; restore: (state: View) => void }) {
   const alerts = useRoomAlerts(openChat);
   const me = shallowRef<(Profile & { ip: string }) | null>(null);
   const nickname = ref("");
   const listenedMs = ref(0);
+  const playlistRevision = ref(0);
   const users = shallowRef<Listener[]>([]);
   const messages = ref<ChatMessage[]>([]);
   const giftQueue = ref<GiftMessage[]>([]);
@@ -100,7 +102,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     if (!host?.publicKey || !sender || !keys || !chatReady.value) return notify("请先加入演播厅");
     if (pending) return notify("正在发送点歌，请稍候");
     if (Date.now() - lastRequest < 2100) return notify("点歌太快，请稍后再试");
-    const source = track.source === "local" ? "本地音频" :
+    const source = track.source === "local" ? "本地音频" : track.source === sharedFileSource ? "本地歌单" :
       sourceDefinitions.find((entry) => entry.id === track.source && entry.kind === "independent")?.name ??
       sheetSources.find(entry => entry.id === track.source)?.name;
     if (!source) return notify("该来源不支持点歌");
@@ -322,6 +324,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   function receive(event: RoomEvent) {
     switch (event.type) {
       case "welcome":
+        playlistRevision.value++;
         me.value = event.me;
         keys = createChatKeys();
         send({ type: "key", publicKey: keys.publicKey });
@@ -345,6 +348,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         break;
       }
       case "listening": listenedMs.value = event.ms; break;
+      case "playlists-changed": playlistRevision.value++; break;
       case "studio-clock":
       case "studio-status":
       case "studio-upload":
@@ -494,7 +498,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     window.removeEventListener("pageshow", connect);
     disconnect();
   });
-  return reactive({ me, nickname, listenedMs, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
+  return reactive({ me, nickname, listenedMs, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
     independent: studio.independent, unattended: studio.unattended, prepared: studio.prepared, studioError: studio.failure,
     uploadError, retryUpload() { uploadError.value = ""; publish(); }, chat, join, leave });
 }

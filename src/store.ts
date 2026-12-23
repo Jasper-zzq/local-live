@@ -11,6 +11,7 @@ import { validateLyricBindings } from "./playlist-json";
 import { api } from "./api";
 import { readAudio } from "./local-audio";
 import { needsMatch, sourceIds } from "../shared/sources";
+import { sharedFileSource } from "../shared/playlists";
 export const storageKey = "music-web:library:v1";
 export const notification = ref("");
 let timer: ReturnType<typeof setTimeout>;
@@ -103,7 +104,8 @@ export async function toggleLike(track: Track, signal?: AbortSignal) {
       const audio = await readAudio(String(track.id));
       if (!audio.size) throw new Error("本地音频文件为空，请重新导入");
     } else {
-      if (!sourceIds.includes(track.source) && !needsMatch(track.source)) throw new Error("此音源已移除，请选择其他来源");
+      if (!sourceIds.includes(track.source) && !needsMatch(track.source) && track.source !== sharedFileSource)
+        throw new Error("此音源已移除，请选择其他来源");
       const result = await api("check-track", { source: track.source, item: track, quality: library.quality }, signal);
       if (result.ok !== true) throw new Error("播放资源未通过检查");
     }

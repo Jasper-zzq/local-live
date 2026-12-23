@@ -2300,7 +2300,7 @@ dialog input {
   .sidebar {
     display: none;
   }
-  .sidebar .nav-body nav:first-child > button:not(:last-child) {
+  .sidebar .nav-body nav:first-child > button:not(:nth-last-child(-n + 2)) {
     display: none;
   }
   .sidebar nav button,

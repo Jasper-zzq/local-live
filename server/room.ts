@@ -9,6 +9,7 @@ import { studioArtwork } from "../shared/room-artwork.js";
 import { getSession, offlineActivity, onNicknameChange, saveListening, type Session } from "./session.js";
 import { listeningLevel } from "../shared/listening.js";
 import { listeningMeter } from "./listening.js";
+import { onPlaylistsChanged } from "./playlists.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
 import { reserveAudio } from "./room-audio.js";
@@ -133,6 +134,9 @@ export function attachRoom(server: Server) {
   let closed = false;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const peers = new Map<string, Peer>();
+  const unsubscribePlaylists = onPlaylistsChanged(() => {
+    for (const peer of peers.values()) send(peer, { type: "playlists-changed" });
+  });
   // One choice per login, even across tabs. Only sessions that received
   // the card may vote. Do not retain the chat text or playback URL here.
   const polls = new Map<string, { until: number; choices: Map<symbol, SongVote> }>();
@@ -588,6 +592,7 @@ export function attachRoom(server: Server) {
   server.once("close", () => {
     closed = true;
     unsubscribeNickname();
+    unsubscribePlaylists();
     clearInterval(broadcastTimer);
     clearInterval(heartbeat);
     for (const peer of peers.values()) {

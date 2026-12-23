@@ -111,6 +111,7 @@ export type RoomCommand =
 export type RoomEvent =
   | StudioEvent
   | { type: "listening"; ms: number }
+  | { type: "playlists-changed" }
   | { type: "welcome"; me: Profile & { ip: string }; reloadKey: string;
       resume?: { hostId?: string; source?: ResumeSource; studio?: StudioResume } }
   | { type: "online"; users: Listener[]; nickname: string; listenedMs: number }

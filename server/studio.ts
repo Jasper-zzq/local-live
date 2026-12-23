@@ -7,6 +7,7 @@ import { reserveAudio } from "./room-audio.js";
 import { isRegisteredMedia } from "./media.js";
 import { httpsHost } from "./access.js";
 import { app } from "./app.js";
+import { sharedFileSource } from "../shared/playlists.js";
 
 const validSlot = (slot: string) => typeof slot === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(slot);
 export const validDuration = (duration: number) => Number.isFinite(duration) && duration >= 0.25 && duration <= 604800;
@@ -22,7 +23,7 @@ function validPlan(plan: StudioPlan) {
     plan.items.every(item => item && validSlot(item.slot) &&
       typeof item.title === "string" && item.title.length <= 200 &&
       typeof item.artist === "string" && item.artist.length <= 100 &&
-      (!item.online || ((needsMatch(item.online.source) || sourceDefinitions.some(def => def.kind === "independent" && def.id === item.online?.source))
+      (!item.online || ((item.online.source === sharedFileSource || needsMatch(item.online.source) || sourceDefinitions.some(def => def.kind === "independent" && def.id === item.online?.source))
         && item.online.item && typeof item.online.item === "object"))) &&
     new Set(plan.items.map(item => item.slot)).size === plan.items.length;
 }

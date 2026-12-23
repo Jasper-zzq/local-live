@@ -1,3 +1,4 @@
+import { sharedFileSource } from "./playlists.js";
 export const sourceDefinitions = [
   { id: "bilibili", name: "Bilibili", file: "bilibili", kind: "independent" },
   { id: "netease", name: "网易云音乐", file: "netease", kind: "independent" },
@@ -35,6 +36,7 @@ export const needsMatch = (id: unknown): id is MatchedSheetSource =>
 
 // Accept legacy records without re-enabling retired providers or discarding whole libraries.
 export const librarySourceIds = [
+  sharedFileSource,
   ...sourceIds,
   "netease-sheet",
   "qq-sheet",

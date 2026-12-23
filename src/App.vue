@@ -14,6 +14,8 @@ import {
   Upload,
   Download,
   FolderPlus,
+  LibraryBig,
+  Share2,
   ChevronLeft,
   ChevronRight,
   LoaderCircle,
@@ -64,6 +66,9 @@ import { matchedStream } from "./stream-quality";
 import ChatRoom from "./ChatRoom.vue";
 import RoomAvatar from "./RoomAvatar.vue";
 import ListeningLevel from "./ListeningLevel.vue";
+import LocalPlaylists from "./LocalPlaylists.vue";
+import SharePlaylist from "./SharePlaylist.vue";
+import { sharedFileSource } from "../shared/playlists";
 import { levelInterval, listeningLevel, listeningTime } from "../shared/listening";
 import RoomMembers from "./RoomMembers.vue";
 import GiftStage from "./GiftStage.vue";
@@ -98,6 +103,7 @@ import {
 } from "./player";
 
 const providers = shallowRef<Provider[]>([]);
+const shareDialog = ref<InstanceType<typeof SharePlaylist>>();
 // LRCLIB is a search option, separate from the server's plugin registry.
 const lrclib = { id: "lrclib", name: "LRCLIB", searchTypes: ["lyric"], kind: "lyrics",
   pluginName: "LRCLIB", configured: true, loadError: undefined };
@@ -262,7 +268,8 @@ async function saveSourceConfig() {
 }
 const lyricPreview = ref<Track | null>(null);
 const playable = (track: Track) =>
-  track.source === "local" || needsMatch(track.source) || Boolean(providers.value.find((p) => p.id === track.source)?.playable);
+  track.source === "local" || track.source === sharedFileSource || needsMatch(track.source) ||
+    Boolean(providers.value.find((p) => p.id === track.source)?.playable);
 const playableVisibleTracks = computed(() => visibleTracks.value.filter(playable));
 async function activateTrack(track: Track, queue?: Track[]) {
   if (playable(track)) {
@@ -625,7 +632,7 @@ const ambientImage = computed(() => {
   return "";
 });
 const providerName = (id: string) =>
-  id === "local"
+  id === sharedFileSource ? "本地歌单" : id === "local"
     ? "本地音频"
     : searchProviders.value.find((p) => p.id === id)?.name ||
       sheetSources.find(s => s.id === id)?.name ||
@@ -1668,7 +1675,7 @@ async function importFiles(files: File[]) {
   }
 }
 async function refreshInfo() {
-  if (!current.value || current.value.source === "local") return;
+  if (!current.value || ["local", sharedFileSource].includes(current.value.source)) return;
   const track = current.value;
   try {
     const info = await call(track.source, "getMusicInfo", [track]);
@@ -1749,7 +1756,7 @@ onUnmounted(() => {
   clearTimeout(sourceSelectionTimer);
 });
 watch(playing, (value) => {
-  if (value && !following.value && current.value && !["request", "local"].includes(current.value.source))
+  if (value && !following.value && current.value && !["request", "local", sharedFileSource].includes(current.value.source))
     void api("playback-report", {
       source: matchedStream.value?.source ?? current.value.source,
       state: "playing",
@@ -1759,7 +1766,7 @@ watch(playbackError, (value) => {
   if (
     !following.value &&
     current.value &&
-    !["request", "local"].includes(current.value.source) &&
+    !["request", "local", sharedFileSource].includes(current.value.source) &&
     /^(音频加载失败|流媒体播放失败)/.test(value)
   )
     void api("playback-report", {
@@ -1811,6 +1818,9 @@ watch(playbackError, (value) => {
             @click="navigate('recommend')"
           >
             <Disc3 />推荐歌单
+          </button>
+          <button :class="{ active: page === 'shared' }" @click="navigate('shared')">
+            <LibraryBig />本地歌单
           </button>
           <button :class="{ active: page === 'local' }" @click="navigate('local')">
             <Music2 />本地音乐
@@ -2142,6 +2152,21 @@ watch(playbackError, (value) => {
           </div>
           <LyricResults v-if="lyricPreview" :items="[lyricPreview]" @applied="togglePlayer" />
         </section>
+        <LocalPlaylists
+          v-else-if="page === 'shared'"
+          :revision="room.playlistRevision"
+          @share="shareDialog?.open()"
+          @play="playTrack($event[0], $event, { skipOnFailure: true })"
+          @add="openDialog('add', $event)"
+          v-slot="{ tracks }"
+        >
+          <TrackList
+            :tracks="tracks" :requesting="room.requesting" :playable="playable"
+            :source-label="sourceLabel" :provider-name="providerName" :removable="false"
+            @select="activateTrack($event, tracks)" @request="room.requestSong($event)"
+            @expand="expandTrack" @add="openDialog('add', [$event])"
+          />
+        </LocalPlaylists>
         <template v-else-if="page === 'settings'">
           <div class="page-heading">
             <h1>设置</h1>
@@ -2313,6 +2338,9 @@ watch(playbackError, (value) => {
                     @click="navigate('recommend')"
                   >
                     <ChevronLeft :size="16" />返回歌单
+                  </UiButton>
+                  <UiButton v-if="page === 'playlist' && activePlaylist?.tracks.length" size="sm" @click="shareDialog?.open(activePlaylistId)">
+                    <Share2 :size="16" />分享歌单
                   </UiButton>
                   <UiButton v-if="page === 'playlist'" size="sm" @click="exportPlaylist">
                     <Download :size="16" />导出 JSON
@@ -2907,7 +2935,7 @@ watch(playbackError, (value) => {
       <button
         :class="{
           active:
-            mobileNav || (!panelOpen && ['settings', 'sources', 'local', 'playlist'].includes(page)),
+            mobileNav || (!panelOpen && ['settings', 'sources', 'local', 'shared', 'playlist'].includes(page)),
         }"
         @click="
           panelOpen = false;
@@ -2952,6 +2980,7 @@ watch(playbackError, (value) => {
       accept="application/json,.json"
       @change="importPlaylistJson"
     />
+    <SharePlaylist ref="shareDialog" @published="navigate('shared', undefined, true)" />
     <UiModal
       ref="dialog"
       :title="dialogTitle"

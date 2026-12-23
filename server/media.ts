@@ -4,6 +4,7 @@ import axios from "axios";
 import { parseStream } from "music-metadata";
 import { audioFromFormat, metadataOptions, type AudioInfo, type StreamDetails } from "../shared/audio-quality.js";
 import { updateStatus } from "./provider-status.js";
+import { isSharedAudio, playSharedAudio, sharedFileInfo } from "./playlists.js";
 const media = new Map<
   string,
   {
@@ -54,6 +55,7 @@ export function registerMedia(source: string, result: any, details?: StreamDetai
 }
 
 export async function mediaDetails(token: string) {
+  if (isSharedAudio(token)) return sharedFileInfo(token);
   const item = media.get(token);
   if (!item?.details || item.expires < Date.now()) return;
   return { ...item.details, ...await item.probe };
@@ -88,6 +90,8 @@ export async function streamMedia(
   signal?: AbortSignal,
   preload = false,
 ) {
+  const shared = playSharedAudio(token, range);
+  if (shared) return shared;
   const item = media.get(token);
   if (!item || item.expires < Date.now())
     return new Response("播放地址已过期，请重新播放", { status: 410 });
@@ -196,5 +200,5 @@ export async function streamMedia(
 
 export function isRegisteredMedia(path: string) {
   const token = /^\/api\/media\/([\da-f-]+)$/.exec(path)?.[1];
-  return Boolean(token && (media.get(token)?.expires || 0) > Date.now());
+  return Boolean(token && (isSharedAudio(token) || (media.get(token)?.expires || 0) > Date.now()));
 }

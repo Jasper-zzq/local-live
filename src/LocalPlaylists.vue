@@ -1,0 +1,164 @@
+<script setup lang="ts">
+import { onUnmounted, ref, shallowRef, watch } from "vue";
+import { ArrowLeft, Disc3, FolderPlus, ListMusic, Play, Share2 } from "lucide-vue-next";
+import { api } from "./api";
+import { notify } from "./store";
+import { coverFailed } from "./presentation";
+import { UiButton, UiModal } from "./ui";
+import type { SharedPlaylist } from "../shared/playlists";
+import type { Track } from "./types";
+
+const props = defineProps<{ revision: number }>();
+const emit = defineEmits<{ share: []; play: [Track[]]; add: [Track[]] }>();
+const lists = shallowRef<SharedPlaylist[]>([]);
+const selected = shallowRef<(SharedPlaylist & { tracks: Track[] })>();
+const loading = ref(true);
+const error = ref("");
+const confirm = ref<InstanceType<typeof UiModal>>();
+const removing = ref(false);
+let listing: AbortController | undefined;
+let opening: AbortController | undefined;
+
+async function refresh() {
+  listing?.abort();
+  const { signal } = listing = new AbortController();
+  error.value = "";
+  try {
+    const result = await api<SharedPlaylist[]>("shared-playlists", undefined, signal);
+    if (signal.aborted) return;
+    lists.value = result;
+    if (selected.value) {
+      const fresh = result.find(list => list.id === selected.value?.id);
+      if (fresh) selected.value = { ...selected.value, ...fresh };
+      else back();
+    }
+  } catch {
+    if (!signal.aborted) error.value = "本地歌单加载失败";
+  } finally { if (!signal.aborted) loading.value = false; }
+}
+watch(() => props.revision, refresh, { immediate: true });
+onUnmounted(() => { listing?.abort(); opening?.abort(); });
+function back() {
+  opening?.abort();
+  confirm.value?.close();
+  selected.value = undefined;
+}
+async function open(id: string) {
+  opening?.abort();
+  const { signal } = opening = new AbortController();
+  try {
+    const detail = await api<SharedPlaylist & { tracks: Track[] }>("shared-playlists/" + id, undefined, signal);
+    if (signal.aborted) return;
+    selected.value = detail;
+    document.querySelector(".browse-view")?.scrollTo(0, 0);
+  } catch (cause) {
+    if (!signal.aborted) notify((cause as Error).message);
+  }
+}
+async function remove() {
+  if (removing.value || !selected.value?.mine) return;
+  removing.value = true;
+  try {
+    const response = await fetch("/api/shared-playlists/" + selected.value.id, {
+      method: "DELETE", signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error();
+    back();
+    notify("已取消分享，原歌单仍在「我的歌单」中");
+    await refresh();
+  } catch {
+    confirm.value?.close();
+    notify("取消分享失败，请重试");
+  } finally { removing.value = false; }
+}
+const palettes = [
+  ["#8b3f4c", "#e4855c"], ["#30496d", "#4a978e"], ["#57466e", "#bc708d"], ["#865d44", "#e2b766"],
+];
+function palette(id: string) {
+  const [a,b] = palettes[parseInt(id[0], 16) % palettes.length];
+  return { "--start": a, "--end": b };
+}
+</script>
+
+<template>
+  <template v-if="!selected">
+    <div class="page-heading shared-heading">
+      <div>
+        <h1>本地歌单</h1>
+        <p class="muted">音乐室成员分享的歌单</p>
+      </div>
+      <UiButton variant="primary" pill @click="emit('share')"><Share2 :size="16" />分享歌单</UiButton>
+    </div>
+    <div v-if="error" class="empty-state" role="alert">{{ error }}<UiButton @click="refresh">重试</UiButton></div>
+    <div v-else-if="loading" class="empty-state" role="status">正在加载歌单…</div>
+    <div v-else-if="!lists.length" class="empty-state">
+      <ListMusic :size="40" /><h2>还没有人分享歌单</h2>
+      <p>从「我的歌单」里选一份，让同事听听你最近的收藏。</p>
+    </div>
+    <div v-else class="shared-grid">
+      <button v-for="item in lists" :key="item.id" :aria-label="'打开歌单 ' + item.name" @click="open(item.id)">
+        <span class="cover" :style="palette(item.id)">
+          <Disc3 :stroke-width="1.1" />
+          <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" referrerpolicy="no-referrer" @error="coverFailed" />
+          <span>{{ item.count }} 首</span>
+        </span>
+        <strong class="truncate">{{ item.name }}</strong>
+        <small class="truncate">{{ item.author }}{{ item.mine ? " · 我" : "" }}</small>
+      </button>
+    </div>
+  </template>
+  <template v-else>
+    <UiButton variant="ghost" size="sm" @click="back"><ArrowLeft :size="16" />本地歌单</UiButton>
+    <div class="shared-detail">
+      <div class="cover" :style="palette(selected.id)">
+        <Disc3 :stroke-width="1.1" />
+        <img v-if="selected.cover" :src="selected.cover" alt="" referrerpolicy="no-referrer" @error="coverFailed" />
+      </div>
+      <div class="detail-copy">
+        <h1>{{ selected.name }}</h1>
+        <p class="muted">{{ selected.author }} 分享 · {{ selected.count }} 首</p>
+        <div class="button-row">
+          <UiButton variant="primary" size="sm" @click="emit('play', selected.tracks)"><Play :size="14" fill="currentColor" />播放全部</UiButton>
+          <UiButton size="sm" @click="emit('add', selected.tracks)"><FolderPlus :size="15" />加入歌单</UiButton>
+          <UiButton v-if="selected.mine" size="sm" variant="ghost" @click="confirm?.showModal()">取消分享</UiButton>
+        </div>
+      </div>
+    </div>
+    <slot :tracks="selected.tracks" />
+    <UiModal ref="confirm" title="取消分享" :close-disabled="removing" @close="confirm?.close()">
+      <p>取消分享「{{ selected.name }}」后，成员将无法再打开这份歌单，上传的本地音频也会从服务器移除。你的原歌单会保留。</p>
+      <div class="dialog-actions">
+        <UiButton :disabled="removing" @click="confirm?.close()">保留分享</UiButton>
+        <UiButton variant="danger" :loading="removing" @click="remove">确认取消分享</UiButton>
+      </div>
+    </UiModal>
+  </template>
+</template>
+
+<style scoped>
+.shared-heading { align-items: center; }
+.shared-heading p, .shared-detail p { margin-top: 6px; font-size: 13px; }
+.shared-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(156px, 45%), 1fr)); gap: 24px 16px; }
+.shared-grid button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; text-align: left; padding: 0; border: 0; background: transparent; }
+.shared-grid strong { font-size: 15px; }
+.shared-grid small { font-size: 12px; color: var(--muted); }
+.cover { display: grid; place-items: center; position: relative; overflow: hidden; width: 100%; aspect-ratio: 1; border-radius: 12px;
+  background: linear-gradient(135deg, var(--start), var(--end)); margin-bottom: 6px; }
+.cover svg { width: 105%; height: 105%; position: absolute; left: 12%; top: 6%; color: #ffffff52; }
+.cover::before { content: ""; position: absolute; inset: 0; background: repeating-radial-gradient(circle at 65% 58%, #fff1 1px, transparent 2px 5px); }
+.cover img { position: absolute; inset: 0; height: 100%; width: 100%; object-fit: cover; }
+.cover span { position: absolute; right: 10px; bottom: 10px; color: white; font-size: 12px; background: #10131dbf; border-radius: 6px; padding: 3px 7px; }
+.shared-detail { display: flex; align-items: center; gap: 22px; margin: 20px 0 26px; }
+.shared-detail .cover { width: min(28%, 160px); flex: none; margin: 0; }
+.detail-copy { min-width: 0; overflow-wrap: anywhere; }
+.detail-copy .button-row { margin-top: 16px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .shared-heading p { display: none; }
+  .shared-detail { display: grid; grid-template-columns: 76px 1fr; gap: 8px 14px; }
+  .shared-detail .cover { width: 76px; grid-row: 1/3; }
+  .detail-copy { display: contents; }
+  .detail-copy h1 { align-self: end; font-size: 21px; }
+  .detail-copy p { align-self: start; margin: 0; }
+  .detail-copy .button-row { grid-column: 1/-1; gap: 6px; margin-top: 8px; }
+}
+</style>

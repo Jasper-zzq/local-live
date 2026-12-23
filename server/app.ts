@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { HttpBindings } from "@hono/node-server";
 import { getSession, sessionRoutes } from "./session.js";
+import { isSharedAudio, playlistRoutes } from "./playlists.js";
+import { sharedFileSource } from "../shared/playlists.js";
 import { allowedHost, isLocal } from "./access.js";
 import { readSharedAudio, sharedAudioInfo, uploadAudio } from "./room-audio.js";
 import { callLrclib } from "./lrclib.js";
@@ -63,6 +65,7 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 app.route("/api/session", sessionRoutes);
+app.route("/api/shared-playlists", playlistRoutes);
 app.use("/api/*", async (c, next) => {
   if (!getSession(c.req.header("cookie"))) return c.json({ error: "请先登录" }, 401);
   await next();
@@ -305,6 +308,10 @@ app.post("/api/call", async (c) => {
 });
 app.post("/api/play-url", async (c) => {
   const { source, item, quality = "best", preload } = await c.req.json();
+  if (source === sharedFileSource) {
+    if (!isSharedAudio(item?.id)) return c.json({ error: "该音频已取消分享" }, 410);
+    return c.json({ url: "/api/media/" + item.id, format: "audio", source });
+  }
   if ((!providers[source] && !needsMatch(source)) || !item || !["best", "128k", "320k"].includes(quality))
     return c.json({ error: "播放参数错误" }, 400);
   if (needsMatch(source)) {
@@ -360,6 +367,7 @@ app.post("/api/play-url", async (c) => {
 });
 app.post("/api/check-track", async (c) => {
   const input = await c.req.json();
+  if (input?.source === sharedFileSource) return c.json({ ok: isSharedAudio(input.item?.id) });
   if (!input || (!providers[input.source] && !needsMatch(input.source))) return c.json({ error: "此音源已移除或不存在" }, 400);
   const finish = startOperation(input.source, "check");
   const response = await app.request(new URL("/api/play-url", c.req.url).href, {
