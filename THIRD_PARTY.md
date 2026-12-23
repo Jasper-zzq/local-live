@@ -34,8 +34,8 @@ Source URLs and local snapshot hashes are recorded in `vendor/manifest.json`.
 
 The original badges and motion timelines in `scripts/gift-art.mjs` and `scripts/build-gifts.mjs` are exported in [SVGA 2.0 format](https://github.com/svga/SVGA-Format/blob/master/proto/svga.proto). Playback uses [SVGAPlayer-Web-Lite](https://github.com/svga/SVGAPlayer-Web-Lite). Its distributed license file is included in `public/gifts/SVGA-LICENSE.txt`.
 
-The five new scenes in `scripts/scenes/` use original illustrations and animation. Run `pnpm exec tsx scripts/build-scenes.mjs` to regenerate them.
+The six scenes in `scripts/scenes/` use original illustrations and animation. Run `pnpm exec tsx scripts/build-scenes.mjs` to regenerate them.
 
-Fireworks, Bouquet, Fire, Cheers and Guitar use Google Animated Noto Emoji under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the [source URLs, attribution and changes](public/gifts/credits.txt) and [official license statement](https://googlefonts.github.io/noto-emoji-files/?view=docs).
+Bouquet, Fire, Cheers and Guitar use Google Animated Noto Emoji under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the [source URLs, attribution and changes](public/gifts/credits.txt) and [official license statement](https://googlefonts.github.io/noto-emoji-files/?view=docs).
 
-To regenerate only those five files, place each original WebP under its code point (for example `1f386.webp`) in a fresh directory and export that path as `NOTO_FRAMES`. Set `PLAYWRIGHT_PATH` to a local Playwright module if needed. Run `pnpm exec tsx scripts/noto-frames.mjs` with Chrome installed, then `pnpm exec tsx scripts/build-gifts.mjs`. The app uses the bundled SVGA files and does not load from an external CDN.
+To regenerate only those four files, place each original WebP under its code point (for example `1f490.webp`) in a fresh directory and export that path as `NOTO_FRAMES`. Set `PLAYWRIGHT_PATH` to a local Playwright module if needed. Run `pnpm exec tsx scripts/noto-frames.mjs` with Chrome installed, then `pnpm exec tsx scripts/build-gifts.mjs`. The app uses the bundled SVGA files and does not load from an external CDN.

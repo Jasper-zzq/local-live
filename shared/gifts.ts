@@ -9,7 +9,6 @@ export const gifts = [
   { id: "headset", name: "霓虹耳机", color: "#ef75ff" },
   { id: "star", name: "流星雨", color: "#8cbaff" },
   { id: "disco", name: "午夜舞池", color: "#70f7ff" },
-  { id: "fireworks", name: "绚烂烟花", color: "#ff93ca", noto: "1f386" },
   { id: "bouquet", name: "浪漫花束", color: "#ff7ab2", noto: "1f490" },
   { id: "fire", name: "燃爆全场", color: "#ff8c36", noto: "1f525" },
   { id: "cheers", name: "庆功香槟", color: "#d1fa68", noto: "1f37e" },
@@ -19,6 +18,7 @@ export const gifts = [
   { id: "racer", name: "赛博狂飙", color: "#fe65d6", scene: true },
   { id: "express", name: "云端列车", color: "#ffd883", scene: true },
   { id: "castle", name: "花火城堡", color: "#cba1ff", scene: true },
+  { id: "rage", name: "工位暴走", color: "#ff4d3a", scene: true },
 ] as const;
 export type GiftId = (typeof gifts)[number]["id"];
 export const comboWindow = 2000;

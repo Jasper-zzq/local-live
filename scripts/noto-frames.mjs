@@ -37,9 +37,7 @@ try {
     },data);
     for (const [name, raw] of Object.entries(frames)) writeFileSync(join(output,name),Buffer.from(raw,"base64"));
     const keys=Object.keys(frames);
-    // Fireworks is still a single point at the usual preview time.
-    const poster = gift.id === "fireworks" ? 0.65 : 0.34;
-    writeFileSync(join(output,"poster.png"), Buffer.from(frames[keys[Math.floor(keys.length * poster)]],"base64"));
+    writeFileSync(join(output,"poster.png"), Buffer.from(frames[keys[Math.floor(keys.length * 0.34)]],"base64"));
     console.log(gift.id,keys.length);
   }
 } finally { await browser.close(); }

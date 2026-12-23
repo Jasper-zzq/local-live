@@ -140,7 +140,7 @@ for (const [index, gift] of gifts.entries()) {
       layer(key,t=>{
         const position = Math.floor(t / 3 * files.length * (id==="fire" ? 3 : 1)) % files.length;
         const [x,y,w,a] = pose(t);
-        return [x,y,w * (id==="fireworks" ? 1.7 : 1.12),a,position===i ? 1 : 0];
+        return [x,y,w * 1.12,a,position===i ? 1 : 0];
       });
     });
   } else layer("icon",pose);

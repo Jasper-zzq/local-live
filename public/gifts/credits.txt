@@ -1,20 +1,19 @@
 音乐室互动礼物 · Music Web
 
-极光鲸跃、焚天凤凰、赛博狂飙、云端列车、花火城堡
+极光鲸跃、焚天凤凰、赛博狂飙、云端列车、花火城堡、工位暴走
 项目原创场景插画、缩略图及分层动画。
 
 心动电波、黄金唱片、星际火箭、加冕时刻、梦幻星环、极光钻石、高压闪电、霓虹耳机、流星雨、午夜舞池
 项目原创图案及动效。
 
-绚烂烟花、浪漫花束、燃爆全场、庆功香槟、摇滚之夜
-这五款使用了 Google 的 Animated Noto Emoji 动画。项目对原动画进行了采样、缩放和节奏调整，新增粒子等舞台特效，并导出 SVGA 文件和 PNG 缩略图。
+浪漫花束、燃爆全场、庆功香槟、摇滚之夜
+这四款使用了 Google 的 Animated Noto Emoji 动画。项目对原动画进行了采样、缩放和节奏调整，新增粒子等舞台特效，并导出 SVGA 文件和 PNG 缩略图。
 
 Animated Noto Emoji by Google, licensed under CC BY 4.0
 https://googlefonts.github.io/noto-emoji-files/?view=docs
 https://creativecommons.org/licenses/by/4.0/
 Changes include resampling, resizing, timing, stage effects, conversion to SVGA and PNG previews.
 
-Fireworks (fireworks) https://fonts.gstatic.com/s/e/notoemoji/latest/1f386/512.webp
 Bouquet (bouquet) https://fonts.gstatic.com/s/e/notoemoji/latest/1f490/512.webp
 Fire (fire) https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/512.webp
 Bottle with popping cork (cheers) https://fonts.gstatic.com/s/e/notoemoji/latest/1f37e/512.webp

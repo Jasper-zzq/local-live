@@ -40,7 +40,7 @@ const Movie = protobuf.parse(schema).root.lookupType("Movie");
 
 test("每个礼物都有独立的缩略图、完整的 SVGA 时间轴和对应的图层素材", () => {
   assert.equal(new Set(gifts.map(g => g.id)).size, gifts.length);
-  assert.equal(gifts.filter(g => "scene" in g).length, 5);
+  assert.equal(gifts.filter(g => "scene" in g).length, 6);
   for (const gift of gifts) {
     const file = "public/gifts/" + gift.id;
     assert.equal(readFileSync(file + ".png").readUInt32BE(0), 0x89504e47, gift.id);
