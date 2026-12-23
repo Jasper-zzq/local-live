@@ -38,6 +38,7 @@ import {
   Music2,
   Maximize2,
   Minimize2,
+  ThumbsUp,
 } from "lucide-vue-next";
 import NowPlaying from "./NowPlaying.vue";
 import PlayQueue from "./PlayQueue.vue";
@@ -531,6 +532,31 @@ const mobileNav = ref(false);
 const comments = ref<any[]>([]);
 const commentsLoading = ref(false);
 const commentsError = ref("");
+function commentAvatar(url?: unknown) {
+  if (typeof url !== "string") return "";
+  if (url.startsWith("http://")) return "https://" + url.slice(7);
+  return url.startsWith("https://") ? url : "";
+}
+function commentInitial(name?: unknown) {
+  const text = typeof name === "string" ? name.trim().replace(/^[-_]+/, "") : "";
+  return (text[0] || "♪").toUpperCase();
+}
+function formatLikes(count?: unknown) {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  return n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")}万` : n.toLocaleString("zh-CN");
+}
+function formatCommentTime(value?: unknown) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const ms = n < 1e11 ? n * 1000 : n;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() === now.getFullYear() ? `${m}-${d}` : `${date.getFullYear()}-${m}-${d}`;
+}
 async function loadComments() {
   const track = current.value;
   if (!track) return;
@@ -2866,6 +2892,7 @@ watch(playbackError, (value) => {
           :items="panelTabItems"
           variant="underline"
           stretch
+          flush
           aria-label="侧栏切换"
           @change="onPanelTabChange"
         >
@@ -2893,20 +2920,70 @@ watch(playbackError, (value) => {
       />
       <PlayQueue v-else-if="detailPanel === 'queue' && !queueHidden" />
       <LyricsView v-else-if="detailPanel === 'lyrics'" compact @reload="reloadLyrics" />
-      <div v-else-if="detailPanel === 'comments'" class="comments-panel">
-        <p v-if="!commentsLoading && !comments.length && !commentsError" class="muted">暂无评论</p>
-        <LoaderCircle v-if="commentsLoading" class="spin" />
-        <p v-if="commentsError">{{ commentsError }}</p>
-        <article v-for="comment in comments" :key="comment.id">
-          <strong>{{ comment.nickName }}</strong>
-          <p>{{ comment.comment }}</p>
-          <small>{{ comment.like }} 赞</small>
-          <blockquote v-for="reply in comment.replies || []" :key="reply.id">
-            {{ reply.nickName }}：{{ reply.comment }}
-          </blockquote>
-        </article>
-        <UiButton v-if="!commentsLoading" size="sm" @click="loadComments">刷新评论</UiButton>
-      </div>
+      <section v-else-if="detailPanel === 'comments'" class="comments-panel" aria-label="歌曲评论">
+        <header class="comments-header">
+          <strong>热门评论<span v-if="comments.length"> · {{ comments.length }}</span></strong>
+          <UiButton
+            variant="ghost"
+            size="xs"
+            :loading="commentsLoading"
+            @click="loadComments"
+          >
+            <RefreshCw v-if="!commentsLoading" :size="13" />刷新
+          </UiButton>
+        </header>
+        <div class="comments-scroll">
+          <div v-if="commentsLoading && !comments.length" class="comments-empty">
+            <LoaderCircle class="spin" :size="24" />
+            <p>正在获取评论…</p>
+          </div>
+          <div v-else-if="commentsError" class="comments-empty">
+            <AlertCircle :size="24" />
+            <p>{{ commentsError }}</p>
+            <UiButton size="xs" variant="subtle" @click="loadComments">重试</UiButton>
+          </div>
+          <div v-else-if="!comments.length" class="comments-empty">
+            <MessagesSquare :size="28" :stroke-width="1.35" />
+            <p>暂无评论</p>
+          </div>
+          <article v-for="comment in comments" :key="comment.id" class="comment-card">
+            <span class="comment-avatar" aria-hidden="true">
+              <span>{{ commentInitial(comment.nickName) }}</span>
+              <img
+                v-if="commentAvatar(comment.avatar)"
+                :src="commentAvatar(comment.avatar)"
+                alt=""
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                @error="coverFailed"
+              />
+            </span>
+            <div class="comment-main">
+              <div class="comment-head">
+                <strong class="truncate">{{ comment.nickName || "匿名用户" }}</strong>
+                <span v-if="formatLikes(comment.like)" class="comment-likes">
+                  <ThumbsUp :size="12" />{{ formatLikes(comment.like) }}
+                </span>
+              </div>
+              <small
+                v-if="formatCommentTime(comment.createAt) || comment.location"
+                class="comment-meta"
+              >
+                {{ formatCommentTime(comment.createAt)
+                }}{{
+                  formatCommentTime(comment.createAt) && comment.location ? " · " : ""
+                }}{{ comment.location || "" }}
+              </small>
+              <p class="comment-body">{{ comment.comment }}</p>
+              <div v-if="comment.replies?.length" class="comment-replies">
+                <p v-for="reply in comment.replies" :key="reply.id" class="comment-reply">
+                  <span class="reply-author">{{ reply.nickName }}：</span>{{ reply.comment }}
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
     </aside>
     <GiftStage v-if="room.giftQueue.length" :key="room.giftQueue[0].id"
       :message="room.giftQueue[0]" :waiting="room.giftQueue.length - 1" @done="room.giftQueue.shift()" />

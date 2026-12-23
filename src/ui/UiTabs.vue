@@ -16,12 +16,14 @@ const props = withDefaults(
     variant?: "underline" | "segmented";
     size?: "sm" | "md";
     stretch?: boolean;
+    flush?: boolean;
     ariaLabel?: string;
   }>(),
   {
     variant: "underline",
     size: "md",
     stretch: false,
+    flush: false,
     ariaLabel: undefined,
   },
 );
@@ -108,7 +110,11 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="ui-tabs"
-    :class="[`ui-tabs--${props.variant}`, `ui-tabs--${props.size}`, { 'is-stretch': props.stretch }]"
+    :class="[
+      `ui-tabs--${props.variant}`,
+      `ui-tabs--${props.size}`,
+      { 'is-stretch': props.stretch, 'is-flush': props.flush },
+    ]"
   >
     <div ref="listRef" class="ui-tabs__list" role="tablist" :aria-label="props.ariaLabel">
       <span
@@ -272,8 +278,27 @@ onBeforeUnmount(() => {
   bottom: 0;
   height: 2px;
   border-radius: 2px 2px 0 0;
-  background: var(--accent, #f05a46);
+  background: var(--accent, #f25749);
   pointer-events: none;
+}
+
+.ui-tabs.is-flush {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border-bottom: 0;
+}
+
+.ui-tabs.is-flush .ui-tabs__list {
+  height: 100%;
+  overflow-y: hidden;
+}
+
+.ui-tabs.is-flush.ui-tabs--underline .ui-tabs__tab {
+  height: 100%;
+  min-height: 0;
+  padding: 0 10px;
+  border-radius: 0;
 }
 
 /* Variant: Segmented */
