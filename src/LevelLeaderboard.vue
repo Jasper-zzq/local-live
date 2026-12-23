@@ -17,7 +17,6 @@ import {
 } from "../shared/listening";
 import type { LeaderboardEntry, Profile } from "../shared/room";
 import RoomAvatar from "./RoomAvatar.vue";
-import AvatarExpFloat from "./AvatarExpFloat.vue";
 import ListeningLevel from "./ListeningLevel.vue";
 import { UiButton } from "./ui";
 
@@ -30,7 +29,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{ openSettings: [] }>();
 
+const maxDisplayRows = 10;
 const items = ref<LeaderboardEntry[]>([]);
+const serverMyRank = ref(1);
 const loading = ref(true);
 const error = ref("");
 let controller: AbortController | undefined;
@@ -43,9 +44,14 @@ async function load(silent = false) {
   if (!silent) loading.value = true;
   error.value = "";
   try {
-    const res = await api<{ items: LeaderboardEntry[] }>("session/leaderboard", undefined, signal);
+    const res = await api<{ items: LeaderboardEntry[]; myRank?: number }>(
+      "session/leaderboard",
+      undefined,
+      signal,
+    );
     if (signal.aborted) return;
-    items.value = res.items || [];
+    items.value = (res.items || []).slice(0, maxDisplayRows);
+    if (typeof res.myRank === "number" && res.myRank > 0) serverMyRank.value = res.myRank;
   } catch (cause) {
     if (!signal.aborted) error.value = (cause as Error).message || "等级排行榜加载失败";
   } finally {
@@ -106,10 +112,10 @@ const liveRows = computed<LeaderboardEntry[]>(() => {
     };
   });
   updated.sort((a, b) => b.exp - a.exp || Number(b.listening) - Number(a.listening));
-  return updated.map((row, i) => ({ ...row, rank: i + 1 }));
+  return updated.slice(0, maxDisplayRows).map((row, i) => ({ ...row, rank: i + 1 }));
 });
 
-const myRank = computed(() => liveRows.value.find((r) => r.mine)?.rank || 1);
+const myRank = computed(() => liveRows.value.find((r) => r.mine)?.rank || serverMyRank.value || 1);
 
 function rowStatusText(entry: LeaderboardEntry): string {
   const mult = entry.multiplier || (entry.listening ? 2 : entry.online ? 1 : 0);
@@ -132,9 +138,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
           title="点击前往设置修改头像或昵称"
           @click="emit('openSettings')"
         >
-          <AvatarExpFloat>
-            <RoomAvatar :avatar="props.me.avatar" :src="props.me.avatarUrl" size="lg" />
-          </AvatarExpFloat>
+          <RoomAvatar :avatar="props.me.avatar" :src="props.me.avatarUrl" :user="props.me" size="lg" />
           <div class="my-identity">
             <div class="my-name-line">
               <strong class="truncate">{{ props.me.name }}</strong>
@@ -181,7 +185,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
         </span>
         <div class="board-action-btns">
           <span class="member-count-tag">
-            <Users :size="13" />共 {{ liveRows.length }} 位成员
+            <Users :size="13" />前 {{ liveRows.length }} 名（最多显示 10 名）
           </span>
           <UiButton variant="ghost" size="xs" :loading="loading" @click="load()">
             <RefreshCw v-if="!loading" :size="13" />刷新排行
@@ -200,7 +204,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
       <LoaderCircle class="spin" :size="30" />
       <p>正在加载用户等级排行榜…</p>
     </div>
-    <div v-else class="rank-table" role="list" aria-label="全部用户等级排行">
+    <div v-else class="rank-table" role="list" aria-label="前十名用户等级排行">
       <div
         v-for="entry in liveRows"
         :key="`${entry.rank}:${entry.name}`"
@@ -216,7 +220,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
           <span>{{ entry.rank }}</span>
         </div>
 
-        <RoomAvatar :avatar="entry.avatar" :src="entry.avatarUrl" />
+        <RoomAvatar :avatar="entry.avatar" :src="entry.avatarUrl" :user="entry" />
 
         <div class="rank-user">
           <div class="rank-user__top">

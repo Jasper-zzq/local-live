@@ -66,10 +66,11 @@ async function encodeSquareImage(file: File, targetSize: number, maxBytes: numbe
 }
 
 /**
- * Center-crops an uploaded local image into a crisp 160x160 square for user avatars.
+ * Center-crops an uploaded local image into a crisp 384x384 square for user avatars
+ * (supports clear large-avatar preview while staying under the 96 KB limit).
  */
 export function encodeAvatarFile(file: File): Promise<string> {
-  return encodeSquareImage(file, 160, maxAvatarBytes);
+  return encodeSquareImage(file, 384, maxAvatarBytes);
 }
 
 /**

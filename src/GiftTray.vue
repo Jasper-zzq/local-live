@@ -80,10 +80,22 @@ onUnmounted(() => clearTimeout(timeout));
 
 <style scoped>
 .gift-tray {
-  position: absolute; bottom: 0; left: 9px; right: 9px; z-index: 2;
-  padding: 10px; border-radius: 10px; background: #222427;
-  box-shadow: 0 6px 32px #0008; border: 1px solid #47494d;
-  display: flex; flex-direction: column; max-height: 100%; overflow: hidden;
+  position: absolute;
+  bottom: 4px;
+  left: 10px;
+  right: 10px;
+  z-index: 3;
+  padding: 12px;
+  border-radius: 15px;
+  background: rgba(20, 23, 31, 0.97);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
   transform-origin: left bottom;
   transition: opacity 180ms ease, transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -93,12 +105,25 @@ header, footer { flex: none; display: flex; align-items: center; gap: 9px; font-
 .target-select { flex: 1; min-width: 0; }
 a { color: var(--muted); text-underline-offset: 3px; }
 .choices {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 10px 0 12px;
-  overflow-y: auto; overscroll-behavior: contain; min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
 }
 .choices button {
-  padding: 6px 0; font-size: 11px; white-space: nowrap; display: grid; justify-items: center; gap: 4px;
-  border-color: transparent; background: none; color: #cbccd1;
+  padding: 7px 2px;
+  font-size: 11px;
+  border-radius: 11px;
+  white-space: nowrap;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.025);
+  color: #cfd3de;
 }
 .choices img { display: block; width: clamp(34px, 4vw, 46px); aspect-ratio: 1; }
 .choices .scene {
@@ -133,7 +158,10 @@ i { position: absolute; inset: auto 0 0; height: 3px; background: white; transfo
   .give { min-width: 94px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .choices button:hover { background: #393b41; }
+  .choices button:hover {
+    background: rgba(255, 255, 255, 0.075);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   i { display: none; }

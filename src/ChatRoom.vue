@@ -14,16 +14,14 @@ import {
   Radio,
   Send,
   Volume2,
-  Users,
   X,
 } from "lucide-vue-next";
-import { current, duration, following, formatTime, time } from "./player";
+import { current, following, formatTime, wholeDuration, wholeSecond } from "./player";
 import { displayTitle } from "./presentation";
 import {
   applyMention,
   filterMentionCandidates,
   findActiveMention,
-  hasMentionForMe,
   insertQuickMention,
   parseMentionSegments,
 } from "../shared/mentions";
@@ -59,12 +57,15 @@ const host = computed(
     props.room.others.find((user) => user.playing) ||
     props.room.others.find((user) => user.title !== null),
 );
-const unattended = computed(() => props.room.others.find(user => user.id === host.value?.id)?.unattended);
+const unattended = computed(() => props.room.others.find((user) => user.id === host.value?.id)?.unattended);
 const playingTitle = computed(() => {
   if (following.value) return current.value ? displayTitle(current.value.title) : "等待房主播放";
   const raw = props.room.others.find((u) => u.id === host.value?.id)?.title;
   return raw ? displayTitle(raw) : raw;
 });
+const followTimeLabel = computed(() =>
+  following.value ? ` · ${formatTime(wholeSecond.value)} / ${formatTime(wholeDuration.value)}` : "",
+);
 function atEnd() {
   const el = log.value;
   return !el || el.scrollHeight - el.clientHeight - el.scrollTop < 40;
@@ -92,12 +93,38 @@ const knownRoomNames = computed(() => {
   }
   return [...set];
 });
+const mentionNamesKey = computed(
+  () => `${myNames.value.join("\0")}\n${knownRoomNames.value.join("\0")}`,
+);
+const joinableHostIds = computed(() => {
+  if (following.value) return new Set<string>();
+  const myId = props.room.me?.id;
+  const set = new Set<string>();
+  for (const user of props.room.others) {
+    if (user.id !== myId && user.title !== null) set.add(user.id);
+  }
+  return set;
+});
+let cachedMentionKey = "";
+let segmentCache = new Map<string, ReturnType<typeof parseMentionSegments>>();
 function messageSegments(text: string) {
-  return parseMentionSegments(text, knownRoomNames.value, myNames.value);
+  const key = mentionNamesKey.value;
+  if (key !== cachedMentionKey) {
+    cachedMentionKey = key;
+    segmentCache = new Map();
+  }
+  let parsed = segmentCache.get(text);
+  if (!parsed) {
+    parsed = parseMentionSegments(text, knownRoomNames.value, myNames.value);
+    if (segmentCache.size >= 300) segmentCache.clear();
+    segmentCache.set(text, parsed);
+  }
+  return parsed;
 }
 function isMentioningMe(message: ChatMessage) {
   if (message.author.id === props.room.me?.id || message.song || message.gift) return false;
-  return Boolean(message.mentionedMe) || hasMentionForMe(message.text, knownRoomNames.value, myNames.value);
+  if (message.mentionedMe) return true;
+  return messageSegments(message.text).some((seg) => seg.isMe);
 }
 const mentionableUsers = computed(() =>
   [...props.room.others.filter((user) => Boolean(user.publicKey))].sort(
@@ -239,11 +266,7 @@ watch(
   },
 );
 function canJoin(id: string) {
-  return (
-    !following.value &&
-    id !== props.room.me?.id &&
-    props.room.others.some((user) => user.id === id && user.title !== null)
-  );
+  return joinableHostIds.value.has(id);
 }
 function onKey(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
@@ -279,45 +302,52 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault();
   props.room.chat();
 }
+const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.trim()));
 </script>
 
 <template>
   <section class="chat-room">
     <header class="chat-heading">
-      <h2>公共聊天室</h2>
-      <span
-        v-if="room.chatReady"
-        class="encrypted"
-        title="聊天正文已加密，发送时在线的成员可读"
-        aria-label="聊天正文已加密"
-      >
-        <LockKeyhole :size="13" />
-      </span>
-      <UiButton
-        variant="icon"
-        size="sm"
-        class="alert-options"
-        :active="settings"
-        :aria-expanded="settings"
-        aria-label="消息提醒设置"
-        :title="room.desktop ? '系统通知已开启' : '消息提醒设置'"
-        @click="
-          settings = !settings;
-          gifting = false;
-        "
-      >
-        <BellRing v-if="room.desktop" :size="17" class="enabled-bell" /><Bell v-else :size="17" />
-      </UiButton>
-      <UiButton
-        variant="ghost"
-        size="sm"
-        class="roster-toggle"
-        aria-label="在线用户与演播厅"
-        @click="$emit('roster')"
-      >
-        <Users :size="16" />{{ room.me ? room.users.length + " 人在线" : room.status }}
-      </UiButton>
+      <div class="chat-heading__title">
+        <h2>公共聊天室</h2>
+        <span
+          v-if="room.chatReady"
+          class="encrypted-pill"
+          title="聊天正文端到端加密，仅发送时在线的成员可读"
+          aria-label="聊天正文已加密"
+        >
+          <LockKeyhole :size="11" />
+          <span>加密</span>
+        </span>
+      </div>
+      <div class="chat-heading__actions">
+        <UiButton
+          variant="icon"
+          size="sm"
+          class="alert-options"
+          :active="settings"
+          :aria-expanded="settings"
+          aria-label="消息提醒设置"
+          :title="room.desktop ? '系统通知已开启' : '消息提醒设置'"
+          @click="
+            settings = !settings;
+            gifting = false;
+          "
+        >
+          <BellRing v-if="room.desktop" :size="16" class="enabled-bell" /><Bell v-else :size="16" />
+        </UiButton>
+        <button
+          type="button"
+          class="roster-pill"
+          aria-label="在线用户与演播厅"
+          @click="$emit('roster')"
+        >
+          <span class="online-dot" :class="{ 'is-live': Boolean(room.me) }" aria-hidden="true"></span>
+          <span>{{ room.me ? `${room.users.length} 人在线` : room.status }}</span>
+        </button>
+      </div>
     </header>
+
     <section v-if="settings" class="alerts-panel">
       <div class="alert-line">
         <strong>消息提醒</strong>
@@ -375,39 +405,61 @@ function onKey(event: KeyboardEvent) {
       </div>
       <div v-if="room.soundOn" class="sound-line">
         <Volume2 :size="15" />
-        <input aria-label="提示音音量" type="range" min="1" max="100" v-model.number="room.soundVolume"
-          :style="{ '--progress': room.soundVolume + '%' }" />
+        <input
+          v-model.number="room.soundVolume"
+          aria-label="提示音音量"
+          type="range"
+          min="1"
+          max="100"
+          :style="{ '--progress': room.soundVolume + '%' }"
+        />
         <span>{{ room.soundVolume }}%</span>
         <UiButton variant="ghost" size="xs" @click="room.previewSound()">试听</UiButton>
       </div>
       <p v-if="room.busy" role="status">正在更新通知设置…</p>
     </section>
-    <div v-if="host" class="listen">
-      <TrackCover v-if="following && current?.source === 'room'" :track="current" class="listen-cover" />
-      <RoomAvatar v-else :avatar="host.avatar" :src="host.avatarUrl" />
-      <div>
-        <strong>{{ following ? "正在跟听 " : "" }}{{ host.name }}{{ unattended ? " · 无人值守" : "" }} <AudioLines :size="15" /></strong>
-        <small class="truncate"
-          >{{ playingTitle
-          }}<template v-if="following">
-            · {{ formatTime(time) }} / {{ formatTime(duration) }}</template
-          ></small
-        >
+
+    <div v-if="host" class="listen" :class="{ 'is-following': Boolean(following) }">
+      <TrackCover
+        v-if="following && current?.source === 'room'"
+        :track="current"
+        class="listen-cover"
+      />
+      <RoomAvatar v-else :avatar="host.avatar" :src="host.avatarUrl" :user="host" />
+      <div class="listen__info">
+        <div class="listen__head">
+          <strong class="truncate">{{ host.name }}</strong>
+          <span class="listen__tag" :class="{ 'is-active': Boolean(following) }">
+            <AudioLines :size="11" />
+            {{ unattended ? "无人值守" : following ? "跟听中" : "演播中" }}
+          </span>
+        </div>
+        <small class="truncate">{{ playingTitle }}{{ followTimeLabel }}</small>
       </div>
-      <UiButton v-if="following && !unattended" variant="primary" size="xs" @click="$emit('pick')">
-        <Music2 :size="14" />点歌
-      </UiButton>
-      <UiButton v-if="following" variant="subtle" size="xs" @click="room.leave()">退出跟听</UiButton>
-      <UiButton v-else variant="subtle" size="xs" @click="room.join(host.id)">加入跟听</UiButton>
-    </div>
-    <div v-else-if="room.me" class="listen">
-      <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" />
-      <div>
-        <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong
-        ><small class="truncate">{{ room.self?.title ? displayTitle(room.self.title) : "播放后可邀请朋友跟听" }}</small>
+      <div class="listen__actions">
+        <UiButton v-if="following && !unattended" variant="primary" size="xs" @click="$emit('pick')">
+          <Music2 :size="13" />点歌
+        </UiButton>
+        <UiButton v-if="following" variant="subtle" size="xs" @click="room.leave()">退出</UiButton>
+        <UiButton v-else variant="subtle" size="xs" @click="room.join(host.id)">加入跟听</UiButton>
       </div>
-      <UiButton variant="subtle" size="xs" @click="$emit('studio')">演播厅</UiButton>
     </div>
+    <div v-else-if="room.me" class="listen is-self">
+      <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" />
+      <div class="listen__info">
+        <div class="listen__head">
+          <strong class="truncate">{{ room.me.name }}</strong>
+          <span class="listen__tag">{{ room.self?.playing ? "共享中" : "我的演播厅" }}</span>
+        </div>
+        <small class="truncate">
+          {{ room.self?.title ? displayTitle(room.self.title) : "播放歌曲后自动共享，邀请朋友同步收听" }}
+        </small>
+      </div>
+      <div class="listen__actions">
+        <UiButton variant="subtle" size="xs" @click="$emit('studio')">演播厅</UiButton>
+      </div>
+    </div>
+
     <div class="chat-content">
       <div
         ref="log"
@@ -418,9 +470,11 @@ function onKey(event: KeyboardEvent) {
         @scroll.passive="updatePosition"
       >
         <div v-if="!room.messages.length" class="empty-chat">
-          <MessagesSquare :size="34" :stroke-width="1.35" />
+          <span class="empty-chat__icon" aria-hidden="true">
+            <MessagesSquare :size="26" :stroke-width="1.5" />
+          </span>
           <strong>{{ room.me ? "还没有消息" : room.status }}</strong>
-          <p v-if="room.me">发条消息，和在线的朋友聊聊音乐</p>
+          <p v-if="room.me">发条消息、送份小礼物，或加入演播厅向房主点歌</p>
           <UiButton
             v-if="room.canNotify && !room.desktop && !room.blocked && !settings"
             variant="subtle"
@@ -432,9 +486,22 @@ function onKey(event: KeyboardEvent) {
             <Bell :size="15" />{{ isMac ? "开启 Mac 系统通知" : "开启系统通知" }}
           </UiButton>
         </div>
+
         <article
           v-for="message in room.messages"
           :key="message.id"
+          v-memo="[
+            message,
+            message.text,
+            message.song?.votes,
+            message.id === newest,
+            message.author.id === room.me?.id,
+            canJoin(message.author.id),
+            message.song ? canJoin(message.song.hostId) : false,
+            message.song ? room.hiddenHosts.has(message.song.hostId) : false,
+            room.chatReady,
+            mentionNamesKey,
+          ]"
           :class="{
             newest: message.id === newest,
             'is-mine': message.author.id === room.me?.id,
@@ -445,39 +512,61 @@ function onKey(event: KeyboardEvent) {
             v-if="canJoin(message.author.id)"
             class="avatar-join"
             :aria-label="'查看 ' + message.author.name + ' 的演播厅'"
-            title="查看演播厅"
+            title="点击切换到该成员的演播厅"
             @click="selectedId = message.author.id"
           >
-            <RoomAvatar :avatar="message.author.avatar" :src="message.author.avatarUrl" /><Headphones :size="14" />
+            <RoomAvatar :avatar="message.author.avatar" :src="message.author.avatarUrl" :user="message.author" size="sm" />
+            <span class="avatar-join__badge" aria-hidden="true"><Headphones :size="10" /></span>
           </button>
-          <RoomAvatar v-else :avatar="message.author.avatar" :src="message.author.avatarUrl" />
-          <div class="msg-col" :class="{ request: message.song }">
-            <header>
-              <strong v-if="message.author.id === room.me?.id" class="mine">{{
-                message.author.name
-              }}</strong>
-              <button
-                v-else
-                type="button"
-                class="author-mention-btn"
-                :title="'点击 @' + (room.others.find((u) => u.id === message.author.id)?.name || message.author.name)"
-                @click="quickMentionAuthor(message.author.id, message.author.name)"
-              >
-                {{ message.author.name }}
-              </button>
-              <ListeningLevel :level="message.author.level" />
-              <span v-if="isMentioningMe(message)" class="mention-me-badge">@你</span>
-              <time>{{ clock.format(message.at) }}</time>
+          <RoomAvatar
+            v-else
+            :avatar="message.author.avatar"
+            :src="message.author.avatarUrl"
+            :user="message.author"
+            size="sm"
+            class="msg-avatar"
+          />
+
+          <div class="msg-col" :class="{ request: message.song, gift: message.gift }">
+            <header class="msg-head">
+              <template v-if="message.author.id === room.me?.id">
+                <time>{{ clock.format(message.at) }}</time>
+                <ListeningLevel :level="message.author.level" :show-title="false" />
+                <strong class="mine truncate">{{ message.author.name }}</strong>
+              </template>
+              <template v-else>
+                <button
+                  type="button"
+                  class="author-mention-btn truncate"
+                  :title="'点击 @' + (room.others.find((u) => u.id === message.author.id)?.name || message.author.name)"
+                  @click="quickMentionAuthor(message.author.id, message.author.name)"
+                >
+                  {{ message.author.name }}
+                </button>
+                <ListeningLevel :level="message.author.level" />
+                <span v-if="isMentioningMe(message)" class="mention-me-badge">@你</span>
+                <time>{{ clock.format(message.at) }}</time>
+              </template>
             </header>
-            <SongRequestCard v-if="message.song" :id="message.id" :song="message.song"
-              :recipient="message.song.hostId === room.me?.id" :connected="room.chatReady"
+
+            <SongRequestCard
+              v-if="message.song"
+              :id="message.id"
+              :song="message.song"
+              :recipient="message.song.hostId === room.me?.id"
+              :connected="room.chatReady"
               :concealed="room.hiddenHosts.has(message.song.hostId) || !message.song.title"
-              :joinable="canJoin(message.song.hostId)" @join="room.join(message.song.hostId)"
-              @vote="room.vote(message.id, $event)" @play="room.playSong(message)" />
-            <p v-else-if="message.gift" class="msg-bubble gift-line">
-              <img :src="'/gifts/' + message.gift.kind + '.png'" alt="" width="34" height="34" />
-              <span>{{ message.text }}</span>
-            </p>
+              :joinable="canJoin(message.song.hostId)"
+              @join="room.join(message.song.hostId)"
+              @vote="room.vote(message.id, $event)"
+              @play="room.playSong(message)"
+            />
+            <div v-else-if="message.gift" class="gift-card">
+              <span class="gift-card__icon" aria-hidden="true">
+                <img :src="'/gifts/' + message.gift.kind + '.png'" alt="" width="34" height="34" />
+              </span>
+              <span class="gift-card__text">{{ message.text }}</span>
+            </div>
             <p v-else class="msg-bubble"><template
               v-for="(seg, sIdx) in messageSegments(message.text)"
               :key="sIdx"
@@ -491,6 +580,7 @@ function onKey(event: KeyboardEvent) {
           </div>
         </article>
       </div>
+
       <UiButton
         v-if="missed"
         pill
@@ -503,6 +593,7 @@ function onKey(event: KeyboardEvent) {
           missedMentions > 0 ? `有人 @ 你 · ${missed} 条新消息` : `${missed} 条新消息`
         }}
       </UiButton>
+
       <section
         v-if="showMentionPicker"
         class="mention-picker"
@@ -536,7 +627,7 @@ function onKey(event: KeyboardEvent) {
             @mouseenter="mentionIndex = idx"
             @click="chooseMention(user)"
           >
-            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" size="sm" />
+            <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="sm" />
             <span class="mention-option__main">
               <strong class="truncate">{{ user.name }}</strong>
               <ListeningLevel :level="user.level" />
@@ -553,51 +644,20 @@ function onKey(event: KeyboardEvent) {
           {{ mentionableUsers.length ? `未找到匹配「@${activeMention?.query}」的在线成员` : "暂无其他在线成员" }}
         </p>
       </section>
+
       <GiftTray v-if="gifting" :room="room" @close="gifting = false" />
     </div>
+
     <form class="composer" @submit.prevent="room.chat()">
-      <UiButton
-        v-if="host && !following"
-        variant="icon"
-        size="md"
-        aria-label="我的演播厅"
-        title="我的演播厅"
-        @click="$emit('studio')"
-      >
-        <Radio :size="18" />
-      </UiButton>
-      <UiButton
-        variant="icon"
-        size="md"
-        class="gift-toggle"
-        aria-label="送礼物"
-        title="送礼物"
-        :active="gifting"
-        :aria-expanded="gifting"
-        @click="
-          gifting = !gifting;
-          settings = false;
-        "
-      >
-        <Gift :size="18" />
-      </UiButton>
-      <UiButton
-        variant="icon"
-        size="md"
-        class="mention-toggle"
-        aria-label="提及在线成员"
-        title="@ 在线成员"
-        :active="showMentionPicker"
-        :aria-expanded="showMentionPicker"
-        :disabled="!room.chatReady"
-        @pointerdown.prevent
-        @click="toggleMentionButton"
-      >
-        <AtSign :size="17" />
-      </UiButton>
       <textarea
         ref="composerInput"
         v-model="room.draft"
+        maxlength="500"
+        rows="1"
+        autocomplete="off"
+        aria-label="聊天消息"
+        :placeholder="room.chatReady ? '聊点音乐… 输入 @ 可提及成员' : room.status"
+        :disabled="!room.chatReady"
         @focus="
           gifting = false;
           syncCaret();
@@ -606,26 +666,80 @@ function onKey(event: KeyboardEvent) {
         @click="syncCaret"
         @keyup="syncCaret"
         @select="syncCaret"
-        maxlength="500"
-        rows="1"
-        autocomplete="off"
-        aria-label="聊天消息"
-        :placeholder="room.chatReady ? '说点什么… 输入 @ 提及成员' : room.status"
-        :disabled="!room.chatReady"
         @keydown="onKey"
       />
-      <!-- Keep the composer in place while the mobile keyboard is open. -->
-      <UiButton
-        type="submit"
-        variant="icon"
-        size="md"
-        class="send-button"
-        @pointerdown.prevent
-        :disabled="!room.chatReady || !room.draft.trim()"
-        aria-label="发送消息"
-      >
-        <Send :size="18" fill="currentColor" />
-      </UiButton>
+      <div class="composer__toolbar">
+        <div class="composer__tools">
+          <button
+            type="button"
+            class="tool-btn"
+            :class="{ 'is-active': showMentionPicker }"
+            aria-label="提及在线成员"
+            title="@ 在线成员"
+            :aria-expanded="showMentionPicker"
+            :disabled="!room.chatReady"
+            @pointerdown.prevent
+            @click="toggleMentionButton"
+          >
+            <AtSign :size="15" />
+          </button>
+          <button
+            type="button"
+            class="tool-btn tool-btn--gift"
+            :class="{ 'is-active': gifting }"
+            aria-label="送礼物"
+            title="赠送互动礼物"
+            :aria-expanded="gifting"
+            @click="
+              gifting = !gifting;
+              settings = false;
+            "
+          >
+            <Gift :size="15" />
+            <span>礼物</span>
+          </button>
+          <button
+            v-if="host && !following"
+            type="button"
+            class="tool-btn"
+            aria-label="我的演播厅"
+            title="打开我的演播厅"
+            @click="$emit('studio')"
+          >
+            <Radio :size="15" />
+            <span>演播厅</span>
+          </button>
+          <button
+            v-else-if="following && !unattended"
+            type="button"
+            class="tool-btn"
+            aria-label="搜索歌曲点歌"
+            title="给当前房主点歌"
+            @click="$emit('pick')"
+          >
+            <Music2 :size="15" />
+            <span>点歌</span>
+          </button>
+        </div>
+
+        <div class="composer__submit">
+          <small v-if="room.draft.length >= 420" class="char-counter">
+            {{ room.draft.length }}/500
+          </small>
+          <!-- Keep the composer in place while the mobile keyboard is open. -->
+          <button
+            type="submit"
+            class="send-pill"
+            :class="{ 'is-ready': canSend }"
+            :disabled="!canSend"
+            aria-label="发送消息"
+            @pointerdown.prevent
+          >
+            <Send :size="14" />
+            <span>发送</span>
+          </button>
+        </div>
+      </div>
     </form>
   </section>
 </template>
@@ -639,184 +753,457 @@ function onKey(event: KeyboardEvent) {
   min-height: 0;
   position: relative;
 }
-.chat-heading,
-.listen,
-.composer,
-article,
-article header {
+
+.chat-heading {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  flex: none;
 }
-.chat-heading {
-  padding: 8px 18px;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-h2 {
-  font-size: 16px;
-}
-.encrypted {
-  color: #afdbbe;
+
+.chat-heading__title {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
-.alert-options { margin-left: auto; }
-.alert-options[aria-expanded="true"] { color: var(--highlight); }
+
+h2 {
+  font-size: 14.5px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  color: #f5f4f0;
+  white-space: nowrap;
+}
+
+.encrypted-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 560;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  white-space: nowrap;
+}
+
+.chat-heading__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.alert-options[aria-expanded="true"],
+.enabled-bell {
+  color: var(--highlight);
+}
+
+.roster-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  color: #e2e4ec;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.roster-pill:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.online-dot.is-live {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+}
+
 .alerts-panel {
-  margin: 0 14px 12px;
-  padding: 12px 14px;
-  background: #23252a;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  font-size: 13px;
+  margin: 8px 12px 4px;
+  padding: 12px 13px;
+  background: #1b1e27;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 13px;
+  font-size: 12.5px;
   max-height: 45%;
   overflow-y: auto;
   flex: none;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
 }
-.alerts-panel p { font-size: 12px; color: #c6c6c5; line-height: 1.6; margin-top: 5px; }
-.enabled-bell { color: var(--highlight); }
-.alert-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.push-line { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.sound-line { display: flex; align-items: center; gap: 9px; margin-top: 6px; color: #d4cfcb; }
-.sound-line input { flex: 1; min-width: 45px; }
-.sound-line span { font-size: 12px; text-align: right; width: 36px; font-variant-numeric: tabular-nums; }
-.tests { margin-top: 6px; flex-wrap: wrap; }
-.roster-toggle {
-  min-height: 40px;
+
+.alerts-panel p {
+  font-size: 11.5px;
+  color: #b7bcc8;
+  line-height: 1.6;
+  margin-top: 5px;
 }
+
+.alert-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.push-line {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.sound-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 6px;
+  color: #d4cfcb;
+}
+
+.sound-line input {
+  flex: 1;
+  min-width: 45px;
+}
+
+.sound-line span {
+  font-size: 12px;
+  text-align: right;
+  width: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tests {
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+/* Broadcast / Listen Together Strip */
 .listen {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  margin: 2px 14px 12px;
-  padding: 11px 13px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(242, 87, 73, 0.12) 0%, rgba(255, 255, 255, 0.035) 100%);
-  border: 1px solid rgba(242, 87, 73, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  margin: 9px 12px 4px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.036);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex: none;
 }
-.listen > div {
+
+.listen.is-following {
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(242, 87, 73, 0.16) 0%, transparent 65%),
+    rgba(255, 255, 255, 0.042);
+  border-color: rgba(242, 87, 73, 0.28);
+}
+
+.listen .listen-cover {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+}
+
+.listen__info {
   min-width: 0;
   flex: 1;
-  display: grid;
-  gap: 4px;
-}
-.listen strong {
-  overflow-wrap: anywhere;
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.listen__head {
+  display: flex;
   align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.listen__head strong {
   font-size: 13px;
+  font-weight: 620;
+  color: #f4f3ef;
 }
-.listen strong svg,
-.mine,
-.send-button {
-  color: var(--highlight);
+
+.listen__tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #b7becb;
+  background: rgba(255, 255, 255, 0.065);
 }
-.listen small {
-  color: var(--muted);
-  font-size: 12px;
+
+.listen__tag.is-active {
+  color: #ffd6cc;
+  background: rgba(242, 87, 73, 0.22);
 }
+
+.listen__info small {
+  color: #969dab;
+  font-size: 11.5px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.listen__actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* Message Stream */
 .chat-log {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 14px 18px;
+  padding: 6px 12px 18px;
 }
+
 .empty-chat {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  padding: 0 18px;
   color: var(--muted);
   text-align: center;
-  font-size: 13px;
-  gap: 9px;
+  font-size: 12.5px;
+  gap: 8px;
 }
-.enable-system { margin-top: 6px; gap: 6px; border-color: #75463d; color: var(--highlight); background: #352822; }
+
+.empty-chat__icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  color: #cfd3de;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 4px;
+}
+
 .empty-chat strong {
-  font-size: 16px;
-  color: var(--metal);
-  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 620;
+  color: #e6e7ec;
 }
+
+.enable-system {
+  margin-top: 6px;
+  gap: 6px;
+}
+
 article {
-  gap: 10px;
+  display: flex;
   align-items: flex-start;
-  padding-top: 16px;
+  gap: 9px;
+  padding-top: 14px;
 }
+
 article.is-mine {
   flex-direction: row-reverse;
 }
-article.newest .msg-bubble {
-  animation: incoming-bubble 1.4s var(--ease-out);
+
+.msg-avatar,
+.avatar-join {
+  margin-top: 2px;
 }
+
+.avatar-join {
+  position: relative;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  flex-shrink: 0;
+}
+
+.avatar-join:hover:not(:disabled) {
+  background: transparent;
+  transform: scale(1.05);
+}
+
+.avatar-join__badge {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #e25345;
+  border: 1.5px solid #12141a;
+}
+
+.msg-col {
+  min-width: 0;
+  max-width: calc(100% - 38px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+article.is-mine .msg-col {
+  align-items: flex-end;
+}
+
+.msg-col.request {
+  width: min(100%, 306px);
+  max-width: calc(100% - 38px);
+  align-items: stretch;
+}
+
+article.is-mine .msg-col.request .msg-head {
+  justify-content: flex-end;
+}
+
+.msg-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 0 2px;
+}
+
+article.is-mine .msg-head {
+  justify-content: flex-end;
+}
+
+.mine {
+  max-width: 120px;
+  font-weight: 600;
+  color: var(--highlight);
+}
+
+.author-mention-btn {
+  max-width: 132px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d6dae4;
+  font-size: 11.5px;
+  font-weight: 610;
+  line-height: 1.3;
+}
+
+.author-mention-btn:hover {
+  background: transparent;
+  color: var(--highlight);
+}
+
+time {
+  color: #7e8594;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-bubble {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.56;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 5px 15px 15px 15px;
+  background: rgba(255, 255, 255, 0.056);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  color: #f1f0ec;
+}
+
+article.is-mine .msg-bubble {
+  border-radius: 15px 5px 15px 15px;
+  background: linear-gradient(145deg, rgba(242, 87, 73, 0.3) 0%, rgba(214, 65, 53, 0.19) 100%);
+  border-color: rgba(255, 134, 120, 0.34);
+  color: #fffaf9;
+}
+
+article.mentions-me .msg-bubble {
+  background: linear-gradient(140deg, rgba(242, 87, 73, 0.16) 0%, rgba(245, 158, 11, 0.09) 100%);
+  border-color: rgba(251, 146, 60, 0.44);
+}
+
+article.newest .msg-bubble,
+article.newest .gift-card {
+  animation: incoming-bubble 1.2s var(--ease-out);
+}
+
 @keyframes incoming-bubble {
   0% {
-    box-shadow: 0 0 0 2px rgba(242, 87, 73, 0.45);
+    box-shadow: 0 0 0 2px rgba(242, 87, 73, 0.42);
   }
   100% {
     box-shadow: none;
   }
 }
-.msg-col {
-  min-width: 0;
-  max-width: 82%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-article.is-mine .msg-col {
-  align-items: flex-end;
-}
-.msg-col.request {
-  flex: 1;
-  max-width: 88%;
-  align-items: stretch;
-}
-article header {
-  overflow-wrap: anywhere;
-  gap: 7px;
-  font-size: 11.5px;
-  color: var(--muted);
-  padding: 0 4px;
-}
-article.is-mine header {
-  flex-direction: row-reverse;
-}
-.msg-bubble {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  font-size: 13.5px;
-  line-height: 1.58;
+
+/* Celebratory Gift Card */
+.gift-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   margin-top: 5px;
-  padding: 9px 13px;
-  border-radius: 4px 15px 15px 15px;
+  padding: 7px 12px 7px 8px;
+  border-radius: 13px;
+  background:
+    radial-gradient(110% 120% at 0% 0%, rgba(251, 191, 36, 0.18) 0%, transparent 65%),
+    rgba(255, 255, 255, 0.048);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  color: #fde6b8;
+}
+
+.gift-card__icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  color: #f1f0ec;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
-article.is-mine .msg-bubble {
-  border-radius: 15px 4px 15px 15px;
-  background: linear-gradient(135deg, rgba(242, 87, 73, 0.28) 0%, rgba(242, 87, 73, 0.16) 100%);
-  border-color: rgba(242, 87, 73, 0.34);
-  color: #fff9f8;
+
+.gift-card__icon img {
+  display: block;
+  object-fit: contain;
 }
-article.mentions-me .msg-bubble {
-  background: linear-gradient(135deg, rgba(242, 87, 73, 0.15) 0%, rgba(245, 158, 11, 0.08) 100%);
-  border-color: rgba(251, 146, 60, 0.44);
-  box-shadow: 0 4px 16px rgba(242, 87, 73, 0.12);
+
+.gift-card__text {
+  font-size: 12.5px;
+  font-weight: 580;
+  line-height: 1.4;
 }
-.author-mention-btn {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #d6d9e0;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.author-mention-btn:hover {
-  background: transparent;
-  color: var(--highlight);
-}
+
 .mention-me-badge {
   display: inline-flex;
   align-items: center;
@@ -827,6 +1214,7 @@ article.mentions-me .msg-bubble {
   color: #fff5e6;
   background: linear-gradient(135deg, #f25749 0%, #f59e0b 100%);
 }
+
 .mention-chip {
   display: inline;
   padding: 1px 5px;
@@ -836,51 +1224,33 @@ article.mentions-me .msg-bubble {
   color: #ffa292;
   background: rgba(242, 87, 73, 0.16);
 }
+
 .mention-chip.is-clickable {
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
+
 .mention-chip.is-clickable:hover {
   background: rgba(242, 87, 73, 0.26);
   color: #ffc5ba;
 }
+
 article.is-mine .mention-chip {
   color: #ffe8c7;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.16);
 }
+
 article.is-mine .mention-chip.is-clickable:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.25);
   color: #fff;
 }
+
 .mention-chip.is-me {
   color: #fff3de;
   background: linear-gradient(135deg, rgba(242, 87, 73, 0.42), rgba(245, 158, 11, 0.34));
   box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.38);
 }
-time,
-small {
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.avatar-join {
-  position: relative;
-  border-radius: 50%;
-  background: transparent;
-  padding: 0;
-  border: 0;
-}
-.avatar-join:hover:not(:disabled) {
-  background: transparent;
-  transform: scale(1.05);
-}
-.avatar-join > svg {
-  position: absolute;
-  bottom: -2px;
-  right: -3px;
-  color: #ff9585;
-  background: var(--bg);
-}
+
 .missed {
   position: absolute;
   bottom: 10px;
@@ -888,22 +1258,23 @@ small {
   color: var(--highlight);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
 }
+
 .missed.has-mention {
   color: #fff7ed;
   background: linear-gradient(135deg, #f25749 0%, #ea580c 100%);
   border-color: rgba(253, 186, 116, 0.45);
 }
+
 .mention-picker {
   position: absolute;
   left: 10px;
   right: 10px;
-  bottom: 2px;
+  bottom: 4px;
   z-index: 3;
   display: flex;
   flex-direction: column;
-  max-height: min(256px, calc(100% - 8px));
-  background: rgba(20, 23, 31, 0.96);
-  backdrop-filter: blur(24px) saturate(155%);
+  max-height: min(252px, calc(100% - 8px));
+  background: rgba(20, 23, 31, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.115);
   border-radius: 14px;
   box-shadow:
@@ -912,12 +1283,14 @@ small {
   overflow: hidden;
   animation: mention-pop 150ms var(--ease-out);
 }
+
 @keyframes mention-pop {
   from {
     opacity: 0;
     transform: translateY(6px) scale(0.98);
   }
 }
+
 .mention-picker__head {
   display: flex;
   align-items: center;
@@ -928,14 +1301,17 @@ small {
   font-weight: 600;
   color: var(--metal);
 }
+
 .mention-picker__head > span {
   margin-right: auto;
 }
+
 .mention-picker__hint {
   font-size: 10.5px;
   font-weight: 450;
   color: var(--muted);
 }
+
 .mention-picker__list {
   display: flex;
   flex-direction: column;
@@ -944,6 +1320,7 @@ small {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
 .mention-option {
   display: flex;
   align-items: center;
@@ -960,11 +1337,13 @@ small {
     background-color 120ms var(--ease-out),
     border-color 120ms var(--ease-out);
 }
+
 .mention-option:hover,
 .mention-option.is-active {
   background: rgba(242, 87, 73, 0.14);
   border-color: rgba(242, 87, 73, 0.3);
 }
+
 .mention-option__main {
   flex: 1;
   min-width: 0;
@@ -972,11 +1351,13 @@ small {
   align-items: center;
   gap: 6px;
 }
+
 .mention-option__main strong {
   font-size: 13px;
   font-weight: 580;
   color: #f4f3ef;
 }
+
 .mention-option__status {
   flex: none;
   display: inline-flex;
@@ -987,42 +1368,53 @@ small {
   font-size: 10.5px;
   font-weight: 580;
 }
+
 .mention-option__status.is-playing {
   color: #a7f3d0;
   background: rgba(16, 185, 129, 0.14);
   border: 1px solid rgba(52, 211, 153, 0.25);
 }
+
 .mention-option__status.is-following {
   color: #ffd5c8;
   background: rgba(242, 87, 73, 0.18);
   border: 1px solid rgba(242, 87, 73, 0.32);
 }
+
 .mention-picker__empty {
   padding: 14px 12px;
   text-align: center;
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Breathable 2-Row Composer Dock */
 .composer {
-  margin: 10px 14px 14px;
-  padding: 3px 5px;
-  background: rgba(255, 255, 255, 0.048);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 12px 12px;
+  padding: 8px 10px 7px;
+  background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.095);
-  border-radius: 14px;
+  border-radius: 15px;
+  flex: none;
   transition:
     border-color 150ms var(--ease-out),
     box-shadow 150ms var(--ease-out),
     background-color 150ms var(--ease-out);
 }
+
 .composer:focus-within {
-  border-color: rgba(242, 87, 73, 0.65);
-  background: rgba(255, 255, 255, 0.075);
-  box-shadow: 0 0 0 3px rgba(242, 87, 73, 0.15);
+  border-color: rgba(242, 87, 73, 0.58);
+  background: rgba(255, 255, 255, 0.068);
+  box-shadow: 0 0 0 3px rgba(242, 87, 73, 0.13);
 }
+
 .composer textarea,
 .composer textarea:hover,
 .composer textarea:focus-visible {
-  flex: 1;
+  width: 100%;
   background: transparent !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -1030,16 +1422,106 @@ small {
   box-shadow: none !important;
   resize: none;
   min-width: 0;
-  min-height: 40px;
-  max-height: 100px;
+  min-height: 24px;
+  max-height: 96px;
   field-sizing: content;
-  padding: 9px 8px;
-  line-height: 22px;
+  padding: 2px 2px 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #f4f3ef;
 }
-.gift-line { display: flex; gap: 7px; align-items: center; color: #ffe2ad; }
-.listen .listen-cover { width: 36px; }
-.gift-toggle { color: var(--highlight); }
-.mention-toggle { color: #d6dae2; }
+
+.composer__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composer__tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: #bec4d2;
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: #f5f4f0;
+}
+
+.tool-btn.is-active {
+  color: #ffd5cb;
+  background: rgba(242, 87, 73, 0.18);
+  border-color: rgba(242, 87, 73, 0.36);
+}
+
+.tool-btn--gift svg {
+  color: var(--highlight);
+}
+
+.composer__submit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.char-counter {
+  font-size: 10.5px;
+  color: #8f96a6;
+  font-variant-numeric: tabular-nums;
+}
+
+.send-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+  color: #8f96a6;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.send-pill.is-ready {
+  background: var(--accent);
+  border-color: rgba(255, 148, 134, 0.45);
+  color: #18110f;
+  box-shadow:
+    0 4px 12px rgba(242, 87, 73, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.send-pill.is-ready:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.send-pill:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
 @media (max-width: 760px) {
   .mention-picker__hint {
     display: none;
@@ -1048,14 +1530,27 @@ small {
     max-height: min(196px, calc(100% - 6px));
   }
   .composer {
-    margin-bottom: 10px;
+    margin: 6px 10px 10px;
+    padding: 8px 10px;
   }
   .composer textarea {
     font-size: 16px;
   }
-  .listen { gap: 8px; margin-inline: 12px; padding: 10px 11px; }
-  .listen button {
-    min-height: 40px;
+  .tool-btn {
+    height: 32px;
+    min-width: 32px;
+  }
+  .send-pill {
+    height: 32px;
+    padding: 0 14px;
+  }
+  .listen {
+    gap: 8px;
+    margin-inline: 10px;
+    padding: 9px 10px;
+  }
+  .msg-col.request {
+    width: min(100%, 312px);
   }
 }
 </style>

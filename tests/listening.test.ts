@@ -18,12 +18,6 @@ import {
   nextListeningTitle,
   tierNames,
 } from "../shared/listening.js";
-import {
-  expFloats,
-  resetExpTracker,
-  trackContinuousExp,
-  triggerInteractiveExp,
-} from "../src/exp-float.js";
 
 test("每满 3600 EXP 升一级，覆盖 30 大阶位与 150 个不重样递增称号", () => {
   assert.equal(maxTier, 30);
@@ -130,40 +124,4 @@ test("演播厅人数共振倍率计算与高倍率播放经验结算", () => {
   // 3 秒真实播放 @ 3.5× = 3000 在线 + 7500 共鸣加成 = 10500 ms
   meter("song-1", true, 3, 3000, 3.5);
   assert.equal(resonanceAccount.listenedMs, 10500);
-});
-
-test("头像伤害数值飘字队列支持普攻/双倍/共鸣暴击/联动奖励与去重防双弹", () => {
-  expFloats.value = [];
-  resetExpTracker(10_000);
-
-  // 在线 1× 普攻跳字
-  trackContinuousExp(13_000, 1);
-  assert.equal(expFloats.value.at(-1)?.text, "+3");
-  assert.equal(expFloats.value.at(-1)?.tier, "tick");
-
-  // 听歌 2× 闪电跳字
-  trackContinuousExp(19_000, 2);
-  assert.equal(expFloats.value.at(-1)?.text, "⚡+6");
-  assert.equal(expFloats.value.at(-1)?.tier, "double");
-
-  // 演播厅 3.5× 烈焰共鸣跳字
-  trackContinuousExp(29_000, 3.5);
-  assert.equal(expFloats.value.at(-1)?.text, "🔥+10");
-  assert.equal(expFloats.value.at(-1)?.subtext, "3.5×");
-  assert.equal(expFloats.value.at(-1)?.tier, "resonance");
-
-  // 联动暴击飘字（点歌被采纳 +40 EXP），紧接着收到相同 totalMs 的心跳不会重复弹 +40
-  triggerInteractiveExp(40, "点歌被采纳", "crit", 69_000);
-  const countAfterCrit = expFloats.value.length;
-  assert.equal(expFloats.value.at(-1)?.text, "✦ +40");
-  assert.equal(expFloats.value.at(-1)?.subtext, "点歌被采纳");
-  assert.equal(expFloats.value.at(-1)?.tier, "crit");
-
-  trackContinuousExp(69_000, 3.5);
-  assert.equal(expFloats.value.length, countAfterCrit);
-
-  // 升级横幅飘字
-  triggerInteractiveExp(0, "升级 Lv.2 · 听歌萌新", "levelup", 69_000);
-  assert.equal(expFloats.value.at(-1)?.text, "LEVEL UP!");
-  assert.equal(expFloats.value.at(-1)?.tier, "levelup");
 });

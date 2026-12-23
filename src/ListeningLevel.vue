@@ -436,28 +436,10 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -120%;
-  width: 75%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.24), transparent);
+  left: 16%;
+  width: 44%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
   transform: skewX(-22deg);
   pointer-events: none;
-  animation: badge-sheen 4.8s ease-in-out infinite;
-}
-
-@keyframes badge-sheen {
-  0%,
-  65% {
-    left: -120%;
-  }
-  100% {
-    left: 160%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .has-sheen::after {
-    animation: none;
-    display: none;
-  }
 }
 </style>

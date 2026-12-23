@@ -5,7 +5,8 @@ import { hasMentionForMe } from "../shared/mentions";
 import { findGift, type GiftId } from "../shared/gifts";
 import { studioArtwork } from "../shared/room-artwork";
 import { audio, broadcastSource, current, currentIndex, following, lyric, lyricOffset, duration, loading,
-  playTrack, playing, playbackSnapshot, restorePlayback, receiveBroadcast, receiveClock, leaveRoom, stop } from "./player";
+  playTrack, playing, playbackSnapshot, restorePlayback, receiveBroadcast, receiveClock, roomTrack, leaveRoom, stop } from "./player";
+import { bindAvatarRoomContext } from "./avatar-inspector";
 import { clearReload, readReload, saveReload } from "./reload";
 import { createChatKeys } from "./chat-crypto";
 import { library, notify } from "./store";
@@ -16,7 +17,7 @@ import type { Track } from "./types";
 import { sheetSources, sourceDefinitions } from "../shared/sources";
 import { useStudio } from "./studio";
 import { sharedFileSource } from "../shared/playlists";
-import { resetExpTracker, trackContinuousExp, triggerInteractiveExp } from "./exp-float";
+import { giftAnimationEnabled } from "./exp-float";
 
 export function useRoom<View>(openChat: () => void, view: { save: () => View; restore: (state: View) => void }) {
   const alerts = useRoomAlerts(openChat);
@@ -24,7 +25,6 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   const nickname = ref("");
   const listenedMs = ref(0);
   const expMultiplier = ref(1);
-  let expInitialized = false;
   const playlistRevision = ref(0);
   const users = shallowRef<Listener[]>([]);
   const messages = ref<ChatMessage[]>([]);
@@ -66,14 +66,19 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     if (author.id === me.value?.id) combo.value = event;
     if (prior >= 0) {
       messages.value[prior] = message;
-      const i = giftQueue.value.findIndex(m => m.id === id);
-      if (i >= 0) giftQueue.value[i] = event;
+      if (giftAnimationEnabled.value) {
+        const i = giftQueue.value.findIndex(m => m.id === id);
+        if (i >= 0) giftQueue.value[i] = event;
+      }
       return;
     }
     messages.value = [...messages.value, message].slice(-historyLimit);
-    if (giftQueue.value.length < historyLimit) giftQueue.value.push(event);
+    if (giftAnimationEnabled.value && giftQueue.value.length < historyLimit) giftQueue.value.push(event);
     if (author.id !== me.value?.id) alerts.incoming(message);
   }
+  watch(giftAnimationEnabled, (enabled) => {
+    if (!enabled) giftQueue.value = [];
+  });
   function sealGroup(text: string) {
     const sender = keys!;
     return Object.fromEntries(users.value.filter(user => user.publicKey)
@@ -191,8 +196,8 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   function isActivelyListening() {
     return !buffering && !audio.paused && !audio.ended && !audio.seeking && !audio.muted && audio.volume > 0;
   }
-  function reportListening(active: boolean, position = audio.currentTime, forceHeartbeat = false) {
-    if (!me.value || (!active && !measuring && !forceHeartbeat)) return;
+  function reportListening(active: boolean, position = audio.currentTime) {
+    if (!me.value || (!active && !measuring)) return;
     measuring = active;
     send({ type: "listening", active, position: active ? position : 0 });
   }
@@ -203,7 +208,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   function onPlaying() { buffering = false; tick(); measure(); }
   // The seeking event already exposes the destination, not the last played position.
   function onSeek() { reportListening(false, 0); }
-  function pulseRoom() { tick(); reportListening(isActivelyListening(), audio.currentTime, true); }
+  function pulseRoom() { tick(); measure(); }
   function clock() {
     return { position: audio.currentTime || 0, playing: playing.value && !buffering && !audio.paused && !audio.ended };
   }
@@ -246,7 +251,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   watch([broadcastSource, current, lyric, lyricOffset, hideTitle, hideLyrics,
     studio.independent, studio.unattended, studio.plan, () => !broadcastSource.value && loading.value,
     () => studio.independent.value && !following.value ? duration.value : 0,
-    () => hideTitle.value ? null : library.queue.map((track) => track.title)], publish);
+    () => hideTitle.value ? "" : library.queue.map((track) => track.title).join("\0")], publish);
   watch(playing, (active) => { if (!active) tick(); });
   watch(broadcastSource, source => { if (source) measure(); });
 
@@ -331,7 +336,6 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   function receive(event: RoomEvent) {
     switch (event.type) {
       case "welcome":
-        expInitialized = false;
         playlistRevision.value++;
         me.value = event.me;
         keys = createChatKeys();
@@ -344,14 +348,10 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
       case "online": {
         users.value = event.users;
         nickname.value = event.nickname;
-        if (typeof event.multiplier === "number") expMultiplier.value = event.multiplier;
-        if (!expInitialized) {
-          expInitialized = true;
-          resetExpTracker(event.listenedMs);
-        } else {
-          trackContinuousExp(event.listenedMs, expMultiplier.value);
+        if (typeof event.multiplier === "number" && expMultiplier.value !== event.multiplier) {
+          expMultiplier.value = event.multiplier;
         }
-        listenedMs.value = event.listenedMs;
+        if (listenedMs.value !== event.listenedMs) listenedMs.value = event.listenedMs;
         const mine = self.value;
         if (
           me.value &&
@@ -377,13 +377,13 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         break;
       }
       case "listening":
-        if (typeof event.multiplier === "number") expMultiplier.value = event.multiplier;
-        trackContinuousExp(event.ms, expMultiplier.value);
-        listenedMs.value = event.ms;
+        if (typeof event.multiplier === "number" && expMultiplier.value !== event.multiplier) {
+          expMultiplier.value = event.multiplier;
+        }
+        if (listenedMs.value !== event.ms) listenedMs.value = event.ms;
         break;
       case "exp-gain":
-        triggerInteractiveExp(event.amount, event.reason, event.kind, event.ms);
-        listenedMs.value = Math.max(listenedMs.value, event.ms);
+        if (event.ms > listenedMs.value) listenedMs.value = event.ms;
         break;
       case "playlists-changed": playlistRevision.value++; break;
       case "studio-clock":
@@ -520,6 +520,16 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     socket = null;
     reset();
   }
+  const unbindAvatarContext = bindAvatarRoomContext(() => ({
+    me: me.value,
+    users: users.value,
+    listenedMs: listenedMs.value,
+    expMultiplier: expMultiplier.value,
+    currentTrack: current.value,
+    playing: playing.value,
+    following: following.value,
+    roomTrack: roomTrack.value,
+  }));
   onMounted(() => {
     connect();
     pulse = window.setInterval(pulseRoom, 3000);
@@ -540,6 +550,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     audio.removeEventListener("playing", onPlaying);
     window.removeEventListener("pagehide", suspend);
     window.removeEventListener("pageshow", connect);
+    unbindAvatarContext();
     disconnect();
   });
   return reactive({ me, nickname, listenedMs, expMultiplier, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,

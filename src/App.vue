@@ -76,7 +76,9 @@ import { sourceIds, sourceDefinitions, sheetSources, needsMatch } from "../share
 import { matchedStream } from "./stream-quality";
 import ChatRoom from "./ChatRoom.vue";
 import RoomAvatar from "./RoomAvatar.vue";
-import AvatarExpFloat from "./AvatarExpFloat.vue";
+import AvatarInspector from "./AvatarInspector.vue";
+import { openAvatarLightbox } from "./avatar-inspector";
+import { giftAnimationEnabled } from "./exp-float";
 import ListeningLevel from "./ListeningLevel.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
 import SharePlaylist from "./SharePlaylist.vue";
@@ -941,6 +943,10 @@ const mobile = ref(phone.matches);
 const chatHeight = ref<number>();
 const composerFocused = ref(false);
 function syncComposerFocus() {
+  if (!mobile.value) {
+    if (composerFocused.value) composerFocused.value = false;
+    return;
+  }
   requestAnimationFrame(() => {
     composerFocused.value = Boolean(document.activeElement?.closest?.(".composer textarea"));
   });
@@ -2049,9 +2055,7 @@ watch(playbackError, (value) => {
           title="点击前往个人设置与头像管理"
           @click="navigate('settings')"
         >
-          <AvatarExpFloat>
-            <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" size="md" />
-          </AvatarExpFloat>
+          <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="md" />
           <span class="profile-card__body">
             <span class="profile-card__top">
               <strong class="truncate">{{ room.me.name }}</strong>
@@ -2468,9 +2472,7 @@ watch(playbackError, (value) => {
                 title="点击上传本地自定义头像"
                 @click="avatarInput?.click()"
               >
-                <AvatarExpFloat>
-                  <RoomAvatar :avatar="room.me?.avatar" :src="room.me?.avatarUrl" size="xl" />
-                </AvatarExpFloat>
+                <RoomAvatar :avatar="room.me?.avatar" :src="room.me?.avatarUrl" :user="room.me" :previewable="false" size="xl" />
                 <span class="settings-avatar-badge" aria-hidden="true"><Camera :size="12" /></span>
               </button>
               <div class="settings-profile-meta">
@@ -2511,6 +2513,14 @@ watch(playbackError, (value) => {
               <div class="avatar-picker__head">
                 <span>选择预置头像（10 款）或上传本地图片</span>
                 <div class="avatar-picker__actions">
+                  <UiButton
+                    v-if="room.me?.avatarUrl"
+                    size="xs"
+                    variant="ghost"
+                    @click="room.me && openAvatarLightbox(room.me, room.me.avatarUrl)"
+                  >
+                    查看大图
+                  </UiButton>
                   <UiButton size="xs" :disabled="!room.me || avatarSaving" @click="pickRandomAvatar">
                     <Dices :size="13" />随机头像
                   </UiButton>
@@ -2564,7 +2574,7 @@ watch(playbackError, (value) => {
                 <Trophy :size="14" />查看全部用户等级排行榜
               </UiButton>
             </div>
-            <p class="muted">保持在线自动涨经验，听歌翻倍，演播厅跟听人数越多经验倍率越高（最高 5×），点歌、获赞、送礼与分享歌单还会触发额外经验跳字。</p>
+            <p class="muted">保持在线自动涨经验，听歌翻倍，演播厅跟听人数越多经验倍率越高（最高 5×），点歌、获赞、送礼与分享歌单还会获得额外经验奖励。</p>
           </section>
           <section class="settings-section">
             <h2>播放</h2>
@@ -2584,11 +2594,16 @@ watch(playbackError, (value) => {
             <p class="muted">播放时提前准备下一首，减少切歌等待。缓存仅保留在本机内存中，会额外使用流量。</p>
           </section>
           <section class="settings-section">
-            <h2>外观</h2>
+            <h2>外观与动效</h2>
             <div class="setting-row">
               <span>紧凑歌曲列表</span>
               <UiSwitch v-model="compactRows" aria-label="紧凑歌曲列表" />
             </div>
+            <div class="setting-row">
+              <span>礼物动画消息</span>
+              <UiSwitch v-model="giftAnimationEnabled" aria-label="礼物动画消息" />
+            </div>
+            <p class="muted">关闭后不再弹出全屏礼物动画，聊天室消息记录与经验值累计不受影响。</p>
           </section>
           <section class="settings-section">
             <h2>歌词</h2>
@@ -3147,9 +3162,7 @@ watch(playbackError, (value) => {
               title="点击前往设置修改头像或昵称"
               @click="navigate('settings')"
             >
-              <AvatarExpFloat>
-                <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" size="lg" />
-              </AvatarExpFloat>
+              <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="lg" />
               <span class="hub-profile-card__main">
                 <span class="hub-profile-card__top">
                   <strong class="truncate">{{ room.me.name }}</strong>
@@ -3416,7 +3429,7 @@ watch(playbackError, (value) => {
         </div>
       </section>
     </aside>
-    <GiftStage v-if="room.giftQueue.length" :key="room.giftQueue[0].id"
+    <GiftStage v-if="giftAnimationEnabled && room.giftQueue.length" :key="room.giftQueue[0].id"
       :message="room.giftQueue[0]" :waiting="room.giftQueue.length - 1" @done="room.giftQueue.shift()" />
     <PlayerBar
       :expanded="immersive"
@@ -3460,7 +3473,7 @@ watch(playbackError, (value) => {
       aria-live="polite"
     >
       <button class="jump-message" @click="room.showMessages()">
-        <RoomAvatar :avatar="room.banner.author.avatar" :src="room.banner.author.avatarUrl" />
+        <RoomAvatar :avatar="room.banner.author.avatar" :src="room.banner.author.avatarUrl" :user="room.banner.author" />
         <span>
           <strong class="truncate">
             <span v-if="room.banner.mentionedMe" class="mention-alert-pill">@你</span>{{ room.banner.author.name }}{{ room.banner.song ? (room.banner.song.hostId === room.me?.id ? ' 向你点歌' : ' 向 ' + room.banner.song.hostName + ' 点歌') : room.banner.mentionedMe ? ' 在聊天室提到了你' : ' 发来新消息' }}
@@ -3705,5 +3718,6 @@ watch(playbackError, (value) => {
         </div>
       </form>
     </UiModal>
+    <AvatarInspector />
   </div>
 </template>
