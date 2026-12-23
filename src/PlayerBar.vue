@@ -33,6 +33,8 @@ import {
   queueHidden,
   seek,
   time,
+  wholeDuration,
+  wholeSecond,
   togglePlay,
   localHold,
   studioLive,
@@ -46,6 +48,8 @@ import { needsMatch } from "../shared/sources";
 import { qualityLabel } from "../shared/audio-quality";
 import TrackCover from "./TrackCover.vue";
 import DesktopLyrics from "./DesktopLyrics.vue";
+import AudioFxPopover from "./AudioFxPopover.vue";
+import { audioFxIntensity, audioFxPreset } from "./audio-fx";
 import { UiButton } from "./ui";
 
 defineProps<{ expanded: boolean }>();
@@ -57,8 +61,17 @@ const quality = computed(() => {
 defineEmits<{ expand: []; queue: []; leave: [] }>();
 const preview = ref<number>();
 const position = computed(() => preview.value ?? time.value);
+const formattedPosition = computed(() =>
+  formatTime(preview.value !== undefined ? preview.value : wholeSecond.value),
+);
+const formattedDuration = computed(() => formatTime(wholeDuration.value));
+const currentLiked = computed(() => (current.value ? liked(current.value) : false));
+const currentCheckingLike = computed(() => (current.value ? checkingLike(current.value) : false));
+const currentDisplayTitle = computed(() =>
+  current.value ? displayTitle(current.value.title) : following.value ? "等待房主播放" : "选择一首音乐",
+);
 const progress = computed(() =>
-  duration.value ? Math.min(100, (position.value / duration.value) * 100) + "%" : "0%",
+  duration.value ? Math.min(100, (( position.value / duration.value) * 100)).toFixed(2) + "%" : "0%",
 );
 const playerGlow = computed(() =>
   current.value && artwork(current.value)
@@ -109,7 +122,20 @@ watch(current, () => {
       <UiButton variant="primary" size="xs" @click="togglePlay">恢复收听</UiButton>
       <UiButton size="xs" @click="toggleStudio">暂停演播厅</UiButton>
     </div>
-    <div class="player-track">
+    <div
+      v-memo="[
+        current,
+        expanded,
+        following?.id,
+        following?.name,
+        matchedStream,
+        loading,
+        quality,
+        currentLiked,
+        currentCheckingLike,
+      ]"
+      class="player-track"
+    >
       <button
         class="song-button"
         :disabled="!current"
@@ -118,9 +144,7 @@ watch(current, () => {
       >
         <TrackCover :track="current" />
         <span class="song-text">
-          <strong class="truncate" :title="current?.title">{{
-            current ? displayTitle(current.title) : following ? "等待房主播放" : "选择一首音乐"
-          }}</strong>
+          <strong class="truncate" :title="current?.title">{{ currentDisplayTitle }}</strong>
           <small v-if="!following && current && needsMatch(current.source)" class="truncate"
             :title="matchedStream?.matched?.title || current.artist">
             {{ current.artist }}{{ matchedStream ? ' · ' + matchedStream.service : loading ? ' · 正在匹配' : '' }}{{ matchedStream?.matched?.alternate ? ' · 其他版本' : '' }}
@@ -136,21 +160,25 @@ watch(current, () => {
         variant="icon"
         size="md"
         class="favorite"
-        :disabled="checkingLike(current)"
-        :active="liked(current)"
+        :disabled="currentCheckingLike"
+        :active="currentLiked"
         aria-label="收藏当前歌曲"
-        :class="{ loved: liked(current) }"
+        :class="{ loved: currentLiked }"
         @click="toggleLike(current)"
       >
-        <LoaderCircle v-if="checkingLike(current)" class="spin" :size="19" /><Heart
+        <LoaderCircle v-if="currentCheckingLike" class="spin" :size="19" /><Heart
           v-else
           :size="19"
-          :fill="liked(current) ? 'currentColor' : 'none'"
+          :fill="currentLiked ? 'currentColor' : 'none'"
         />
       </UiButton>
     </div>
     <div class="transport">
-      <div v-if="following" class="transport-buttons shared-controls">
+      <div
+        v-if="following"
+        v-memo="[!roomTrack, !roomTrack?.url, loading, playing, roomAudioFailed, roomMuted]"
+        class="transport-buttons shared-controls"
+      >
         <span class="truncate">{{
           !roomTrack
             ? "等待房主播放"
@@ -176,7 +204,11 @@ watch(current, () => {
           退出跟听
         </UiButton>
       </div>
-      <div v-else class="transport-buttons">
+      <div
+        v-else
+        v-memo="[mode, library.queue.length > 0, loading, playing]"
+        class="transport-buttons"
+      >
         <UiButton
           variant="icon"
           size="md"
@@ -230,11 +262,11 @@ watch(current, () => {
         </UiButton>
       </div>
       <div class="progress-row" :style="{ '--progress': progress }">
-        <span>{{ formatTime(position) }}</span>
+        <span>{{ formattedPosition }}</span>
         <input
           type="range"
           aria-label="播放进度"
-          :aria-valuetext="formatTime(position)"
+          :aria-valuetext="formattedPosition"
           min="0"
           :max="duration || 1"
           step="0.1"
@@ -244,12 +276,18 @@ watch(current, () => {
           @change="commit"
           @pointercancel="preview = undefined"
         />
-        <span>{{ formatTime(duration) }}</span>
+        <span>{{ formattedDuration }}</span>
       </div>
     </div>
-    <div class="volume">
+    <div
+      v-memo="[quality, library.volume, queueHidden, expanded, !!current, audioFxPreset, audioFxIntensity]"
+      class="volume"
+    >
       <span v-if="quality" class="quality mobile-quality">{{ quality }}</span>
       <DesktopLyrics />
+      <span class="fx-bar-slot">
+        <AudioFxPopover variant="bar" />
+      </span>
       <UiButton
         variant="icon"
         size="md"
@@ -316,19 +354,20 @@ watch(current, () => {
   border-radius: inherit;
   overflow: hidden;
   pointer-events: none;
+  contain: strict;
   z-index: -1;
 }
 .player-glow {
   position: absolute;
-  left: -30px;
-  top: -40px;
-  width: 340px;
-  height: 180px;
+  left: -24px;
+  top: -32px;
+  width: 300px;
+  height: 160px;
   background: center / cover no-repeat;
-  filter: blur(46px) saturate(1.6);
-  opacity: 0.22;
+  filter: blur(30px) saturate(1.4);
+  opacity: 0.2;
+  transform: translateZ(0);
   mask-image: linear-gradient(90deg, rgba(0, 0, 0, 1) 0%, transparent 100%);
-  transition: background-image 400ms ease;
 }
 .player-track,
 .song-button,
@@ -461,6 +500,10 @@ watch(current, () => {
   justify-content: end;
   gap: 6px;
 }
+.fx-bar-slot {
+  display: inline-flex;
+  align-items: center;
+}
 .volume input {
   width: clamp(72px, 7vw, 125px);
   flex-shrink: 1;
@@ -535,6 +578,7 @@ watch(current, () => {
       .mode-button,
       .sound,
       .expand,
+      .fx-bar-slot,
       .progress-row span,
       .volume input,
       .shared-controls span,

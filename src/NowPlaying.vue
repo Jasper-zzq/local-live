@@ -5,6 +5,7 @@ import { current, following, playing } from "./player";
 import { checkingLike, liked, toggleLike } from "./store";
 import TrackCover from "./TrackCover.vue";
 import LyricsView from "./LyricsView.vue";
+import AudioFxPopover from "./AudioFxPopover.vue";
 import { artwork, displayTitle } from "./presentation";
 import type { Provider } from "./types";
 import { UiButton } from "./ui";
@@ -19,8 +20,7 @@ const background = computed(() =>
 <template>
   <section class="now-playing-view">
     <div class="cover-stage" aria-hidden="true">
-      <div class="cover-backdrop cover-backdrop--a" :style="background"></div>
-      <div class="cover-backdrop cover-backdrop--b" :style="background"></div>
+      <div class="cover-backdrop" :style="background"></div>
       <div class="cover-vignette"></div>
     </div>
     <div class="record-info">
@@ -49,26 +49,31 @@ const background = computed(() =>
           />
         </UiButton>
       </div>
-      <div v-if="provider" class="provider-info">
-        <small
-          class="truncate"
-          :title="
-            [provider.pluginName, provider.playbackService, provider.activities.play?.message].join(
-              ' · ',
-            )
-          "
-        >
-          {{ provider.name }} · {{ provider.playbackService }}
-        </small>
-        <UiButton
-          v-if="provider.capabilities.includes('getMusicInfo')"
-          variant="icon"
-          size="sm"
-          aria-label="更新歌曲信息"
-          @click="$emit('refresh')"
-        >
-          <RefreshCw :size="15" />
-        </UiButton>
+      <div class="stage-tools">
+        <div v-if="provider" class="provider-info">
+          <small
+            class="truncate"
+            :title="
+              [provider.pluginName, provider.playbackService, provider.activities.play?.message].join(
+                ' · ',
+              )
+            "
+          >
+            {{ provider.name }} · {{ provider.playbackService }}
+          </small>
+          <UiButton
+            v-if="provider.capabilities.includes('getMusicInfo')"
+            variant="icon"
+            size="sm"
+            aria-label="更新歌曲信息"
+            @click="$emit('refresh')"
+          >
+            <RefreshCw :size="15" />
+          </UiButton>
+        </div>
+        <div class="stage-fx-desktop">
+          <AudioFxPopover variant="stage" />
+        </div>
       </div>
     </div>
     <LyricsView @reload="$emit('reload')" />
@@ -91,48 +96,24 @@ const background = computed(() =>
   position: absolute;
   inset: 0;
   overflow: hidden;
+  contain: strict;
   z-index: -1;
   pointer-events: none;
 }
 .cover-backdrop {
   position: absolute;
-  inset: -18%;
+  inset: -10%;
   background: center / cover no-repeat;
-  filter: blur(74px) saturate(1.65);
-  will-change: transform;
-  transition: background-image 500ms ease;
-}
-.cover-backdrop--a {
-  opacity: 0.44;
-  animation: ambient-drift-a 26s ease-in-out infinite alternate;
-}
-.cover-backdrop--b {
-  opacity: 0.28;
-  transform: scale(1.18) rotate(12deg);
-  animation: ambient-drift-b 32s ease-in-out infinite alternate;
+  filter: blur(48px) saturate(1.45);
+  opacity: 0.5;
+  transform: translateZ(0);
 }
 .cover-vignette {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 26% 46%, rgba(12, 14, 20, 0.26) 0%, rgba(9, 10, 15, 0.78) 100%),
-    linear-gradient(180deg, rgba(10, 12, 16, 0.35) 0%, rgba(10, 12, 16, 0.65) 100%);
-}
-@keyframes ambient-drift-a {
-  from {
-    transform: translate3d(-2%, -2%, 0) scale(1.08);
-  }
-  to {
-    transform: translate3d(3%, 2%, 0) scale(1.18);
-  }
-}
-@keyframes ambient-drift-b {
-  from {
-    transform: translate3d(3%, -3%, 0) scale(1.2) rotate(8deg);
-  }
-  to {
-    transform: translate3d(-3%, 3%, 0) scale(1.12) rotate(-6deg);
-  }
+    radial-gradient(circle at 26% 46%, rgba(12, 14, 20, 0.24) 0%, rgba(9, 10, 15, 0.78) 100%),
+    linear-gradient(180deg, rgba(10, 12, 16, 0.34) 0%, rgba(10, 12, 16, 0.66) 100%);
 }
 .record-info {
   width: min(42%, 47vh, 430px);
@@ -175,9 +156,21 @@ const background = computed(() =>
   color: #d1cecc;
   margin-top: 6px;
 }
+.stage-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
 .provider-info {
-  margin-top: 8px;
+  min-width: 0;
   color: #bcbdbf;
+}
+.stage-fx-desktop {
+  display: inline-flex;
+  margin-left: auto;
 }
 @media (max-width: 760px) {
   .now-playing-view {
@@ -202,8 +195,12 @@ const background = computed(() =>
     grid-row: 1/3;
   }
   .record-meta,
+  .stage-tools,
   .provider-info {
     margin: 0;
+  }
+  .stage-fx-desktop {
+    display: none;
   }
   .record-meta h1 {
     font-size: 17.5px;

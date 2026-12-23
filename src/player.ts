@@ -15,6 +15,7 @@ import { DEFAULT_TAB_TITLE, formatTabTitle } from "../shared/tab-title";
 import { setBaseTabTitle } from "./tab-title";
 import { canAutoLink, lyricBindings, selectedLyricSources, saveLyricBinding } from "./lyric-preferences";
 import { connectMenuLyrics } from "./menu-lyrics";
+import { bindAudioFx, disposeAudioFx } from "./audio-fx";
 import {
   resolveLyrics,
   normalizeLyric,
@@ -41,6 +42,7 @@ if (typeof document !== "undefined" && document.body) {
   audio.hidden = true;
   document.body.append(audio);
 }
+bindAudioFx(audio);
 export const current = ref<Track | null>(null);
 export const broadcastSource = shallowRef<{ id: string; media: Blob | string; hls: boolean } | null>(null);
 export const following = shallowRef<Profile | null>(null);
@@ -1109,6 +1111,7 @@ const owner = {
       unwatchTabTitle();
       setBaseTabTitle(DEFAULT_TAB_TITLE);
       disconnectMenuLyrics();
+      disposeAudioFx();
       focus.dispose();
       if (playerScope.__musicWebPlayer === owner) {
         for (const action of [
