@@ -145,47 +145,47 @@ defineExpose({
 }
 
 .ui-btn--default.is-active {
-  background: rgba(255, 255, 255, 0.145);
-  border-color: rgba(255, 255, 255, 0.26);
-  color: #fff;
+  background: var(--accent-soft, rgba(250, 45, 72, 0.18));
+  border-color: var(--accent-border, rgba(255, 108, 128, 0.44));
+  color: #ffe8ec;
   box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 
 .ui-btn--primary {
-  background: var(--accent, #fa2d48);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: linear-gradient(180deg, #ff4760 0%, #fa2d48 100%);
+  border-color: rgba(255, 178, 188, 0.36);
   color: #ffffff;
   font-weight: 600;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 6px 16px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 6px 16px rgba(8, 10, 22, 0.3);
 }
 
 .ui-btn--primary:hover:not(:disabled) {
-  background: var(--accent-hover, #ff455d);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(180deg, #ff5c72 0%, #ff3853 100%);
+  border-color: rgba(255, 196, 204, 0.48);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 8px 20px rgba(0, 0, 0, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 8px 20px rgba(8, 10, 22, 0.36);
 }
 
 .ui-btn--subtle {
-  background: rgba(255, 255, 255, 0.082);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #f5f5f7;
+  background: var(--accent-soft, rgba(250, 45, 72, 0.16));
+  border-color: var(--accent-border, rgba(255, 102, 124, 0.36));
+  color: #ff8597;
   box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
 }
 
 .ui-btn--subtle:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: rgba(250, 45, 72, 0.24);
+  border-color: rgba(255, 118, 138, 0.52);
+  color: #ffb3be;
 }
 
 .ui-btn--subtle.is-active {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  background: rgba(250, 45, 72, 0.28);
+  border-color: rgba(255, 128, 146, 0.58);
+  color: #ffd5dc;
 }
 
 .ui-btn--ghost {

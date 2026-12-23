@@ -157,26 +157,28 @@ async function enter() {
   min-height: 100%;
   overflow: auto;
   padding: 28px 24px;
-  background: var(--bg, #090a0d);
+  background: transparent;
 }
 .entrance-glow {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(ellipse 80% 45% at 50% 0%, rgba(255, 255, 255, 0.045), transparent 72%);
+  background:
+    radial-gradient(ellipse 75% 55% at 22% 18%, rgba(250, 45, 72, 0.17), transparent 65%),
+    radial-gradient(ellipse 75% 60% at 82% 82%, rgba(92, 108, 224, 0.2), transparent 68%);
 }
 .entrance form {
   width: min(100%, 400px);
   padding: 32px 28px;
-  background: var(--glass-floating, rgba(28, 30, 37, 0.72));
-  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
-  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
-  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.16));
+  background: var(--glass-floating, rgba(31, 35, 56, 0.72));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(44px) saturate(195%));
+  backdrop-filter: var(--glass-blur-heavy, blur(44px) saturate(195%));
+  border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.2));
   border-radius: 22px;
   box-shadow:
-    var(--glass-shadow, 0 22px 56px rgba(0, 0, 0, 0.5)),
-    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
+    var(--glass-shadow, 0 22px 56px rgba(6, 8, 18, 0.5)),
+    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.28));
 }
 .wordmark {
   display: flex;
@@ -196,12 +198,12 @@ async function enter() {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  background: linear-gradient(145deg, #ff546a 0%, #fa2d48 100%);
+  border: 1px solid rgba(255, 190, 198, 0.36);
   box-shadow:
-    var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24)),
-    0 4px 12px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 4px 12px rgba(10, 12, 24, 0.3);
 }
 h1 {
   margin: 20px 0 16px;

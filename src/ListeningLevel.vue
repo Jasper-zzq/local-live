@@ -114,12 +114,12 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
 
 <style scoped>
 .listening-level {
-  --tier-tint: #cbd5e1;
-  --badge-bg: color-mix(in srgb, var(--tier-tint) 10%, rgba(255, 255, 255, 0.048));
-  --badge-border: color-mix(in srgb, var(--tier-tint) 24%, rgba(255, 255, 255, 0.1));
-  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 14%, rgba(255, 255, 255, 0.07));
-  --badge-num-fg: color-mix(in srgb, var(--tier-tint) 65%, #ffffff);
-  --badge-title-fg: color-mix(in srgb, var(--tier-tint) 48%, #f5f5f7);
+  --tier-tint: #7dd3fc;
+  --badge-bg: color-mix(in srgb, var(--tier-tint) 18%, rgba(255, 255, 255, 0.05));
+  --badge-border: color-mix(in srgb, var(--tier-tint) 38%, rgba(255, 255, 255, 0.12));
+  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 26%, rgba(255, 255, 255, 0.08));
+  --badge-num-fg: color-mix(in srgb, var(--tier-tint) 75%, #ffffff);
+  --badge-title-fg: color-mix(in srgb, var(--tier-tint) 62%, #ffffff);
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -130,7 +130,7 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
   padding: 1px;
   background: var(--badge-bg);
   border: 1px solid var(--badge-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
   overflow: hidden;
   user-select: none;
 }
@@ -181,56 +181,56 @@ const emblem = computed(() => emblems[Math.min(emblems.length - 1, tier.value - 
   font-size: 11.5px;
 }
 
-/* ── Apple Liquid Glass 阳极氧化低饱和材质色阶 (Tiers 1–30) ── */
-/* 第一篇：石墨与冰银 (Tiers 1–6) */
-.tier-1 { --tier-tint: #94a3b8; }
-.tier-2 { --tier-tint: #a8b8cc; }
-.tier-3 { --tier-tint: #9cc5c9; }
-.tier-4 { --tier-tint: #93c5d8; }
-.tier-5 { --tier-tint: #cbb89d; }
-.tier-6 { --tier-tint: #d6c49e; }
+/* ── Apple Liquid Glass 宝石通透单色阶材质 (Tiers 1–30) ── */
+/* 第一篇：晴空与翡翠 (Tiers 1–6) */
+.tier-1 { --tier-tint: #93c5fd; }
+.tier-2 { --tier-tint: #67e8f9; }
+.tier-3 { --tier-tint: #6ee7b7; }
+.tier-4 { --tier-tint: #5eead4; }
+.tier-5 { --tier-tint: #fcd34d; }
+.tier-6 { --tier-tint: #fbbf24; }
 
-/* 第二篇：钛蓝与雾紫 (Tiers 7–14) */
-.tier-7 { --tier-tint: #d9a7b0; }
-.tier-8 { --tier-tint: #deb499; }
-.tier-9 { --tier-tint: #9acbe0; }
-.tier-10 { --tier-tint: #9eb8e8; }
-.tier-11 { --tier-tint: #aeb6eb; }
-.tier-12 { --tier-tint: #bfb2e8; }
-.tier-13 { --tier-tint: #d0b2e6; }
-.tier-14 { --tier-tint: #d9aebc; }
+/* 第二篇：珊瑚与琉璃紫 (Tiers 7–14) */
+.tier-7 { --tier-tint: #fda4af; }
+.tier-8 { --tier-tint: #fdba74; }
+.tier-9 { --tier-tint: #38bdf8; }
+.tier-10 { --tier-tint: #60a5fa; }
+.tier-11 { --tier-tint: #818cf8; }
+.tier-12 { --tier-tint: #a78bfa; }
+.tier-13 { --tier-tint: #c084fc; }
+.tier-14 { --tier-tint: #fb7185; }
 
-/* 第三篇：香槟与玫瑰金 (Tiers 15–19) */
-.tier-15 { --tier-tint: #a6cde8; }
-.tier-16 { --tier-tint: #e2c999; }
-.tier-17 { --tier-tint: #e3b2c6; }
-.tier-18 { --tier-tint: #cbb8e8; }
-.tier-19 { --tier-tint: #e6b3a8; }
+/* 第三篇：流金与玫瑰绯红 (Tiers 15–19) */
+.tier-15 { --tier-tint: #7dd3fc; }
+.tier-16 { --tier-tint: #f6c467; }
+.tier-17 { --tier-tint: #f472b6; }
+.tier-18 { --tier-tint: #c084fc; }
+.tier-19 { --tier-tint: #ff6b81; }
 
-/* 第四篇：青玉与月白 (Tiers 20–25) */
-.tier-20 { --tier-tint: #a8d5c5; }
-.tier-21 { --tier-tint: #a3d6d4; }
-.tier-22 { --tier-tint: #add2e6; }
-.tier-23 { --tier-tint: #dfbdd4; }
-.tier-24 { --tier-tint: #e5bfa6; }
-.tier-25 { --tier-tint: #d9cfa8; }
+/* 第四篇：碧玉与丹霞 (Tiers 20–25) */
+.tier-20 { --tier-tint: #6ee7b7; }
+.tier-21 { --tier-tint: #5eead4; }
+.tier-22 { --tier-tint: #7dd3fc; }
+.tier-23 { --tier-tint: #f9a8d4; }
+.tier-24 { --tier-tint: #fb923c; }
+.tier-25 { --tier-tint: #fcd37d; }
 
-/* 第五篇：星光钛金与珍珠母贝 (Tiers 26–30) */
+/* 第五篇：鎏金香槟与皇家绯钻 (Tiers 26–30) */
 .tier-26,
 .tier-27,
 .tier-28,
 .tier-29,
 .tier-30 {
-  --badge-bg: color-mix(in srgb, var(--tier-tint) 15%, rgba(255, 255, 255, 0.068));
-  --badge-border: color-mix(in srgb, var(--tier-tint) 34%, rgba(255, 255, 255, 0.16));
-  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 20%, rgba(255, 255, 255, 0.1));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  --badge-bg: color-mix(in srgb, var(--tier-tint) 24%, rgba(255, 255, 255, 0.07));
+  --badge-border: color-mix(in srgb, var(--tier-tint) 48%, rgba(255, 255, 255, 0.18));
+  --badge-num-bg: color-mix(in srgb, var(--tier-tint) 34%, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
-.tier-26 { --tier-tint: #dfc2dc; }
-.tier-27 { --tier-tint: #ebd2a4; }
-.tier-28 { --tier-tint: #c7d9f0; }
-.tier-29 { --tier-tint: #dcd3f0; }
-.tier-30 { --tier-tint: #f0dbb0; }
+.tier-26 { --tier-tint: #f472b6; }
+.tier-27 { --tier-tint: #f6c467; }
+.tier-28 { --tier-tint: #93c5fd; }
+.tier-29 { --tier-tint: #d8b4fe; }
+.tier-30 { --tier-tint: #ff647c; }
 
 .has-sheen::after {
   content: "";

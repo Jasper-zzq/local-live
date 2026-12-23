@@ -392,19 +392,19 @@ onBeforeUnmount(() => {
 }
 
 .fx-trigger.is-active {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
+  color: #ffe8ec;
+  background: rgba(250, 45, 72, 0.18);
+  border-color: rgba(255, 108, 128, 0.42);
+  box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.18));
 }
 
 .fx-trigger.is-active:hover {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(250, 45, 72, 0.26);
+  border-color: rgba(255, 124, 142, 0.54);
 }
 
 .fx-trigger.is-active .fx-trigger__icon {
-  color: #ffffff;
+  color: #ff758a;
 }
 
 .fx-trigger__dot {
@@ -484,9 +484,9 @@ onBeforeUnmount(() => {
 }
 
 .fx-status-pill.is-on {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffe4e8;
+  background: rgba(250, 45, 72, 0.2);
+  border-color: rgba(255, 108, 128, 0.4);
 }
 
 .fx-popover__head-actions {
@@ -572,9 +572,9 @@ onBeforeUnmount(() => {
   font-weight: 620;
   line-height: 1.2;
   letter-spacing: 0.02em;
-  color: rgba(245, 245, 247, 0.86);
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #ffe4a8;
+  background: rgba(246, 196, 103, 0.16);
+  border: 1px solid rgba(246, 196, 103, 0.34);
 }
 
 .fx-hero-card__body {
@@ -710,16 +710,16 @@ onBeforeUnmount(() => {
 
 .fx-hero-card.selected,
 .fx-card.selected {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(250, 45, 72, 0.16);
+  border-color: rgba(255, 108, 128, 0.46);
   box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 
 .fx-hero-card.selected .fx-preset-icon,
 .fx-card.selected .fx-preset-icon {
-  color: #0b0c10;
-  background: #f5f5f7;
-  border-color: transparent;
+  color: #ffffff;
+  background: var(--accent, #fa2d48);
+  border-color: rgba(255, 184, 194, 0.35);
 }
 
 .fx-hero-card.selected small,
@@ -777,9 +777,9 @@ onBeforeUnmount(() => {
 }
 
 .fx-speed-pill.active {
-  background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(255, 255, 255, 0.95);
-  color: #0b0c10;
+  background: var(--accent, #fa2d48);
+  border-color: rgba(255, 184, 194, 0.4);
+  color: #ffffff;
   font-weight: 640;
 }
 

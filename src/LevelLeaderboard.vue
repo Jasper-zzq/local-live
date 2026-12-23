@@ -323,10 +323,10 @@ function rowStatusText(entry: LeaderboardEntry): string {
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 600;
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-weight: 620;
+  color: #ffe4a8;
+  background: rgba(246, 196, 103, 0.16);
+  border: 1px solid rgba(246, 196, 103, 0.34);
   font-variant-numeric: tabular-nums;
 }
 
@@ -337,24 +337,24 @@ function rowStatusText(entry: LeaderboardEntry): string {
   padding: 5px 11px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 560;
-  color: rgba(235, 235, 245, 0.78);
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  font-weight: 580;
+  color: #9ef0c8;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   font-variant-numeric: tabular-nums;
 }
 
 .exp-rate-pill.double {
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.125);
-  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffd5dc;
+  background: rgba(250, 45, 72, 0.18);
+  border-color: rgba(255, 108, 128, 0.38);
 }
 
 .exp-rate-pill.resonance {
-  color: #ffd5dc;
-  background: rgba(250, 45, 72, 0.15);
-  border-color: rgba(250, 45, 72, 0.34);
+  color: #ffe8b3;
+  background: rgba(246, 196, 103, 0.19);
+  border-color: rgba(246, 196, 103, 0.44);
 }
 
 .my-exp-bar {
@@ -389,7 +389,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
 .exp-fill {
   height: 100%;
   border-radius: inherit;
-  background: rgba(245, 245, 247, 0.84);
+  background: linear-gradient(90deg, #fa2d48 0%, #ff785a 60%, #f6c467 100%);
   transition: width 320ms var(--ease-out);
 }
 
@@ -451,13 +451,13 @@ function rowStatusText(entry: LeaderboardEntry): string {
 }
 
 .rank-row.is-mine {
-  background: rgba(255, 255, 255, 0.075);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(250, 45, 72, 0.13);
+  border-color: rgba(255, 108, 128, 0.34);
 }
 
 .rank-row.is-top-1 {
-  background: rgba(255, 255, 255, 0.062);
-  border-color: rgba(235, 210, 164, 0.28);
+  background: rgba(246, 196, 103, 0.1);
+  border-color: rgba(246, 196, 103, 0.32);
 }
 
 .rank-row.is-top-2 {
@@ -482,15 +482,15 @@ function rowStatusText(entry: LeaderboardEntry): string {
 }
 
 .is-top-1 .rank-medal {
-  color: #ebd2a4;
+  color: #f6c467;
 }
 
 .is-top-2 .rank-medal {
-  color: #d8dee9;
+  color: #dbe4f3;
 }
 
 .is-top-3 .rank-medal {
-  color: #deb08a;
+  color: #f0ad78;
 }
 
 .rank-user {
@@ -515,38 +515,38 @@ function rowStatusText(entry: LeaderboardEntry): string {
 .mine-tag {
   flex: none;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 620;
   padding: 1px 6px;
   border-radius: 999px;
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.14);
+  color: #ffe4e8;
+  background: rgba(250, 45, 72, 0.24);
 }
 
 .live-pill {
   flex: none;
   font-size: 10px;
-  font-weight: 560;
+  font-weight: 580;
   padding: 1px 6px;
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
 }
 
 .live-pill.is-resonance {
-  color: #ffd5dc;
-  background: rgba(250, 45, 72, 0.15);
-  border: 1px solid rgba(250, 45, 72, 0.32);
+  color: #ffe8b3;
+  background: rgba(246, 196, 103, 0.18);
+  border: 1px solid rgba(246, 196, 103, 0.38);
 }
 
 .live-pill.is-listening {
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffd5dc;
+  background: rgba(250, 45, 72, 0.17);
+  border: 1px solid rgba(255, 108, 128, 0.34);
 }
 
 .live-pill.is-online {
-  color: rgba(235, 235, 245, 0.72);
-  background: rgba(255, 255, 255, 0.065);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #9ef0c8;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.26);
 }
 
 .rank-score {
@@ -581,7 +581,7 @@ function rowStatusText(entry: LeaderboardEntry): string {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: rgba(245, 245, 247, 0.78);
+  background: linear-gradient(90deg, #fa2d48, #f6c467);
 }
 
 @media (max-width: 760px) {

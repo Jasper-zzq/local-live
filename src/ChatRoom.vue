@@ -913,8 +913,8 @@ h2 {
 }
 
 .listen.is-following {
-  background: rgba(255, 255, 255, 0.068);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(250, 45, 72, 0.12);
+  border-color: rgba(255, 108, 128, 0.32);
   box-shadow: var(--glass-specular, inset 0 1px 0 rgba(255, 255, 255, 0.16));
 }
 
@@ -959,8 +959,8 @@ h2 {
 }
 
 .listen__tag.is-active {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.14);
+  color: #ffe4e8;
+  background: rgba(250, 45, 72, 0.24);
 }
 
 .listen__info small {
@@ -1105,7 +1105,7 @@ article.is-mine .msg-head {
 .mine {
   max-width: 120px;
   font-weight: 600;
-  color: #f5f5f7;
+  color: var(--highlight);
 }
 
 .author-mention-btn {
@@ -1146,15 +1146,15 @@ time {
 
 article.is-mine .msg-bubble {
   border-radius: 16px 6px 16px 16px;
-  background: rgba(255, 255, 255, 0.135);
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  color: #ffffff;
+  background: linear-gradient(145deg, rgba(250, 45, 72, 0.44) 0%, rgba(218, 34, 68, 0.34) 100%);
+  border-color: rgba(255, 132, 150, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  color: #fff8f9;
 }
 
 article.mentions-me .msg-bubble {
-  background: rgba(250, 45, 72, 0.11);
-  border-color: rgba(250, 45, 72, 0.3);
+  background: rgba(250, 45, 72, 0.15);
+  border-color: rgba(255, 118, 138, 0.38);
 }
 
 article.newest .msg-bubble,
@@ -1164,7 +1164,7 @@ article.newest .gift-card {
 
 @keyframes incoming-bubble {
   0% {
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
+    box-shadow: 0 0 0 2px rgba(250, 45, 72, 0.42);
   }
   100% {
     box-shadow: none;
@@ -1179,10 +1179,10 @@ article.newest .gift-card {
   margin-top: 5px;
   padding: 7px 12px 7px 8px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.068);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  color: #f5f5f7;
+  background: rgba(246, 196, 103, 0.14);
+  border: 1px solid rgba(246, 196, 103, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #ffebc2;
 }
 
 .gift-card__icon {
@@ -1224,8 +1224,8 @@ article.newest .gift-card {
   margin: 0 1px;
   border-radius: 5px;
   font-weight: 600;
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.11);
+  color: #ff9aa9;
+  background: rgba(250, 45, 72, 0.17);
 }
 
 .mention-chip.is-clickable {
@@ -1234,8 +1234,8 @@ article.newest .gift-card {
 }
 
 .mention-chip.is-clickable:hover {
-  background: rgba(255, 255, 255, 0.19);
-  color: #ffffff;
+  background: rgba(250, 45, 72, 0.28);
+  color: #ffd5dc;
 }
 
 article.is-mine .mention-chip {
@@ -1414,11 +1414,11 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .composer:focus-within {
-  border-color: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 108, 128, 0.52);
   background: rgba(255, 255, 255, 0.075);
   box-shadow:
-    0 0 0 3px rgba(255, 255, 255, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 0 0 3px rgba(250, 45, 72, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .composer textarea,
@@ -1478,13 +1478,13 @@ article.is-mine .mention-chip.is-clickable:hover {
 }
 
 .tool-btn.is-active {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffe4e8;
+  background: rgba(250, 45, 72, 0.2);
+  border-color: rgba(255, 108, 128, 0.38);
 }
 
 .tool-btn--gift svg {
-  color: rgba(245, 245, 247, 0.85);
+  color: #f6c467;
 }
 
 .composer__submit {

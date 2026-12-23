@@ -438,9 +438,9 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 650;
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffe4a8;
+  background: rgba(246, 196, 103, 0.16);
+  border: 1px solid rgba(246, 196, 103, 0.32);
 }
 
 .avatar-hover-card__status {
@@ -456,9 +456,9 @@ onBeforeUnmount(() => {
 }
 
 .avatar-hover-card__status.is-me {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffe4e8;
+  background: rgba(250, 45, 72, 0.2);
+  border-color: rgba(255, 108, 128, 0.36);
 }
 
 .avatar-hover-card__status.is-live {
@@ -577,19 +577,19 @@ onBeforeUnmount(() => {
 }
 
 .avatar-hover-card__rate.is-double {
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.12);
+  color: #ffd5dc;
+  background: rgba(250, 45, 72, 0.18);
 }
 
 .avatar-hover-card__rate.is-resonance {
-  color: #ffd5dc;
-  background: rgba(250, 45, 72, 0.16);
+  color: #ffe8b3;
+  background: rgba(246, 196, 103, 0.2);
 }
 
 .avatar-hover-card__track {
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 
@@ -597,7 +597,7 @@ onBeforeUnmount(() => {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: rgba(245, 245, 247, 0.82);
+  background: linear-gradient(90deg, #fa2d48 0%, #ff785a 60%, #f6c467 100%);
   transition: width 240ms ease;
 }
 

@@ -87,15 +87,15 @@ const props = withDefaults(
 }
 
 .ui-chip.is-active {
-  background: rgba(255, 255, 255, 0.155);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  background: rgba(250, 45, 72, 0.18);
+  border-color: rgba(255, 108, 128, 0.48);
+  color: #ffe4e8;
   box-shadow: var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.24));
 }
 
 .ui-chip.is-active:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(250, 45, 72, 0.25);
+  border-color: rgba(255, 124, 142, 0.6);
 }
 
 @media (max-width: 760px) {

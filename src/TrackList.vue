@@ -233,10 +233,10 @@ function select(event: MouseEvent, track: Track) {
   background: rgba(255, 255, 255, 0.052);
 }
 .track-row.is-current {
-  background: rgba(255, 255, 255, 0.072);
+  background: rgba(250, 45, 72, 0.11);
 }
 .track-row.is-current:hover {
-  background: rgba(255, 255, 255, 0.105);
+  background: rgba(250, 45, 72, 0.16);
 }
 .track-title {
   border: 0;

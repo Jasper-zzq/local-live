@@ -158,10 +158,10 @@ async function remove() {
   }
 }
 const palettes = [
-  ["#333845", "#1f232c"],
-  ["#2e3c48", "#1c252e"],
-  ["#3d3547", "#221e29"],
-  ["#423b34", "#24201c"],
+  ["#782e46", "#d44a62"],
+  ["#2d4678", "#4778c2"],
+  ["#56387a", "#935ec4"],
+  ["#734c2e", "#c48a47"],
 ];
 function palette(id: string) {
   const [a, b] = palettes[parseInt(id[0], 16) % palettes.length];

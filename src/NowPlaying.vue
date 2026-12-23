@@ -85,7 +85,7 @@ const background = computed(() =>
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: #090a0d;
+  background: #131524;
   min-height: 0;
   display: flex;
   align-items: center;

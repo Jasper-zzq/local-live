@@ -271,9 +271,9 @@ button.member:hover {
   padding: 4px 11px;
   border-radius: 999px;
   font-size: 12px;
-  color: #f5f5f7;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #ff98a8;
+  background: rgba(250, 45, 72, 0.16);
+  border: 1px solid rgba(255, 108, 128, 0.32);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .session,
@@ -292,17 +292,19 @@ button.member:hover {
   width: 46px;
   height: 46px;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(255, 184, 194, 0.36);
   border-radius: 50%;
-  background: #f2f0ec;
-  color: #191a1d;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #ff4a62 0%, #fa2d48 100%);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 6px 16px rgba(8, 10, 22, 0.35);
 }
 .studio-play .play-nudge {
   transform: translateX(1px);
 }
 .studio-play:hover {
-  background: #fff;
+  background: linear-gradient(180deg, #ff5e74 0%, #ff3853 100%);
   transform: scale(1.05);
 }
 .studio-play:active {

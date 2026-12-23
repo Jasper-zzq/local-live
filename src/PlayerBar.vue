@@ -459,10 +459,12 @@ watch(current, () => {
   height: 40px;
   padding: 0;
   border-radius: 50%;
-  background: #f3f1ed;
-  color: #181a1d;
-  border: none;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #ff4a62 0%, #fa2d48 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 184, 194, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 6px 16px rgba(8, 10, 22, 0.34);
   transition:
     transform 140ms var(--ease-out),
     background-color 150ms ease,
@@ -472,9 +474,11 @@ watch(current, () => {
   transform: translateX(1px);
 }
 .main-play:hover:not(:disabled) {
-  background: #fff;
+  background: linear-gradient(180deg, #ff5e74 0%, #ff3853 100%);
   transform: scale(1.05);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 8px 20px rgba(8, 10, 22, 0.42);
 }
 .main-play:active:not(:disabled) {
   transform: scale(0.94);
@@ -598,7 +602,7 @@ watch(current, () => {
     bottom: auto;
     height: 2.5px;
     pointer-events: none;
-    background: linear-gradient(to right, rgba(245, 245, 247, 0.88) var(--progress), rgba(255, 255, 255, 0.14) var(--progress));
+    background: linear-gradient(to right, var(--accent) var(--progress), rgba(255, 255, 255, 0.16) var(--progress));
   }
   .player:not(.expanded) .progress-row input {
     display: none;

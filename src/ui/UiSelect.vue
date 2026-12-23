@@ -352,9 +352,9 @@ onBeforeUnmount(() => {
 }
 
 .ui-select--default.is-open {
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 108, 128, 0.55);
   box-shadow:
-    0 0 0 3px rgba(255, 255, 255, 0.08),
+    0 0 0 3px rgba(250, 45, 72, 0.14),
     var(--glass-specular-strong, inset 0 1px 0 rgba(255, 255, 255, 0.22));
 }
 
@@ -449,13 +449,13 @@ onBeforeUnmount(() => {
 }
 
 .ui-select-option.is-selected {
-  color: #ffffff;
-  font-weight: 560;
-  background: rgba(255, 255, 255, 0.115);
+  color: #fff2f4;
+  font-weight: 580;
+  background: rgba(250, 45, 72, 0.18);
 }
 
 .ui-select-option.is-selected.is-highlighted {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(250, 45, 72, 0.26);
 }
 
 .ui-select-option:disabled {

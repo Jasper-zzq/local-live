@@ -217,12 +217,12 @@ const approvalPct = computed(() =>
 }
 
 .song-card.is-recipient {
-  background: rgba(255, 255, 255, 0.088);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(250, 45, 72, 0.12);
+  border-color: rgba(255, 108, 128, 0.34);
 }
 
 .song-card.is-playing {
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 118, 138, 0.45);
 }
 
 .song-card.is-expired {
@@ -514,7 +514,7 @@ const approvalPct = computed(() =>
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: rgba(245, 245, 247, 0.84);
+  background: linear-gradient(90deg, #fa2d48 0%, #ff785a 100%);
   transition: width 220ms var(--ease-out);
 }
 

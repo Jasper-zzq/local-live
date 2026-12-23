@@ -134,10 +134,10 @@ a { color: var(--muted); text-underline-offset: 3px; }
 }
 .scene img { width: min(100%, 52px); }
 .choices button[aria-pressed=true] {
-  color: white;
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: #fff6f7;
+  border-color: rgba(255, 108, 128, 0.48);
+  background: rgba(250, 45, 72, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 footer { justify-content: space-between; color: var(--muted); }
 .give { min-width: 104px; position: relative; overflow: hidden; }
