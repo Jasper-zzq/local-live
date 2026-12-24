@@ -80,7 +80,7 @@ const isPlaying = computed(() =>
 );
 const chapter = computed(() => (effectiveLevel.value > 0 ? listeningChapter(effectiveLevel.value) : 1));
 const tierTint = computed(() => (effectiveLevel.value > 0 ? listeningTierTint(effectiveLevel.value) : "#93c5fd"));
-const hasRing = computed(() => Boolean(props.decorated && (effectiveLevel.value >= 16 || isPlaying.value)));
+const hasRing = computed(() => Boolean(props.decorated && effectiveLevel.value >= 16));
 const hasCrown = computed(() => Boolean(props.decorated && chapter.value >= 3));
 const hasEqBadge = computed(() => Boolean(isPlaying.value && props.showEq));
 const crownIcon = computed(() =>
@@ -289,19 +289,14 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 方案 1C：黑胶刻度纹框（播放时全等级点亮并如黑胶唱盘匀速旋转） */
+/* 方案 1C：静态黑胶刻度纹框（16 级起解锁，20 阶起升级为鎏金实线环） */
 .room-avatar__ring {
   position: absolute;
-  inset: -2px;
+  inset: -1.5px;
   border-radius: 50%;
-  border: 1.5px dashed color-mix(in srgb, var(--av-tint) 68%, rgba(255, 255, 255, 0.32));
+  border: 1.5px dashed color-mix(in srgb, var(--av-tint) 64%, rgba(255, 255, 255, 0.28));
   pointer-events: none;
   z-index: 2;
-}
-
-.room-avatar--playing .room-avatar__ring {
-  border-color: color-mix(in srgb, var(--av-tint) 82%, var(--accent, #ff553e));
-  animation: avatar-vinyl-spin 6.2s linear infinite;
 }
 
 .room-avatar--ch-4 .room-avatar__ring,
@@ -311,48 +306,15 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
 }
 
-/* 高阶实线鎏金环在播放时切换为流转双高光声轨光弧，使旋转清晰可见 */
-.room-avatar--playing.room-avatar--ch-4 .room-avatar__ring,
-.room-avatar--playing.room-avatar--ch-5 .room-avatar__ring {
-  border: 0;
-  padding: 2px;
-  background: conic-gradient(
-    from 0deg,
-    var(--av-tint),
-    #fef08a 26%,
-    color-mix(in srgb, var(--av-tint) 45%, transparent) 50%,
-    #f59e0b 76%,
-    var(--av-tint)
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  box-shadow: none;
-  animation: avatar-vinyl-spin 4.6s linear infinite;
-}
-
-@keyframes avatar-vinyl-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 :global(html[data-theme="frost"]) .room-avatar__ring,
 :global(html[data-theme="sky"]) .room-avatar__ring {
-  border-color: color-mix(in srgb, var(--av-tint) 72%, rgba(15, 23, 42, 0.24));
+  border-color: color-mix(in srgb, var(--av-tint) 72%, rgba(15, 23, 42, 0.22));
 }
 
-:global(html[data-theme="frost"]) .room-avatar--playing .room-avatar__ring,
-:global(html[data-theme="sky"]) .room-avatar--playing .room-avatar__ring {
-  border-color: color-mix(in srgb, var(--av-tint) 65%, var(--accent, #fa233b));
-}
-
-:global(html[data-theme="frost"]) .room-avatar--ch-4:not(.room-avatar--playing) .room-avatar__ring,
-:global(html[data-theme="frost"]) .room-avatar--ch-5:not(.room-avatar--playing) .room-avatar__ring,
-:global(html[data-theme="sky"]) .room-avatar--ch-4:not(.room-avatar--playing) .room-avatar__ring,
-:global(html[data-theme="sky"]) .room-avatar--ch-5:not(.room-avatar--playing) .room-avatar__ring {
+:global(html[data-theme="frost"]) .room-avatar--ch-4 .room-avatar__ring,
+:global(html[data-theme="frost"]) .room-avatar--ch-5 .room-avatar__ring,
+:global(html[data-theme="sky"]) .room-avatar--ch-4 .room-avatar__ring,
+:global(html[data-theme="sky"]) .room-avatar--ch-5 .room-avatar__ring {
   border-color: color-mix(in srgb, var(--av-tint) 62%, #d97706);
 }
 
@@ -489,9 +451,6 @@ onBeforeUnmount(() => {
     animation: none;
     display: none;
   }
-  .room-avatar--playing .room-avatar__ring,
-  .room-avatar--playing.room-avatar--ch-4 .room-avatar__ring,
-  .room-avatar--playing.room-avatar--ch-5 .room-avatar__ring,
   .room-avatar__eq i {
     animation: none;
   }
