@@ -5,6 +5,14 @@ import { api, call } from "./api";
 import { library, notify } from "./store";
 import { trackKey, nextIndex, uniqueTracks } from "./library";
 import { readAudio } from "./local-audio";
+import {
+  archiveStreamToCache,
+  audioCacheEnabled,
+  deleteCachedAudio,
+  isAudioCacheAvailable,
+  readCachedAudio,
+  writeCachedAudio,
+} from "./audio-cache";
 import { NextTrackCache } from "./next-track";
 import { audioInfo } from "../shared/audio-quality";
 import { clearStream, lowerStream, refreshStreamInfo, selectStream, streamQuality, type PlaybackStream } from "./stream-quality";
@@ -356,6 +364,55 @@ async function startAudio() {
   }
 }
 let objectUrl = "";
+let archiveTimer: ReturnType<typeof setTimeout> | undefined;
+let archiveAbort: AbortController | null = null;
+function cancelBackgroundArchive() {
+  if (archiveTimer) {
+    clearTimeout(archiveTimer);
+    archiveTimer = undefined;
+  }
+  archiveAbort?.abort();
+  archiveAbort = null;
+}
+function scheduleBackgroundArchive(
+  ticket: number,
+  track: Track,
+  quality: string,
+  stream: PlaybackStream,
+) {
+  cancelBackgroundArchive();
+  if (!isAudioCacheAvailable() || !audioCacheEnabled.value) return;
+  if (stream.format !== "audio" || !/^\/api\/media\/[a-f0-9-]+$/.test(stream.url)) return;
+  const controller = new AbortController();
+  archiveAbort = controller;
+  archiveTimer = setTimeout(() => {
+    archiveTimer = undefined;
+    if (!isPlaybackCurrent(ticket) || controller.signal.aborted) return;
+    void archiveStreamToCache(track, quality, stream, controller.signal);
+  }, 2200);
+}
+async function resolveBroadcastStream(
+  track: Track,
+  quality: string,
+  signal: AbortSignal,
+): Promise<PlaybackStream | undefined> {
+  try {
+    if (track.source === "local" && track.streamUrl) {
+      return await api<PlaybackStream>(
+        "extract-media/play",
+        { url: track.streamUrl, referer: track.referer, hls: track.hls },
+        signal,
+      );
+    }
+    return await api<PlaybackStream>(
+      "play-url",
+      { source: track.source, item: track, quality, preload: true },
+      signal,
+    );
+  } catch {
+    return undefined;
+  }
+}
 let hlsEngine: import("hls.js").default | null = null;
 let cancelHls: (() => void) | null = null;
 function cleanupHls() {
@@ -374,6 +431,7 @@ function cleanupHls() {
 }
 function releaseMedia(retainFocus = false) {
   cancelRecovery();
+  cancelBackgroundArchive();
   upcoming.clear();
   clearStream();
   rejectStart?.(new Error("已取消加载"));
@@ -498,7 +556,8 @@ export async function playTrack(track: Track, queue?: Track[], options: { skipOn
   return attemptTrack(track, queue, options.skipOnFailure === true);
 }
 async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, startAt = 0,
-  resume?: { play: boolean; source?: ResumeSource; choice?: PlaybackStream }): Promise<boolean | undefined> {
+  resume?: { play: boolean; source?: ResumeSource; choice?: PlaybackStream },
+  skipDiskCache = false): Promise<boolean | undefined> {
   resumePending = false;
   if (disposed) return;
   const ticket = ++generation;
@@ -531,10 +590,26 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
   playbackError.value = "";
   loading.value = true;
   let usedPreload = false;
+  let usedDiskCache = false;
+  let diskCacheBlob: Blob | undefined;
   try {
     let stream: PlaybackStream;
     let localFile: Blob | undefined;
+    const activeQuality = library.quality;
     const cached = prepared ? await prepared : undefined;
+    if (!isPlaybackCurrent(ticket)) return;
+    const eligibleForDiskCache =
+      !skipDiskCache &&
+      !resume?.choice &&
+      !resume?.source &&
+      track.source !== "request" &&
+      !(track.source === "local" && !track.streamUrl) &&
+      !cached?.file &&
+      isAudioCacheAvailable() &&
+      audioCacheEnabled.value;
+    const diskHit = eligibleForDiskCache
+      ? await readCachedAudio(track, activeQuality)
+      : undefined;
     if (!isPlaybackCurrent(ticket)) return;
     if (resume?.choice) {
       stream = resume.choice;
@@ -542,6 +617,19 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
       stream = { url: resume.source.url, format: resume.source.hls ? "hls" : "audio" };
     } else if (track.source === "request") {
       stream = { url: track.requestUrl, format: track.requestHls ? "hls" : "audio" };
+    } else if (diskHit) {
+      usedDiskCache = true;
+      diskCacheBlob = diskHit.blob;
+      objectUrl = URL.createObjectURL(diskHit.blob);
+      stream = {
+        url: cached?.stream?.url || objectUrl,
+        format: "audio",
+        ...(diskHit.meta.bitrate ? { bitrate: diskHit.meta.bitrate } : {}),
+        ...(diskHit.meta.codec ? { codec: diskHit.meta.codec } : {}),
+        ...(diskHit.meta.streamSource ? { source: diskHit.meta.streamSource } : {}),
+        ...(diskHit.meta.service ? { service: diskHit.meta.service } : {}),
+        ...(diskHit.meta.matched ? { matched: diskHit.meta.matched } : {}),
+      };
     } else if (track.source === "local") {
       if (track.streamUrl) {
         if (cached?.stream) {
@@ -549,6 +637,7 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
           stream = cached.stream;
           if (cached.file) {
             objectUrl = URL.createObjectURL(cached.file);
+            void writeCachedAudio(track, activeQuality, cached.file, stream);
           }
         } else {
           stream = await api<PlaybackStream>(
@@ -571,21 +660,24 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
     } else if (cached?.stream) {
       usedPreload = true;
       stream = cached.stream;
-      if (cached.file) objectUrl = URL.createObjectURL(cached.file);
+      if (cached.file) {
+        objectUrl = URL.createObjectURL(cached.file);
+        void writeCachedAudio(track, activeQuality, cached.file, stream);
+      }
     } else {
       stream = await api<PlaybackStream>(
         "play-url",
         {
           source: track.source,
           item: track,
-          quality: library.quality,
+          quality: activeQuality,
         },
         request.signal,
       );
     }
     if (!isPlaybackCurrent(ticket)) return;
     if ((autoplay && !(await focus.acquire(claim))) || !isPlaybackCurrent(ticket)) return;
-    selectStream(stream, localFile);
+    selectStream(stream, localFile || diskCacheBlob);
     const { url } = stream;
     const hls = stream.format === "hls";
     // A blob URL is only valid on this device. Broadcast the original server URL.
@@ -603,13 +695,32 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
       }
     }
     if (!isPlaybackCurrent(ticket)) return;
-    broadcastSource.value = { id: resume?.source?.id || newId(), media: localFile || url, hls };
+    const sourceId = resume?.source?.id || newId();
+    if (usedDiskCache && url === objectUrl && diskCacheBlob) {
+      // Register a lightweight server relay token in the background for studio listeners
+      // without uploading the cached local Blob or delaying local playback.
+      void resolveBroadcastStream(track, activeQuality, request.signal).then((remote) => {
+        if (!isPlaybackCurrent(ticket)) return;
+        broadcastSource.value = remote?.url
+          ? { id: sourceId, media: remote.url, hls: remote.format === "hls" }
+          : { id: sourceId, media: diskCacheBlob!, hls: false };
+      });
+    } else {
+      broadcastSource.value = { id: sourceId, media: localFile || url, hls };
+    }
+    if (!usedDiskCache && !objectUrl && !localFile && !hls) {
+      scheduleBackgroundArchive(ticket, track, activeQuality, stream);
+    }
     updateMetadata(track);
     return true;
   } catch (error) {
+    if (usedDiskCache && isPlaybackCurrent(ticket) && !(error instanceof DOMException && error.name === "NotAllowedError")) {
+      await deleteCachedAudio(track, library.quality);
+      return attemptTrack(track, undefined, autoSkip, startAt, resume, true);
+    }
     if (usedPreload && isPlaybackCurrent(ticket) && !(error instanceof DOMException && error.name === "NotAllowedError")) {
       // A signed link may have expired since preparation. Retry the normal resolver once.
-      return attemptTrack(track, undefined, autoSkip, startAt, resume);
+      return attemptTrack(track, undefined, autoSkip, startAt, resume, skipDiskCache);
     }
     return (await handlePlaybackFailure(ticket, error)) ?? false;
   } finally {

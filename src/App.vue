@@ -123,6 +123,15 @@ import {
 import { lyricBindings } from "./lyric-preferences";
 import { deleteAudio, storeAudio } from "./local-audio";
 import {
+  audioCacheEnabled,
+  audioCacheLimitMb,
+  audioCacheStats,
+  clearAudioCache,
+  formatCacheBytes,
+  refreshAudioCacheStats,
+  type CacheLimitMb,
+} from "./audio-cache";
+import {
   current,
   following,
   queueHidden,
@@ -457,6 +466,41 @@ const qualityOptions: SelectOption[] = [
   { value: "best", label: "最高可用音质" },
   { value: "128k", label: "省流量" },
 ];
+const cacheLimitOptions: SelectOption[] = [
+  { value: "200", label: "200 MB（轻量）" },
+  { value: "500", label: "500 MB（推荐）" },
+  { value: "1024", label: "1 GB（畅听）" },
+  { value: "2048", label: "2 GB（无损发烧）" },
+];
+const cacheLimitSelect = computed({
+  get: () => String(audioCacheLimitMb.value),
+  set: (val: string) => {
+    audioCacheLimitMb.value = Number(val) as CacheLimitMb;
+  },
+});
+const cacheLimitLabel = computed(() =>
+  audioCacheLimitMb.value >= 1024
+    ? `${audioCacheLimitMb.value / 1024} GB`
+    : `${audioCacheLimitMb.value} MB`,
+);
+const cacheUsagePct = computed(() => {
+  const maxBytes = audioCacheLimitMb.value * 1024 * 1024;
+  if (!maxBytes || !audioCacheStats.value.bytes) return 0;
+  return Math.min(100, Math.max(1, Math.round((audioCacheStats.value.bytes / maxBytes) * 100)));
+});
+const clearingAudioCache = ref(false);
+async function handleClearAudioCache() {
+  if (clearingAudioCache.value || !audioCacheStats.value.count) return;
+  clearingAudioCache.value = true;
+  try {
+    await clearAudioCache();
+    notify("已清空在线歌曲本地缓存");
+  } catch {
+    notify("清理缓存失败，请稍后重试");
+  } finally {
+    clearingAudioCache.value = false;
+  }
+}
 const artistTabItems: TabItem[] = [
   { value: "music", label: "热门歌曲" },
   { value: "album", label: "歌手专辑" },
@@ -929,6 +973,13 @@ watch(preloadNext, (value) => {
     localStorage.setItem("music-web:preload-next", value ? "1" : "0");
   } catch { /* Session only. */ }
 });
+watch(
+  page,
+  (nextPage) => {
+    if (nextPage === "settings") void refreshAudioCacheStats();
+  },
+  { immediate: true },
+);
 watch(
   [detailPanel, panelOpen, rosterOpen],
   () => {
@@ -2529,7 +2580,41 @@ watch(playbackError, (value) => {
               <span>预加载下一首</span>
               <UiSwitch v-model="preloadNext" aria-label="预加载下一首" />
             </div>
-            <p class="muted">播放时提前准备下一首，减少切歌等待。缓存仅保留在本机内存中，会额外使用流量。</p>
+            <p class="muted">播放时提前缓冲下一首，减少切歌等待；开启本地缓存后会自动持久化到本机，避免重复下载。</p>
+            <div class="setting-row" style="margin-top: 14px">
+              <span>自动缓存听过的歌曲</span>
+              <UiSwitch v-model="audioCacheEnabled" aria-label="自动缓存听过的歌曲" />
+            </div>
+            <div class="setting-row">
+              <span>本地缓存空间上限</span>
+              <UiSelect
+                v-model="cacheLimitSelect"
+                :options="cacheLimitOptions"
+                :disabled="!audioCacheEnabled"
+                aria-label="本地缓存空间上限"
+              />
+            </div>
+            <div class="audio-cache-card" aria-live="polite">
+              <div class="audio-cache-card__head">
+                <span class="audio-cache-card__stat">
+                  已缓存 <b>{{ audioCacheStats.count }}</b> 首在线歌曲 ·
+                  <b>{{ formatCacheBytes(audioCacheStats.bytes) }}</b> / {{ cacheLimitLabel }}
+                </span>
+                <UiButton
+                  size="xs"
+                  variant="subtle"
+                  :loading="clearingAudioCache"
+                  :disabled="!audioCacheStats.count || clearingAudioCache"
+                  @click="handleClearAudioCache"
+                >
+                  清空缓存
+                </UiButton>
+              </div>
+              <div class="audio-cache-card__bar" aria-hidden="true">
+                <i :style="{ width: `${cacheUsagePct}%` }"></i>
+              </div>
+            </div>
+            <p class="muted">听过或预加载完成的在线歌曲会自动存入浏览器本地 IndexedDB，再次播放零流量毫秒级秒开；空间满后自动按最近最少播放淘汰旧歌，清空缓存不会影响「本地音乐」中手动导入的文件。</p>
           </section>
           <section class="settings-section">
             <h2>外观与动效</h2>

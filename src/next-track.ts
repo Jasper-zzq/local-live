@@ -1,5 +1,11 @@
 import { anySignal, timeoutSignal } from "./abort";
 import { api } from "./api";
+import {
+  audioCacheEnabled,
+  isAudioCacheAvailable,
+  readCachedAudio,
+  writeCachedAudio,
+} from "./audio-cache";
 import { trackKey } from "./library";
 import { readAudio } from "./local-audio";
 import type { PlaybackStream } from "./stream-quality";
@@ -76,8 +82,20 @@ export class NextTrackCache {
     void ready.then(async result => {
       if (this.entry !== entry || !result?.stream) return;
       try {
+        if (isAudioCacheAvailable() && audioCacheEnabled.value) {
+          const hit = await readCachedAudio(track, quality);
+          if (hit) {
+            if (this.entry === entry) result.file = hit.blob;
+            return;
+          }
+        }
         const file = await bufferAudio(result.stream, cancel.signal);
-        if (this.entry === entry) result.file = file;
+        if (this.entry === entry) {
+          result.file = file;
+          if (file && isAudioCacheAvailable() && audioCacheEnabled.value) {
+            void writeCachedAudio(track, quality, file, result.stream);
+          }
+        }
       } catch {
         // Speculative failures must not mark the song unplayable or disturb the current one.
         if (this.entry === entry) this.clear();
