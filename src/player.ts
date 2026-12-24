@@ -543,11 +543,31 @@ async function attemptTrack(track: Track, queue?: Track[], autoSkip = false, sta
     } else if (track.source === "request") {
       stream = { url: track.requestUrl, format: track.requestHls ? "hls" : "audio" };
     } else if (track.source === "local") {
-      const blob = cached?.file ?? await readAudio(String(track.id));
-      if (!isPlaybackCurrent(ticket)) return;
-      localFile = blob;
-      objectUrl = URL.createObjectURL(blob);
-      stream = { url: objectUrl, format: "audio" };
+      if (track.streamUrl) {
+        if (cached?.stream) {
+          usedPreload = true;
+          stream = cached.stream;
+          if (cached.file) {
+            objectUrl = URL.createObjectURL(cached.file);
+          }
+        } else {
+          stream = await api<PlaybackStream>(
+            "extract-media/play",
+            {
+              url: track.streamUrl,
+              referer: track.referer,
+              hls: track.hls,
+            },
+            request.signal,
+          );
+        }
+      } else {
+        const blob = cached?.file ?? await readAudio(String(track.id));
+        if (!isPlaybackCurrent(ticket)) return;
+        localFile = blob;
+        objectUrl = URL.createObjectURL(blob);
+        stream = { url: objectUrl, format: "audio" };
+      }
     } else if (cached?.stream) {
       usedPreload = true;
       stream = cached.stream;

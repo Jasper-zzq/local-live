@@ -21,14 +21,20 @@ import TrackCover from "./TrackCover.vue";
 import type { Track } from "./types";
 import { UiButton } from "./ui";
 
-const props = defineProps<{
-  tracks: Track[];
-  playable: (track: Track) => boolean;
-  sourceLabel: (source: string) => string;
-  providerName: (source: string) => string;
-  removable: boolean;
-  requesting: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    tracks: Track[];
+    playable: (track: Track) => boolean;
+    sourceLabel: (source: string) => string;
+    providerName: (source: string) => string;
+    removable: boolean;
+    removeLabel?: string;
+    requesting: string;
+  }>(),
+  {
+    removeLabel: "从歌单移除",
+  },
+);
 const emit = defineEmits<{
   select: [track: Track];
   request: [track: Track];
@@ -118,7 +124,9 @@ function select(event: MouseEvent, track: Track) {
           >
           <small v-else class="truncate" :title="track.artist">
             {{ track.artist || "未知歌手"
-            }}<span class="mobile-origin"> · {{ providerName(track.source) }}</span>
+            }}<span class="mobile-origin">
+              · {{ track.formatBadge ? `${providerName(track.source)} (${track.formatBadge})` : providerName(track.source) }}
+            </span>
           </small>
         </span>
       </button>
@@ -128,7 +136,7 @@ function select(event: MouseEvent, track: Track) {
         {{ matchedStream.service }}
       </span>
       <span v-else class="source-cell truncate" :title="sourceLabel(track.source)">{{
-        providerName(track.source)
+        track.formatBadge ? `${providerName(track.source)} · ${track.formatBadge}` : providerName(track.source)
       }}</span>
       <span class="time-col">{{ trackLength(track) }}</span>
       <div class="row-actions" @click.stop @dblclick.stop>
@@ -188,7 +196,7 @@ function select(event: MouseEvent, track: Track) {
       </button>
       <button @click="action('add')"><ListPlus :size="16" />加入歌单</button>
       <button v-if="removable" class="danger-item" @click="action('remove')">
-        <Trash2 :size="16" />从歌单移除
+        <Trash2 :size="16" />{{ props.removeLabel }}
       </button>
     </div>
   </dialog>

@@ -105,6 +105,7 @@ export function useStudio(hideTitle: Ref<boolean>, send: (command: RoomCommand) 
     const track = localTracks.value.get(event.slot);
     if (!track || signal.aborted) return;
     try {
+      if (track.streamUrl) throw new Error("网页在线流不支持无人值守，可重新下载到本地音乐");
       const file = await readAudio(String(track.id));
       if (signal.aborted) return;
       if (!file.size || file.size > maxAudioBytes) throw new Error("文件为空或超过 128 MB");

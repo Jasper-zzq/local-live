@@ -5,6 +5,78 @@ import { parseStream } from "music-metadata";
 import { audioFromFormat, metadataOptions, type AudioInfo, type StreamDetails } from "../shared/audio-quality.js";
 import { updateStatus } from "./provider-status.js";
 import { isSharedAudio, playSharedAudio, sharedFileInfo } from "./playlists.js";
+import { safeUpstreamGetStream } from "./ssrf.js";
+interface CachedMediaPayload {
+  body: Buffer;
+  contentType: string;
+  expires: number;
+}
+
+const MAX_RECENT_PAYLOAD_BYTES = 32 * 1024 * 1024;
+const RECENT_PAYLOAD_TTL_MS = 90_000;
+const recentPayloads = new Map<string, CachedMediaPayload>();
+
+function pruneRecentPayloads() {
+  const now = Date.now();
+  for (const [key, entry] of recentPayloads) {
+    if (entry.expires <= now) recentPayloads.delete(key);
+  }
+  while (recentPayloads.size > 2) {
+    const oldest = recentPayloads.keys().next().value;
+    if (!oldest) break;
+    recentPayloads.delete(oldest);
+  }
+}
+
+function captureFullStream(
+  token: string,
+  stream: Readable,
+  totalBytes: number,
+  contentType: string,
+) {
+  const chunks: Buffer[] = [];
+  let received = 0;
+  let aborted = false;
+  function onData(chunk: Buffer) {
+    if (aborted) return;
+    received += chunk.length;
+    if (received > totalBytes || received > MAX_RECENT_PAYLOAD_BYTES) {
+      aborted = true;
+      chunks.length = 0;
+      cleanup();
+      return;
+    }
+    chunks.push(Buffer.from(chunk));
+  }
+  function onEnd() {
+    cleanup();
+    if (!aborted && received === totalBytes && received >= 1024) {
+      pruneRecentPayloads();
+      recentPayloads.set(token, {
+        body: Buffer.concat(chunks, totalBytes),
+        contentType,
+        expires: Date.now() + RECENT_PAYLOAD_TTL_MS,
+      });
+    }
+    chunks.length = 0;
+  }
+  function onError() {
+    aborted = true;
+    chunks.length = 0;
+    cleanup();
+  }
+  function cleanup() {
+    stream.off("data", onData);
+    stream.off("end", onEnd);
+    stream.off("error", onError);
+    stream.off("close", onError);
+  }
+  stream.on("data", onData);
+  stream.once("end", onEnd);
+  stream.once("error", onError);
+  stream.once("close", onError);
+}
+
 const media = new Map<
   string,
   {
@@ -12,6 +84,7 @@ const media = new Map<
     headers: Record<string, string>;
     source: string;
     expires: number;
+    ssrfSafe?: boolean;
     details?: StreamDetails;
     probe?: Promise<AudioInfo>;
   }
@@ -48,6 +121,7 @@ export function registerMedia(source: string, result: any, details?: StreamDetai
     url: url.href,
     headers,
     source,
+    ssrfSafe: Boolean(result.ssrfSafe),
     details,
     expires: Date.now() + 3600000,
   });
@@ -95,16 +169,72 @@ export async function streamMedia(
   const item = media.get(token);
   if (!item || item.expires < Date.now())
     return new Response("播放地址已过期，请重新播放", { status: 410 });
-  try {
-    const upstream = await axios.get(item.url, {
-      responseType: "stream",
-      signal,
-      timeout: 15000,
-      decompress: false,
-      maxContentLength: Infinity,
-      headers: { ...item.headers, ...(range ? { Range: range } : {}) },
-      validateStatus: () => true,
+  pruneRecentPayloads();
+  const cachedPayload = recentPayloads.get(token);
+  if (cachedPayload) {
+    const total = cachedPayload.body.length;
+    const baseHeaders: Record<string, string> = {
+      "Content-Type": cachedPayload.contentType,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, max-age=3600",
+    };
+    const rangeMatch = range ? /^bytes=(\d*)-(\d*)$/i.exec(range.trim()) : null;
+    if (rangeMatch && (rangeMatch[1] || rangeMatch[2])) {
+      const start = rangeMatch[1]
+        ? Number(rangeMatch[1])
+        : Math.max(0, total - Number(rangeMatch[2]));
+      const end = rangeMatch[1] && rangeMatch[2]
+        ? Math.min(total - 1, Number(rangeMatch[2]))
+        : total - 1;
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= total || end < start) {
+        return new Response(null, {
+          status: 416,
+          headers: { ...baseHeaders, "Content-Range": `bytes */${total}` },
+        });
+      }
+      const slice = cachedPayload.body.subarray(start, end + 1);
+      return new Response(new Uint8Array(slice), {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Length": String(slice.length),
+          "Content-Range": `bytes ${start}-${end}/${total}`,
+        },
+      });
+    }
+    return new Response(new Uint8Array(cachedPayload.body), {
+      status: 200,
+      headers: {
+        ...baseHeaders,
+        "Content-Length": String(total),
+      },
     });
+  }
+  try {
+    const reqHeaders = { ...item.headers, ...(range ? { Range: range } : {}) };
+    let upstream;
+    let resolvedBaseUrl = item.url;
+    if (item.ssrfSafe) {
+      const safeRes = await safeUpstreamGetStream(item.url, {
+        headers: reqHeaders,
+        signal,
+        timeoutMs: 15000,
+        decompress: false,
+      });
+      upstream = safeRes.response;
+      resolvedBaseUrl = safeRes.finalUrl;
+    } else {
+      upstream = await axios.get(item.url, {
+        responseType: "stream",
+        signal,
+        timeout: 15000,
+        decompress: false,
+        maxContentLength: Infinity,
+        headers: reqHeaders,
+        validateStatus: () => true,
+      });
+      resolvedBaseUrl = upstream.request?.res?.responseUrl || item.url;
+    }
     const contentType = String(upstream.headers["content-type"] || "");
     if (
       upstream.status === 200 &&
@@ -132,13 +262,14 @@ export async function streamMedia(
           "该资源需要平台授权，原插件未提供授权播放信息，请选择其他资源或音质",
         );
       }
-      const baseUrl = upstream.request?.res?.responseUrl || item.url;
+      const baseUrl = resolvedBaseUrl;
       const relay = (uri: string) =>
         uri.startsWith("data:")
           ? uri
           : registerMedia(item.source, {
               url: new URL(uri, baseUrl).href,
               headers: item.headers,
+              ssrfSafe: item.ssrfSafe,
             });
       const manifest = raw
         .split(/\r?\n/)
@@ -159,7 +290,11 @@ export async function streamMedia(
         },
       });
     }
-    const headers = new Headers({ "Cache-Control": "no-store" });
+    const cacheControl =
+      upstream.status >= 200 && upstream.status < 300
+        ? "private, max-age=3600"
+        : "no-store";
+    const headers = new Headers({ "Cache-Control": cacheControl });
     for (const key of [
       "content-type",
       "content-length",
@@ -176,10 +311,29 @@ export async function streamMedia(
       });
     const body = Readable.toWeb(upstream.data) as ReadableStream;
     // Safari can request only bytes 0-1 to check range support. Wait for the real header.
-    const initialRange = /^bytes 0-(\d+)\//.exec(headers.get("content-range") || "");
+    const initialRange = /^bytes 0-(\d+)\/(\d+)$/.exec(headers.get("content-range") || "");
     if (item.details && !item.probe && !(item.details.bitrate && item.details.codec) &&
         (upstream.status === 200 || (upstream.status === 206 && Number(initialRange?.[1]) >= 4095))) {
       item.probe = inspectHeader(upstream.data, headers);
+    }
+    const fullZeroRangeTotal =
+      upstream.status === 206 &&
+      initialRange &&
+      Number(initialRange[1]) + 1 === Number(initialRange[2])
+        ? Number(initialRange[2])
+        : 0;
+    const fullBodyTotal =
+      upstream.status === 200
+        ? Number(headers.get("content-length") || 0)
+        : fullZeroRangeTotal;
+    if (
+      Number.isSafeInteger(fullBodyTotal) &&
+      fullBodyTotal >= 1024 &&
+      fullBodyTotal <= MAX_RECENT_PAYLOAD_BYTES &&
+      !headers.has("content-encoding") &&
+      !/text\/|json|mpegurl/i.test(contentType)
+    ) {
+      captureFullStream(token, upstream.data, fullBodyTotal, contentType || "audio/mpeg");
     }
     return new Response(body, {
       status: upstream.status,

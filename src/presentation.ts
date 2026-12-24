@@ -26,9 +26,16 @@ function fallbackCover(id: Track["id"]) {
   return "/covers/" + roomCovers[hash % roomCovers.length] + ".png";
 }
 
+const inlineArtworkPattern = /^data:image\/(?:webp|jpeg|png|gif);base64,[A-Za-z0-9+/=]+$/;
+
 export function artwork(item: Track) {
   const url = item.artwork || item.coverImg || item.avatar || "";
-  const src = typeof url === "string" && /^https?:\/\//.test(url) ? url.replace("{size}", "400") : "";
+  const src =
+    typeof url === "string" && /^https?:\/\//.test(url)
+      ? url.replace("{size}", "400")
+      : typeof url === "string" && url.length <= 160 * 1024 && inlineArtworkPattern.test(url)
+        ? url
+        : "";
   if (item.source === "room" && (!src || src === failedRoomCover.value)) return fallbackCover(item.id);
   return src;
 }

@@ -20,7 +20,15 @@ interface Entry {
 }
 
 async function resolveTrack(track: Track, quality: string, signal: AbortSignal): Promise<PreparedTrack> {
-  if (track.source === "local") return { file: await readAudio(String(track.id)) };
+  if (track.source === "local") {
+    if (track.streamUrl) {
+      const stream = await api<PlaybackStream>("extract-media/play", {
+        url: track.streamUrl, referer: track.referer, hls: track.hls,
+      }, signal);
+      return { stream };
+    }
+    return { file: await readAudio(String(track.id)) };
+  }
   const stream = await api<PlaybackStream>("play-url", {
     source: track.source, item: track, quality, preload: true,
   }, signal);

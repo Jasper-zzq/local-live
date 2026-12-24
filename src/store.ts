@@ -127,8 +127,12 @@ export async function toggleLike(track: Track, signal?: AbortSignal) {
   notify(`正在检查「${track.title}」的播放资源…`);
   try {
     if (track.source === "local") {
-      const audio = await readAudio(String(track.id));
-      if (!audio.size) throw new Error("本地音频文件为空，请重新导入");
+      if (track.streamUrl) {
+        await api("extract-media/play", { url: track.streamUrl, referer: track.referer, hls: track.hls }, signal);
+      } else {
+        const audio = await readAudio(String(track.id));
+        if (!audio.size) throw new Error("本地媒体文件为空，请重新导入");
+      }
     } else {
       if (!sourceIds.includes(track.source) && !needsMatch(track.source) && track.source !== sharedFileSource)
         throw new Error("此音源已移除，请选择其他来源");

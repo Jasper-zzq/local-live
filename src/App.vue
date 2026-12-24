@@ -45,6 +45,7 @@ import {
   Zap,
   Sparkles,
   Flame,
+  Globe,
 } from "lucide-vue-next";
 import NowPlaying from "./NowPlaying.vue";
 import PlayQueue from "./PlayQueue.vue";
@@ -84,6 +85,13 @@ import StudioEntryRibbon from "./StudioEntryRibbon.vue";
 import ListeningStats from "./ListeningStats.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
 import SharePlaylist from "./SharePlaylist.vue";
+import WebMediaExtractor from "./WebMediaExtractor.vue";
+import {
+  LOCAL_FILE_ACCEPT,
+  LOCAL_FORMATS_SUMMARY,
+  isSupportedLocalFile,
+} from "../shared/media-formats";
+import { inspectImportedMediaBlob } from "./local-metadata";
 import { sanitizeLocalPlaylistCover, sharedFileSource } from "../shared/playlists";
 import {
   calcExpMultiplier,
@@ -113,7 +121,7 @@ import {
   mergePlaylists,
 } from "./playlist-json";
 import { lyricBindings } from "./lyric-preferences";
-import { storeAudio } from "./local-audio";
+import { deleteAudio, storeAudio } from "./local-audio";
 import {
   current,
   following,
@@ -1715,9 +1723,25 @@ async function submitDialog() {
   dialog.value?.close();
 }
 function removeTrack(track: Track) {
+  const key = trackKey(track);
+  if (page.value === "local" && track.source === "local") {
+    for (const list of library.playlists) {
+      list.tracks = list.tracks.filter((t) => trackKey(t) !== key);
+    }
+    library.queue = library.queue.filter((t) => trackKey(t) !== key);
+    if (current.value && trackKey(current.value) === key) {
+      stop();
+      current.value = null;
+    }
+    if (!track.streamUrl) {
+      void deleteAudio(String(track.id));
+    }
+    notify(`已从本地音乐删除「${displayTitle(track.title)}」`);
+    return;
+  }
   if (activePlaylist.value)
     activePlaylist.value.tracks = activePlaylist.value.tracks.filter(
-      (t) => trackKey(t) !== trackKey(track),
+      (t) => trackKey(t) !== key,
     );
 }
 function exportBackup() {
@@ -1791,6 +1815,22 @@ async function readBackup(event: Event) {
     input.value = "";
   }
 }
+const webExtractorDialog = ref<InstanceType<typeof WebMediaExtractor>>();
+
+function appendLocalTracks(tracks: Track[], playFirst = false) {
+  if (!tracks.length) return;
+  let p = library.playlists.find((item) => item.id === "local-files");
+  if (!p) {
+    p = { id: "local-files", name: "本地导入", tracks: [] };
+    library.playlists.push(p);
+  }
+  p.tracks = uniqueTracks([...tracks, ...p.tracks]);
+  navigate("local", undefined, true);
+  if (playFirst) {
+    void activateTrack(tracks[0], p.tracks);
+  }
+}
+
 async function importLocal(event: Event) {
   const input = event.target as HTMLInputElement;
   const files = [...(input.files || [])];
@@ -1802,34 +1842,35 @@ async function importFiles(files: File[]) {
   localBusy.value = true;
   const tracks: Track[] = [];
   try {
-    for (const file of files) {
-      if (!file.type.startsWith("audio/") && !/\.(mp3|wav|flac|m4a|ogg|aac|opus)$/i.test(file.name))
-        continue;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (!isSupportedLocalFile(file)) continue;
       const id = `${file.name}:${file.size}:${file.lastModified}`;
-      localProgress.value = "正在导入 " + (tracks.length + 1) + " / " + files.length;
-      await storeAudio(id, file);
+      localProgress.value = `正在解析 ${i + 1} / ${files.length}`;
+      const inspected = await inspectImportedMediaBlob(file, file.name);
+      await storeAudio(id, inspected.blob);
       tracks.push({
         id,
         source: "local",
         local: true,
-        title: file.name.replace(/\.[^.]+$/, ""),
-        artist: "本地音频",
-        album: "",
+        title: inspected.title,
+        artist: inspected.artist,
+        album: inspected.album,
+        ...(inspected.duration ? { duration: inspected.duration } : {}),
+        ...(inspected.artwork ? { artwork: inspected.artwork } : {}),
+        formatBadge: inspected.formatBadge,
       });
     }
   } catch (err) {
     notify((err as Error).message);
   } finally {
     if (tracks.length) {
-      let p = library.playlists.find((p) => p.id === "local-files");
-      if (!p) {
-        p = { id: "local-files", name: "本地导入", tracks: [] };
-        library.playlists.push(p);
-      }
-      p.tracks = uniqueTracks([...p.tracks, ...tracks]);
-      navigate("local", undefined, true);
+      appendLocalTracks(tracks, false);
+      notify(`已导入 ${tracks.length} 首本地媒体`);
     }
-    if (!tracks.length && !notification.value) notify("未找到支持的音频文件");
+    if (!tracks.length && !notification.value) {
+      notify(`未找到支持的音视频格式（支持 ${LOCAL_FORMATS_SUMMARY}）`);
+    }
     localBusy.value = false;
     localProgress.value = "";
   }
@@ -2082,7 +2123,7 @@ watch(playbackError, (value) => {
         aria-hidden="true"
       ></div>
       <div class="dropzone" v-if="draggingFiles" @dragleave="draggingFiles = false">
-        <Upload />松开导入本地音频
+        <Upload />松开导入本地音视频（MP3 / MP4 / FLAC / M4A / WAV / WebM 等）
       </div>
       <header class="topbar" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
         <template v-if="immersive">
@@ -2673,7 +2714,7 @@ watch(playbackError, (value) => {
                     <span v-if="page === 'playlist' && activePlaylistId === 'favorites'"
                       >点击爱心收藏</span
                     >
-                    <span v-if="page === 'local'">播放时自动上传当前音频供跟听</span>
+                    <span v-if="page === 'local'">支持多格式音视频与网页地址提取 · 播放时自动同步跟听</span>
                   </div>
                 </div>
                 <div
@@ -2696,10 +2737,18 @@ watch(playbackError, (value) => {
                   <UiButton
                     v-if="page === 'local'"
                     size="sm"
+                    variant="subtle"
+                    @click="webExtractorDialog?.open()"
+                  >
+                    <Globe :size="15" />网页地址提取
+                  </UiButton>
+                  <UiButton
+                    v-if="page === 'local'"
+                    size="sm"
                     :loading="localBusy"
                     @click="localInput?.click()"
                   >
-                    <Upload v-if="!localBusy" :size="16" />{{ localBusy ? localProgress : "导入音频" }}
+                    <Upload v-if="!localBusy" :size="16" />{{ localBusy ? localProgress : "导入本地文件" }}
                   </UiButton>
                   <UiButton v-if="page === 'playlist'" size="sm" @click="openDialog('rename')">
                     <Pencil :size="15" />编辑歌单
@@ -3051,7 +3100,8 @@ watch(playbackError, (value) => {
             :playable="playable"
             :source-label="sourceLabel"
             :provider-name="providerName"
-            :removable="page === 'playlist'"
+            :removable="page === 'playlist' || page === 'local'"
+            :remove-label="page === 'local' ? '从本地音乐删除' : '从歌单移除'"
             @select="activateTrack($event, visibleTracks)"
             @expand="expandTrack"
             @remove="removeTrack"
@@ -3241,7 +3291,7 @@ watch(playbackError, (value) => {
                 page === "playlist"
                   ? "搜索音乐，点击爱心或加入歌单"
                   : page === "local"
-                    ? "MP3 / FLAC / WAV / M4A / OGG"
+                    ? LOCAL_FORMATS_SUMMARY + "，或从网页地址提取 MP4 / MP3"
                     : parallelActive && resultSourceFilter
                       ? "可切换音源或查看全部结果"
                       : request || parallelActive
@@ -3251,9 +3301,14 @@ watch(playbackError, (value) => {
             </p>
             <UiButton v-if="page === 'playlist'" @click="navigate('search')">
               <Search :size="16" />搜索音乐</UiButton
-            ><UiButton v-if="page === 'local'" variant="primary" @click="localInput?.click()">
-              <Plus :size="16" />选择音频文件
-            </UiButton>
+            ><div v-if="page === 'local'" class="button-row" style="justify-content: center">
+              <UiButton variant="primary" @click="localInput?.click()">
+                <Plus :size="16" />选择音视频文件
+              </UiButton>
+              <UiButton variant="subtle" @click="webExtractorDialog?.open()">
+                <Globe :size="16" />网页地址提取
+              </UiButton>
+            </div>
           </div>
           <div v-if="(request || parallelActive) && hasMoreResults && !error" class="load-more">
             <UiButton :loading="busy" @click="more">
@@ -3460,7 +3515,7 @@ watch(playbackError, (value) => {
       ref="localInput"
       hidden
       type="file"
-      accept="audio/*,.flac,.m4a,.opus"
+      :accept="LOCAL_FILE_ACCEPT"
       multiple
       @change="importLocal"
     />
@@ -3487,6 +3542,7 @@ watch(playbackError, (value) => {
       @change="pickPlaylistCoverFile"
     />
     <SharePlaylist ref="shareDialog" @published="navigate('shared', undefined, true)" />
+    <WebMediaExtractor ref="webExtractorDialog" @imported="appendLocalTracks" />
     <UiModal
       ref="dialog"
       :title="dialogTitle"

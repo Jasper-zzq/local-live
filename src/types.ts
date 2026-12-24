@@ -8,6 +8,11 @@ export interface Track {
   duration?: number;
   songmid?: string;
   local?: boolean;
+  formatBadge?: string;
+  streamUrl?: string;
+  referer?: string;
+  hls?: boolean;
+  pageUrl?: string;
   [key: string]: any;
 }
 export interface Playlist {

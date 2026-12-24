@@ -9,6 +9,7 @@ import { bodyLimit } from "hono/body-limit";
 import { parseFile } from "music-metadata";
 import { audioFromFormat, metadataOptions, type AudioInfo } from "../shared/audio-quality.js";
 import { studioArtwork } from "../shared/room-artwork.js";
+import { isSupportedUploadMime, normalizeMediaMime } from "../shared/media-formats.js";
 import { maxAudioBytes } from "../shared/room.js";
 import {
   maxPlaylistCoverBytes,
@@ -281,8 +282,9 @@ playlistRoutes.put("/:id/audio/:slot", async c => {
   if (!draft || draft.record.owner !== c.var.session.owner) return c.json({ error: "分享请求已失效" }, 404);
   const size = draft.slots.get(slot);
   if (!size || draft.uploading) return c.json({ error: "音频已上传或顺序错误" }, 409);
-  const mime = c.req.header("content-type")?.split(";")[0] || "";
-  if (!/^audio\/[a-z0-9.+-]+$/i.test(mime)) return c.json({ error: "仅支持音频" }, 415);
+  const rawMime = c.req.header("content-type")?.split(";")[0] || "";
+  if (!isSupportedUploadMime(rawMime)) return c.json({ error: "仅支持主流音视频格式" }, 415);
+  const mime = normalizeMediaMime(rawMime);
   const body = c.req.raw.body;
   if (!body || Number(c.req.header("content-length")) !== size || c.req.header("transfer-encoding"))
     return c.json({ error: "音频大小不符" }, 413);

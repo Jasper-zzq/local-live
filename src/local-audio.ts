@@ -6,7 +6,7 @@ function database(): Promise<IDBDatabase> {
     request.onerror = () => reject(new Error("无法打开本地音频存储"));
   });
 }
-export async function storeAudio(id: string, file: File) {
+export async function storeAudio(id: string, file: Blob) {
   const db = await database();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -28,8 +28,24 @@ export async function readAudio(id: string): Promise<Blob> {
       request.onsuccess = () =>
         request.result
           ? resolve(request.result)
-          : reject(new Error("找不到本地音频，请重新导入文件"));
-      request.onerror = () => reject(new Error("本地音频读取失败"));
+          : reject(new Error("找不到本地媒体文件，请重新导入"));
+      request.onerror = () => reject(new Error("本地媒体读取失败"));
+    });
+  } finally {
+    db.close();
+  }
+}
+export async function deleteAudio(id: string): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  const db = await database().catch(() => null);
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     });
   } finally {
     db.close();

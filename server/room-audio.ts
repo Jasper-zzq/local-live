@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseBuffer } from "music-metadata";
 import { audioFromFormat, metadataOptions, type AudioInfo } from "../shared/audio-quality.js";
+import { isSupportedUploadMime, normalizeMediaMime } from "../shared/media-formats.js";
 import { maxAudioBytes } from "../shared/room.js";
 
 const pending = new Map<string, (url: string) => void>();
@@ -36,8 +37,9 @@ export async function uploadAudio(request: Request) {
   if (!Number.isSafeInteger(size) || size <= 0 || size > maxAudioBytes || request.headers.has("transfer-encoding"))
     return new Response(null, { status: 413 });
   if (reserved + size > 512 * 1024 * 1024) return new Response(null, { status: 507 });
-  const mime = request.headers.get("content-type")?.split(";")[0] || "";
-  if (!/^audio\/[a-z0-9.+-]+$/i.test(mime)) return new Response(null, { status: 415 });
+  const rawMime = request.headers.get("content-type")?.split(";")[0] || "";
+  if (!isSupportedUploadMime(rawMime)) return new Response(null, { status: 415 });
+  const mime = normalizeMediaMime(rawMime);
   uploading.add(token);
   reserved += size;
   let stored = false;

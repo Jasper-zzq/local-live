@@ -5,6 +5,7 @@ import type { ListeningSongInput, PlayableTrackSnapshot } from "../shared/listen
 import { hasMentionForMe } from "../shared/mentions";
 import { findGift, type GiftId } from "../shared/gifts";
 import { studioArtwork } from "../shared/room-artwork";
+import { normalizeMediaMime } from "../shared/media-formats";
 import { audio, broadcastSource, current, currentIndex, following, lyric, lyricOffset, duration, loading,
   playTrack, playing, playbackSnapshot, restorePlayback, receiveBroadcast, receiveClock, roomTrack, leaveRoom, stop } from "./player";
 import { bindAvatarRoomContext } from "./avatar-inspector";
@@ -136,6 +137,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     try {
       let url = "local", hls = false;
       if (track.source === "local") {
+        if (track.streamUrl) throw new Error("在线流媒体链接暂不支持上传点歌，可先下载到本地音乐");
         const file = await readAudio(String(track.id));
         if (controller.signal.aborted) return;
         if (!file.size || file.size > maxAudioBytes) throw new Error("点歌文件为空或超过 128 MB");
@@ -300,12 +302,12 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   watch(playing, (active) => { if (!active) tick(); });
   watch(broadcastSource, source => { if (source) measure(); });
 
-  async function sendFile(file: Blob, token: string, signal: AbortSignal) {
+  async function sendFile(file: Blob, token: string, signal: AbortSignal, nameHint?: string) {
     const response = await fetch("/api/room/audio", {
       method: "PUT", body: file, signal,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": file.type.startsWith("audio/") ? file.type : "audio/mpeg" },
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": normalizeMediaMime(file.type, nameHint) },
     });
-    if (!response.ok) throw new Error(response.status === 507 ? "服务器临时空间不足" : "本地音频上传失败");
+    if (!response.ok) throw new Error(response.status === 507 ? "服务器临时空间不足" : "本地媒体上传失败");
   }
 
   async function putAudio(id: string, token: string) {

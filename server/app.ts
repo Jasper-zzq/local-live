@@ -18,6 +18,11 @@ import {
   sourceActivities,
 } from "./provider-status.js";
 import { mediaDetails, streamMedia } from "./media.js";
+import {
+  extractWebMedia,
+  resolveExtractedStreamPlayback,
+  streamExtractedDownload,
+} from "./web-extractor.js";
 import { registerChoices } from "./audio-sources.js";
 import { isSheetSource, needsMatch } from "../shared/sources.js";
 import { sheetCall } from "./sheets.js";
@@ -216,6 +221,37 @@ app.get("/api/media/:token", (c) =>
   streamMedia(c.req.param("token"), c.req.header("range"), c.req.raw.signal, c.req.header("X-Music-Preload") === "1"),
 );
 app.get("/api/media/:token/info", async (c) => c.json(await mediaDetails(c.req.param("token")) ?? {}));
+
+app.post("/api/extract-media", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const rawUrl = typeof body?.url === "string" ? body.url : "";
+  if (!rawUrl.trim() || rawUrl.length > 4096) {
+    return c.json({ error: "请输入有效的网页地址或媒体直链" }, 400);
+  }
+  try {
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(25000)]);
+    const result = await extractWebMedia(rawUrl, { signal });
+    return c.json(result);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "网页媒体提取失败";
+    return c.json({ error: msg }, 400);
+  }
+});
+
+app.get("/api/extract-media/stream/:token", (c) =>
+  streamExtractedDownload(c.req.param("token"), c.req.raw.signal),
+);
+
+app.post("/api/extract-media/play", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  try {
+    const playback = await resolveExtractedStreamPlayback(body || {}, c.req.raw.signal);
+    return c.json(playback);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "无法解析该流媒体链接";
+    return c.json({ error: msg }, 400);
+  }
+});
 
 app.get("/api/settings", (c) =>
   c.json({ baseUrl: settings.baseUrl, hasApiKey: Boolean(settings.apiKey) }),

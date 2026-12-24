@@ -6,6 +6,7 @@ import { library, notify } from "./store";
 import { readAudio } from "./local-audio";
 import { maxAudioBytes } from "../shared/room";
 import { maxPlaylistTracks, playlistCoverDataUrlPattern } from "../shared/playlists";
+import { normalizeMediaMime } from "../shared/media-formats";
 import { studioArtwork } from "../shared/room-artwork";
 import { UiButton, UiModal, UiSelect } from "./ui";
 
@@ -47,6 +48,7 @@ async function share() {
     const items = [];
     for (const [i, item] of [...tracks].entries()) {
       if (item.source === "local") {
+        if (item.streamUrl) throw new Error("「" + item.title + "」为网页直链流媒体，请先在本地音乐中以「下载到本地」方式导入后再分享");
         const file = await readAudio(String(item.id));
         if (!file.size || file.size > maxAudioBytes) throw new Error("「" + item.title + "」为空或超过 128 MB");
         files.set(i, file);
@@ -68,7 +70,7 @@ async function share() {
     for (const [index, file] of files) {
       progress.value = "上传音频 " + (++done) + " / " + files.size;
       const response = await fetch("/api/shared-playlists/" + draft + "/audio/" + index, {
-        method: "PUT", headers: { "Content-Type": file.type.startsWith("audio/") ? file.type : "audio/mpeg" },
+        method: "PUT", headers: { "Content-Type": normalizeMediaMime(file.type, tracks[index]?.title) },
         body: file, signal: AbortSignal.timeout(180000),
       });
       if (!response.ok) throw new Error((await response.json()).error || "上传失败");
