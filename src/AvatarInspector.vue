@@ -14,8 +14,14 @@ import {
   scheduleCloseAvatarHover,
 } from "./avatar-inspector";
 import ListeningLevel from "./ListeningLevel.vue";
+import { playTrack } from "./player";
 import RoomAvatar from "./RoomAvatar.vue";
+import type { Track } from "./types";
 import { UiButton } from "./ui";
+
+const emit = defineEmits<{
+  searchSong: [query: string];
+}>();
 
 const cardEl = ref<HTMLElement | null>(null);
 const cardHeight = ref(208);
@@ -138,9 +144,22 @@ function previewFromCard() {
       mine: card.isMe,
       online: card.online,
       rank: card.rank,
+      todayTopSong: card.todayTopSong,
     },
     card.avatarUrl,
   );
+}
+
+function activateTodayTopSong() {
+  const song = activeHoverCard.value?.todayTopSong;
+  if (!song) return;
+  closeAvatarHoverImmediate();
+  if (song.track) {
+    void playTrack(song.track as Track);
+    return;
+  }
+  const query = [song.title, song.artist].filter(Boolean).join(" ").trim();
+  if (query) emit("searchSong", query);
 }
 
 const hoverStyle = computed(() => ({
@@ -159,7 +178,7 @@ onBeforeUnmount(() => {
       <aside
         v-if="activeHoverCard"
         ref="cardEl"
-        class="avatar-hover-card"
+        class="avatar-hover-stack"
         :class="`is-${placement}`"
         :style="hoverStyle"
         role="tooltip"
@@ -167,6 +186,22 @@ onBeforeUnmount(() => {
         @pointerenter="keepAvatarHoverOpen"
         @pointerleave="scheduleCloseAvatarHover()"
       >
+        <div v-if="activeHoverCard.todayTopSong" class="avatar-sig-wrap">
+          <button
+            type="button"
+            class="avatar-sig-bubble"
+            :class="{ 'is-hot': activeHoverCard.todayTopSong.plays >= 10 }"
+            :title="`今日最常听《${activeHoverCard.todayTopSong.title}》（${activeHoverCard.todayTopSong.plays} 次）· 点击同听`"
+            @click="activateTodayTopSong"
+          >
+            <span class="avatar-sig-bubble__count">X{{ activeHoverCard.todayTopSong.plays }}</span>
+            <span class="avatar-sig-bubble__divider" aria-hidden="true"></span>
+            <span class="avatar-sig-bubble__title truncate">{{ activeHoverCard.todayTopSong.title }}</span>
+            <span class="avatar-sig-bubble__quote">· 今日偏爱</span>
+          </button>
+        </div>
+
+        <div class="avatar-hover-card">
         <div class="avatar-hover-card__glow" aria-hidden="true"></div>
 
         <header class="avatar-hover-card__head">
@@ -181,6 +216,12 @@ onBeforeUnmount(() => {
             <RoomAvatar
               :avatar="activeHoverCard.avatar"
               :src="activeHoverCard.avatarUrl"
+              :level="activeHoverCard.level"
+              :playing="
+                activeHoverCard.listeningState.kind === 'playing' ||
+                activeHoverCard.listeningState.kind === 'following'
+              "
+              :show-eq="false"
               :previewable="false"
               size="lg"
             />
@@ -191,6 +232,11 @@ onBeforeUnmount(() => {
           <RoomAvatar
             v-else
             :avatar="activeHoverCard.avatar"
+            :level="activeHoverCard.level"
+            :playing="
+              activeHoverCard.listeningState.kind === 'playing' ||
+              activeHoverCard.listeningState.kind === 'following'
+            "
             :previewable="false"
             size="lg"
           />
@@ -279,6 +325,7 @@ onBeforeUnmount(() => {
           <ZoomIn :size="12" />
           <span>点击头像查看大图</span>
         </button>
+        </div>
       </aside>
     </Transition>
 
@@ -331,11 +378,124 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.avatar-hover-card {
+.avatar-hover-stack {
   position: fixed;
   z-index: 9500;
   width: 288px;
   max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.avatar-sig-wrap {
+  position: relative;
+  margin-left: 10px;
+  max-width: calc(100% - 14px);
+}
+
+.avatar-sig-bubble {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 6px 12px 6px 9px;
+  border-radius: 14px 14px 14px 5px;
+  background: var(--glass-floating, rgba(38, 43, 55, 0.9));
+  backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  -webkit-backdrop-filter: var(--glass-blur-heavy, blur(42px) saturate(190%));
+  border: 1.5px solid var(--accent-border);
+  color: var(--fg);
+  box-shadow:
+    var(--glass-specular-strong),
+    var(--glass-shadow-sm);
+  cursor: pointer;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.avatar-sig-bubble::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  bottom: -6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--glass-floating, rgba(38, 43, 55, 0.9));
+  border: 1.5px solid var(--accent-border);
+  transition: border-color 160ms ease;
+}
+
+.avatar-sig-bubble:hover {
+  transform: translateY(-1.5px);
+  border-color: var(--accent);
+}
+
+.avatar-sig-bubble:hover::after {
+  border-color: var(--accent);
+}
+
+.avatar-sig-bubble.is-hot {
+  border-color: var(--status-warn-border);
+}
+
+.avatar-sig-bubble.is-hot::after {
+  border-color: var(--status-warn-border);
+}
+
+.avatar-sig-bubble.is-hot:hover,
+.avatar-sig-bubble.is-hot:hover::after {
+  border-color: var(--gold);
+}
+
+.avatar-sig-bubble__count {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 850;
+  font-style: italic;
+  line-height: 1;
+  color: var(--accent);
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.avatar-sig-bubble.is-hot .avatar-sig-bubble__count {
+  color: var(--status-warn-fg);
+}
+
+.avatar-sig-bubble__divider {
+  width: 1px;
+  height: 11px;
+  flex-shrink: 0;
+  background: var(--glass-border-strong);
+}
+
+.avatar-sig-bubble__title {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--fg-strong);
+}
+
+.avatar-sig-bubble__quote {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.avatar-hover-card {
+  position: relative;
+  width: 100%;
   padding: 13px 14px;
   border-radius: 18px;
   background: var(--glass-floating, rgba(28, 30, 37, 0.76));
@@ -347,8 +507,6 @@ onBeforeUnmount(() => {
     var(--glass-shadow),
     var(--glass-specular-strong);
   overflow: hidden;
-  pointer-events: auto;
-  user-select: none;
 }
 
 .avatar-hover-card__glow {
@@ -368,8 +526,8 @@ onBeforeUnmount(() => {
   transform: translateY(5px) scale(0.97);
 }
 
-.avatar-hover-card.is-top.avatar-pop-enter-from,
-.avatar-hover-card.is-top.avatar-pop-leave-to {
+.avatar-hover-stack.is-top.avatar-pop-enter-from,
+.avatar-hover-stack.is-top.avatar-pop-leave-to {
   transform: translateY(-5px) scale(0.97);
 }
 

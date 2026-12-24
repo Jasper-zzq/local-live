@@ -18,6 +18,13 @@ export interface PlayableTrackSnapshot {
   [key: string]: unknown;
 }
 
+export interface TodayTopSong {
+  title: string;
+  artist?: string;
+  plays: number;
+  track?: PlayableTrackSnapshot;
+}
+
 export interface ListeningSongInput {
   source?: string;
   id?: string | number;

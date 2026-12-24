@@ -79,7 +79,16 @@ function select(user: Listener) {
       <div v-if="room.me" class="identity">
         <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="chat" />
         <div>
-          <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /></strong><small>{{ room.me.ip }}</small>
+          <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /> <AudioLines v-if="onAir" :size="14" /></strong>
+          <small class="truncate">
+            {{
+              following
+                ? `跟听 ${following.name} · ${room.me.ip}`
+                : current?.title
+                  ? `${onAir ? "" : "已暂停 · "}${displayTitle(current.title)} · ${room.me.ip}`
+                  : room.me.ip
+            }}
+          </small>
         </div>
       </div>
       <p v-else class="muted">{{ room.status }}</p>

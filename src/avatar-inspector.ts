@@ -10,6 +10,7 @@ import {
   maxLevel,
   nextListeningTitle,
 } from "../shared/listening";
+import type { TodayTopSong } from "../shared/listening-stats";
 import type { Broadcast, Listener, Profile } from "../shared/room";
 import { compactSongTitle } from "../shared/title";
 
@@ -35,6 +36,7 @@ export interface AvatarSubject {
   uploading?: boolean;
   unattended?: boolean;
   hideTitle?: boolean;
+  todayTopSong?: TodayTopSong | null;
 }
 
 export interface AvatarRoomSnapshot {
@@ -76,6 +78,7 @@ export interface AvatarCardData {
   rateText: string;
   statusBadge: string;
   listeningState: AvatarListeningInfo;
+  todayTopSong: TodayTopSong | null;
 }
 
 export interface AnchorBox {
@@ -268,6 +271,26 @@ export function resolveAvatarCardData(
     statusBadge = online ? (subject.listening ? "听歌中" : "在线") : "离线";
   }
 
+  const peerHidesTitle = !isMe && Boolean(liveUser?.hideTitle ?? subject.hideTitle);
+  const rawTopSong = peerHidesTitle
+    ? null
+    : liveUser && liveUser.todayTopSong !== undefined
+      ? liveUser.todayTopSong
+      : subject.todayTopSong !== undefined
+        ? subject.todayTopSong
+        : isMe
+          ? (me?.todayTopSong ?? null)
+          : null;
+  const todayTopSong: TodayTopSong | null =
+    rawTopSong && rawTopSong.plays > 0 && rawTopSong.title.trim()
+      ? {
+          title: compactSongTitle(rawTopSong.title) || rawTopSong.title.trim(),
+          ...(rawTopSong.artist ? { artist: rawTopSong.artist } : {}),
+          plays: Math.floor(rawTopSong.plays),
+          ...(rawTopSong.track ? { track: rawTopSong.track } : {}),
+        }
+      : null;
+
   return {
     id: liveUser?.id ?? subject.id,
     name,
@@ -290,6 +313,7 @@ export function resolveAvatarCardData(
     rateText: formatRateText(online, multiplier, listeningState.kind),
     statusBadge,
     listeningState,
+    todayTopSong,
   };
 }
 
@@ -316,12 +340,21 @@ export function resolveLiveAvatarMedia(
   subject?: AvatarSubject | null,
   fallbackAvatar = 0,
   fallbackSrc?: string,
-): { avatar: number; src?: string } {
+): { avatar: number; src?: string; level?: number; playing: boolean } {
   const snap = readAvatarRoomSnapshot();
   if (!subject || !snap) {
+    const fallbackLevel =
+      typeof subject?.level === "number" && Number.isFinite(subject.level)
+        ? Math.max(1, Math.floor(subject.level))
+        : undefined;
+    const fallbackPlaying = Boolean(
+      subject?.playing || (subject?.online && subject?.listening),
+    );
     return {
       avatar: normalizeAvatarIndex(subject?.avatar ?? fallbackAvatar),
       src: fallbackSrc || subject?.avatarUrl || undefined,
+      level: fallbackLevel,
+      playing: fallbackPlaying,
     };
   }
   const me = snap.me;
@@ -334,21 +367,50 @@ export function resolveLiveAvatarMedia(
     (subject.id ? snap.users.find((u) => u.id === subject.id) : undefined) ??
     (isMe && me ? snap.users.find((u) => u.id === me.id) : undefined);
 
+  const liveLevelRaw =
+    isMe && snap.listenedMs > 0
+      ? listeningLevel(snap.listenedMs)
+      : (liveUser?.level ?? (isMe ? me?.level : undefined) ?? subject.level);
+  const resolvedLevel =
+    typeof liveLevelRaw === "number" && Number.isFinite(liveLevelRaw)
+      ? Math.max(1, Math.floor(liveLevelRaw))
+      : undefined;
+
+  let resolvedPlaying = false;
+  if (isMe) {
+    resolvedPlaying = Boolean(snap.playing || liveUser?.playing);
+  } else if (liveUser) {
+    if (liveUser.playing) {
+      resolvedPlaying = true;
+    } else if (liveUser.hostId) {
+      const followedHost = snap.users.find((u) => u.id === liveUser.hostId);
+      resolvedPlaying = Boolean(followedHost?.playing);
+    }
+  } else {
+    resolvedPlaying = Boolean(subject.playing || (subject.online && subject.listening));
+  }
+
   if (liveUser) {
     return {
       avatar: normalizeAvatarIndex(liveUser.avatar),
       src: liveUser.avatarUrl || undefined,
+      level: resolvedLevel,
+      playing: resolvedPlaying,
     };
   }
   if (isMe && me) {
     return {
       avatar: normalizeAvatarIndex(me.avatar),
       src: me.avatarUrl || undefined,
+      level: resolvedLevel,
+      playing: resolvedPlaying,
     };
   }
   return {
     avatar: normalizeAvatarIndex(subject.avatar ?? fallbackAvatar),
     src: fallbackSrc || subject.avatarUrl || undefined,
+    level: resolvedLevel,
+    playing: resolvedPlaying,
   };
 }
 

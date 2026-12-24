@@ -181,3 +181,56 @@ test("openAvatarLightbox 仅允许上传过自定义头像的用户打开大图�
     unbind();
   }
 });
+
+test("resolveAvatarCardData 解析用户今日最常听歌曲签名（如 X5 与我无关）并严格保护隐藏歌名隐私", () => {
+  const users = sampleUsers();
+  users[0].todayTopSong = {
+    title: "阿冗《与我无关》【Hi-Res】",
+    artist: "阿冗",
+    plays: 5,
+    track: {
+      source: "netease",
+      id: "1413585838",
+      title: "与我无关",
+      artist: "阿冗",
+    },
+  };
+  users[1].todayTopSong = {
+    title: "秘密曲目",
+    plays: 12,
+  };
+
+  const snapshot: AvatarRoomSnapshot = {
+    me: { id: "me-1", name: "阿狸", avatar: 2, level: 15, exp: 51200 },
+    users,
+    listenedMs: levelInterval * 14,
+    expMultiplier: 2,
+    currentTrack: null,
+    playing: false,
+    following: null,
+    roomTrack: null,
+  };
+
+  // 1. 正常公开用户：自动精简书名号并携带今日播放次数与可播曲目快照
+  const card = resolveAvatarCardData({ id: "me-1", name: "阿狸", avatar: 2 }, snapshot);
+  assert.ok(card.todayTopSong);
+  assert.equal(card.todayTopSong.title, "与我无关");
+  assert.equal(card.todayTopSong.plays, 5);
+  assert.equal(card.todayTopSong.track?.id, "1413585838");
+
+  // 2. 开启 hideTitle 的其他用户：即使历史消息携带 todayTopSong，也绝不外露
+  const hiddenPeerCard = resolveAvatarCardData(
+    {
+      id: "host-hidden",
+      name: "神秘电台",
+      avatar: 5,
+      todayTopSong: { title: "不该泄露的歌", plays: 9 },
+    },
+    snapshot,
+  );
+  assert.equal(hiddenPeerCard.todayTopSong, null);
+
+  // 3. 今日暂未听歌的用户：返回 null，前端自动隐藏状态气泡
+  const emptyPeerCard = resolveAvatarCardData({ id: "fan-1", name: "小北", avatar: 7 }, snapshot);
+  assert.equal(emptyPeerCard.todayTopSong, null);
+});

@@ -7,16 +7,21 @@ import {
   levelInterval,
   levelRemainingExp,
   levelTitles,
+  listeningChapter,
+  listeningEntryKicker,
   listeningExp,
+  listeningHonorRibbon,
   listeningLevel,
   listeningTier,
   listeningTierName,
+  listeningTierTint,
   listeningTime,
   listeningTitle,
   maxLevel,
   maxTier,
   nextListeningTitle,
   tierNames,
+  tierTints,
 } from "../shared/listening.js";
 
 test("每满 3600 EXP 升一级，覆盖 30 大阶位与 150 个不重样递增称号", () => {
@@ -124,4 +129,43 @@ test("演播厅人数共振倍率计算与高倍率播放经验结算", () => {
   // 3 秒真实播放 @ 3.5× = 3000 在线 + 7500 共鸣加成 = 10500 ms
   meter("song-1", true, 3, 3000, 3.5);
   assert.equal(resonanceAccount.listenedMs, 10500);
+});
+
+test("五大篇章色盘、双层冠冕气泡特权顶栏与演播厅迎宾丝带眉标按阶位递进解锁", () => {
+  assert.equal(tierTints.length, maxTier);
+  for (const hex of tierTints) {
+    assert.match(hex, /^#[0-9a-f]{6}$/i);
+  }
+
+  // 五大篇章边界核对
+  assert.equal(listeningChapter(1), 1);
+  assert.equal(listeningChapter(30), 1);
+  assert.equal(listeningChapter(31), 2);
+  assert.equal(listeningChapter(70), 2);
+  assert.equal(listeningChapter(71), 3);
+  assert.equal(listeningChapter(95), 3);
+  assert.equal(listeningChapter(96), 4);
+  assert.equal(listeningChapter(125), 4);
+  assert.equal(listeningChapter(126), 5);
+  assert.equal(listeningChapter(150), 5);
+
+  assert.equal(listeningTierTint(1), "#93c5fd");
+  assert.equal(listeningTierTint(85), "#f472b6");
+  assert.equal(listeningTierTint(150), "#ff647c");
+
+  // 2C 双层冠冕气泡：Lv.1–15 不展示顶栏，Lv.16 起逐篇解锁专属荣誉席位顶栏
+  assert.equal(listeningHonorRibbon(1), null);
+  assert.equal(listeningHonorRibbon(15), null);
+  assert.equal(listeningHonorRibbon(16), "· 拾音同行 · 寻音席位");
+  assert.equal(listeningHonorRibbon(25), "· 拾音同行 · 发烧席位");
+  assert.equal(listeningHonorRibbon(65), "♪ 创作首席 · 殿堂铭牌");
+  assert.equal(listeningHonorRibbon(85), "✦ 荣耀殿堂 · 天王巨星");
+  assert.equal(listeningHonorRibbon(120), "❖ 知音雅集 · 绝响琴席");
+  assert.equal(listeningHonorRibbon(150), "👑 永恒神境 · 永恒席位");
+
+  // 3B 演播厅迎宾丝带眉标分层
+  assert.equal(listeningEntryKicker(10), "♪ 同步跟听 · LIVE STUDIO");
+  assert.equal(listeningEntryKicker(85), "✦ 荣耀巨星入场 · LIVE STUDIO");
+  assert.equal(listeningEntryKicker(120), "✦ 尊享知音入席 · LIVE STUDIO");
+  assert.equal(listeningEntryKicker(150), "✦ 尊享知音入席 · LIVE STUDIO");
 });

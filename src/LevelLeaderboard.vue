@@ -44,8 +44,9 @@ async function load(silent = false) {
   if (!silent) loading.value = true;
   error.value = "";
   try {
+    const tz = new Date().getTimezoneOffset();
     const res = await api<{ items: LeaderboardEntry[]; myRank?: number }>(
-      "session/leaderboard",
+      `session/leaderboard?tz=${tz}`,
       undefined,
       signal,
     );
@@ -109,6 +110,7 @@ const liveRows = computed<LeaderboardEntry[]>(() => {
       listening: props.multiplier > 1,
       multiplier: props.multiplier,
       studioPeers: props.studioPeers,
+      todayTopSong: props.me?.todayTopSong ?? row.todayTopSong,
     };
   });
   updated.sort((a, b) => b.exp - a.exp || Number(b.listening) - Number(a.listening));

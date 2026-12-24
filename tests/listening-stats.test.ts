@@ -6,6 +6,7 @@ import {
   createListeningStatsSampler,
   mergeOwnerListeningStats,
   queryOwnerListeningStats,
+  queryOwnerTodayTopSong,
   querySiteSongLeaderboard,
 } from "../server/listening-stats.js";
 import { getSession } from "../server/session.js";
@@ -397,6 +398,92 @@ test("GET /api/song-leaderboard 未登录拦截且登录后返回按歌名聚合
   assert.equal(body.periods.all.songs[0].title, "我不难过");
   assert.equal(body.periods.all.songs[0].plays, 1);
   assert.equal(body.periods.all.songs[0].myPlays, 1);
+
+  const topToday = queryOwnerTodayTopSong(session.owner, Date.now(), -480);
+  assert.ok(topToday);
+  assert.equal(topToday.title, "我不难过");
+  assert.equal(topToday.plays, 1);
+
+  const lbRes = await app.request("http://localhost/api/session/leaderboard?tz=-480", {
+    headers: { cookie },
+  });
+  assert.equal(lbRes.status, 200);
+  const lbBody = (await lbRes.json()) as { items: Array<{ mine: boolean; todayTopSong?: { title: string; plays: number } }> };
+  const myRow = lbBody.items.find((r) => r.mine);
+  assert.ok(myRow?.todayTopSong);
+  assert.equal(myRow.todayTopSong.title, "我不难过");
+  assert.equal(myRow.todayTopSong.plays, 1);
+
+  clearOwnerListeningStatsForTest();
+});
+
+test("queryOwnerTodayTopSong 按歌名合并当日跨平台同曲播放次数，隔日或未满播放次数时不返回", () => {
+  clearOwnerListeningStatsForTest();
+  const owner = "owner-top-song-b";
+  const sampler = createListeningStatsSampler(() => owner);
+
+  // 昨日听了 10 次《晴天》不应计入今日签名
+  for (let i = 0; i < 4; i++) {
+    simulatePlay(
+      sampler,
+      tueEvening + i * 60_000,
+      20,
+      { source: "netease", id: "186016", title: "晴天", artist: "周杰伦" },
+      `yday-${i}`,
+    );
+  }
+  assert.equal(queryOwnerTodayTopSong(owner, wedNoon, -480), null);
+
+  // 今日跨平台听了 3 次 B站版《与我无关》+ 2 次网易云版《与我无关》 => X5 与我无关
+  for (let i = 0; i < 3; i++) {
+    simulatePlay(
+      sampler,
+      wedNoon + i * 60_000,
+      16,
+      {
+        source: "bilibili",
+        id: "BV1ywg",
+        title: "【Hi-Res】阿冗《与我无关》录音棚版",
+        artist: "音乐频道",
+        track: { source: "bilibili", id: "BV1ywg", title: "阿冗《与我无关》", artist: "音乐频道" },
+      },
+      `today-bili-${i}`,
+    );
+  }
+  for (let i = 0; i < 2; i++) {
+    simulatePlay(
+      sampler,
+      wedNoon + 300_000 + i * 60_000,
+      16,
+      {
+        source: "netease",
+        id: "1413585838",
+        title: "与我无关",
+        artist: "阿冗",
+        track: { source: "netease", id: "1413585838", title: "与我无关", artist: "阿冗" },
+      },
+      `today-ne-${i}`,
+    );
+  }
+  // 今日另一首歌只听了 2 次
+  for (let i = 0; i < 2; i++) {
+    simulatePlay(
+      sampler,
+      wedNoon + 600_000 + i * 60_000,
+      16,
+      { source: "qq", id: "001", title: "晴天", artist: "周杰伦" },
+      `today-other-${i}`,
+    );
+  }
+
+  const top = queryOwnerTodayTopSong(owner, wedNoon + 900_000, -480);
+  assert.ok(top);
+  assert.equal(top.title, "与我无关");
+  assert.equal(top.artist, "阿冗");
+  assert.equal(top.plays, 5);
+  // 优先挑出专业音乐平台可直播曲目快照
+  assert.equal(top.track?.source, "netease");
+  assert.equal(top.track?.id, "1413585838");
 
   clearOwnerListeningStatsForTest();
 });

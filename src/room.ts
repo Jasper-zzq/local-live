@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
 import { historyLimit, maxAudioBytes, songRequestLifetime, type ChatMessage, type Listener, type Profile,
-  type GiftMessage, type RoomCommand, type RoomEvent, type SongVote } from "../shared/room";
+  type GiftMessage, type RoomCommand, type RoomEvent, type SongVote, type StudioEntryNotice } from "../shared/room";
 import type { ListeningSongInput, PlayableTrackSnapshot } from "../shared/listening-stats";
 import { hasMentionForMe } from "../shared/mentions";
 import { findGift, type GiftId } from "../shared/gifts";
@@ -30,6 +30,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   const users = shallowRef<Listener[]>([]);
   const messages = ref<ChatMessage[]>([]);
   const giftQueue = ref<GiftMessage[]>([]);
+  const studioEntryQueue = ref<StudioEntryNotice[]>([]);
   const combo = shallowRef<GiftMessage>();
   const status = ref("连接中");
   const draft = ref("");
@@ -78,7 +79,10 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     if (author.id !== me.value?.id) alerts.incoming(message);
   }
   watch(giftAnimationEnabled, (enabled) => {
-    if (!enabled) giftQueue.value = [];
+    if (!enabled) {
+      giftQueue.value = [];
+      studioEntryQueue.value = [];
+    }
   });
   function sealGroup(text: string) {
     const sender = keys!;
@@ -435,6 +439,11 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         studio.receive(event);
         break;
       case "gift": receiveGift(event.message); break;
+      case "studio-entry":
+        if (giftAnimationEnabled.value) {
+          studioEntryQueue.value = [...studioEntryQueue.value, event.entry].slice(-6);
+        }
+        break;
       case "request-upload": void uploadRequest(event.hostId, event.token); break;
       case "request-error": clearRequest(); notify(event.message); break;
       case "votes": {
@@ -594,7 +603,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     unbindAvatarContext();
     disconnect();
   });
-  return reactive({ me, nickname, listenedMs, expMultiplier, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
+  return reactive({ me, nickname, listenedMs, expMultiplier, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, studioEntryQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
     independent: studio.independent, unattended: studio.unattended, prepared: studio.prepared, studioError: studio.failure,
     uploadError, retryUpload() { uploadError.value = ""; publish(); }, chat, join, leave });
 }

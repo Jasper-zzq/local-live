@@ -229,6 +229,46 @@ export const tierNames = [
 export const maxLevel = levelTitles.length;
 export const maxTier = tierNames.length;
 
+export const tierTints = [
+  // 第一篇：晴空与翡翠 (Tiers 1–6)
+  "#93c5fd",
+  "#67e8f9",
+  "#6ee7b7",
+  "#5eead4",
+  "#fcd34d",
+  "#fbbf24",
+  // 第二篇：珊瑚与琉璃紫 (Tiers 7–14)
+  "#fda4af",
+  "#fdba74",
+  "#38bdf8",
+  "#60a5fa",
+  "#818cf8",
+  "#a78bfa",
+  "#c084fc",
+  "#fb7185",
+  // 第三篇：流金与玫瑰绯红 (Tiers 15–19)
+  "#7dd3fc",
+  "#f6c467",
+  "#f472b6",
+  "#c084fc",
+  "#ff6b81",
+  // 第四篇：碧玉与丹霞 (Tiers 20–25)
+  "#6ee7b7",
+  "#5eead4",
+  "#7dd3fc",
+  "#f9a8d4",
+  "#fb923c",
+  "#fcd37d",
+  // 第五篇：鎏金香槟与皇家绯钻 (Tiers 26–30)
+  "#f472b6",
+  "#f6c467",
+  "#93c5fd",
+  "#d8b4fe",
+  "#ff647c",
+] as const;
+
+export type ListeningChapter = 1 | 2 | 3 | 4 | 5;
+
 export function listeningLevel(ms: number): number {
   const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
   return 1 + Math.floor(safe / levelInterval);
@@ -251,6 +291,45 @@ export function listeningTier(level = 1): number {
 
 export function listeningTierName(level = 1): string {
   return tierNames[listeningTier(level) - 1];
+}
+
+export function listeningTierTint(level = 1): string {
+  return tierTints[listeningTier(level) - 1];
+}
+
+export function listeningChapter(level = 1): ListeningChapter {
+  const tier = listeningTier(level);
+  if (tier <= 6) return 1;
+  if (tier <= 14) return 2;
+  if (tier <= 19) return 3;
+  if (tier <= 25) return 4;
+  return 5;
+}
+
+/**
+ * Chat bubble honor header ribbon unlocked at Lv.16+ (Tier 4+).
+ * Returns null for Lv.1–15 so early levels keep clean single-layer glass bubbles.
+ */
+export function listeningHonorRibbon(level = 1): string | null {
+  const lv = Math.max(1, Math.floor(level) || 1);
+  if (lv < 16) return null;
+  const chapter = listeningChapter(lv);
+  const tierName = listeningTierName(lv);
+  if (chapter === 5) return `👑 永恒神境 · ${tierName}席位`;
+  if (chapter === 4) return `❖ 知音雅集 · ${tierName}琴席`;
+  if (chapter === 3) return `✦ 荣耀殿堂 · ${tierName}巨星`;
+  if (chapter === 2) return `♪ 创作首席 · ${tierName}铭牌`;
+  return `· 拾音同行 · ${tierName}席位`;
+}
+
+/**
+ * Studio entry silk-ribbon kicker text tailored to the entrant's chapter.
+ */
+export function listeningEntryKicker(level = 1): string {
+  const chapter = listeningChapter(level);
+  if (chapter >= 4) return "✦ 尊享知音入席 · LIVE STUDIO";
+  if (chapter === 3) return "✦ 荣耀巨星入场 · LIVE STUDIO";
+  return "♪ 同步跟听 · LIVE STUDIO";
 }
 
 export function listeningExp(ms: number): number {

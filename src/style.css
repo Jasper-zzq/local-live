@@ -610,6 +610,7 @@ dialog {
 .sidebar,
 .workspace,
 .right-panel {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;

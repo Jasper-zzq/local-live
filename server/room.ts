@@ -19,7 +19,7 @@ import {
 } from "./session.js";
 import { calcExpMultiplier, listeningExp, listeningLevel, listeningTitle } from "../shared/listening.js";
 import { creditOnline, listeningMeter } from "./listening.js";
-import { createListeningStatsSampler } from "./listening-stats.js";
+import { createListeningStatsSampler, queryOwnerTodayTopSong } from "./listening-stats.js";
 import { onPlaylistsChanged } from "./playlists.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
@@ -49,6 +49,7 @@ interface Peer {
   requestedFiles: Map<string, { release: () => void; expired: boolean }>;
   at: number;
   onlineAt: number;
+  tzOffset?: number;
   alive: boolean;
 }
 
@@ -190,12 +191,14 @@ export function attachRoom(server: Server) {
       const isOnline = !peer.detached || Boolean(peer.studio?.unattended && peer.track?.playing);
       if (!isOnline) continue;
       const state = peerExpState(peer);
+      const isHidden = Boolean(peer.hideTitle || peer.track?.hideTitle);
       const prev = map.get(peer.session.owner);
       map.set(peer.session.owner, {
         online: true,
         listening: Boolean(prev?.listening || state.listening),
         multiplier: Math.max(prev?.multiplier ?? 1, state.multiplier),
         studioPeers: Math.max(prev?.studioPeers ?? 0, state.studioPeers),
+        hideTitle: Boolean(prev?.hideTitle || isHidden),
       });
     }
     return map;
@@ -254,6 +257,7 @@ export function attachRoom(server: Server) {
     { requesterOwner: string; hostOwner: string; rewarded: boolean; until: number }
   >();
   const chatExpAt = new Map<string, number>();
+  const studioEntryAt = new Map<string, number>();
   const requestExpAt = new Map<string, number>();
   const voteExpHistory = new Map<string, number[]>();
   const giftExpBudget = new Map<string, { windowAt: number; earned: number }>();
@@ -283,8 +287,12 @@ export function attachRoom(server: Server) {
     const users: Listener[] = Array.from(peers.values(), (peer) => {
       const expState = peerExpState(peer);
       const hidden = peer.hideTitle || Boolean(peer.track?.hideTitle);
+      const topSong = queryOwnerTodayTopSong(peer.session.owner, Date.now(), peer.tzOffset);
+      if (topSong && !hidden) peer.profile.todayTopSong = topSong;
+      else delete peer.profile.todayTopSong;
       return {
         ...peer.profile,
+        todayTopSong: hidden ? null : topSong,
         level: listeningLevel(peer.session.listenedMs),
         exp: listeningExp(peer.session.listenedMs),
         multiplier: expState.multiplier,
@@ -447,6 +455,9 @@ export function attachRoom(server: Server) {
     const statsSampler = createListeningStatsSampler(() => session.owner);
     profile.level = listeningLevel(session.listenedMs);
     profile.exp = listeningExp(session.listenedMs);
+    const initialTopSong = queryOwnerTodayTopSong(session.owner, connectedAt, peer.tzOffset);
+    if (initialTopSong && !peer.hideTitle) profile.todayTopSong = initialTopSong;
+    else delete profile.todayTopSong;
     const logout = () => socket.close(4001, "Session ended");
     controller.signal.addEventListener("abort", logout, { once: true });
     peers.set(profile.id, peer);
@@ -490,6 +501,9 @@ export function attachRoom(server: Server) {
       switch (command?.type) {
         case "listening": {
           if (typeof command.active !== "boolean") return;
+          if (typeof command.tz === "number" && Number.isFinite(command.tz)) {
+            peer.tzOffset = command.tz;
+          }
           const hostPeer = peer.host;
           const track = (hostPeer ?? peer).track;
           const statsSong = hostPeer
@@ -506,6 +520,7 @@ export function attachRoom(server: Server) {
               (command.song
                 ? `solo:${command.song.source || "local"}:${command.song.id ?? command.song.title}`
                 : undefined));
+          const prevTop = queryOwnerTodayTopSong(session.owner, now, peer.tzOffset);
           statsSampler({
             instanceId: statsInstanceId,
             active: command.active,
@@ -514,8 +529,15 @@ export function attachRoom(server: Server) {
             song: statsSong,
             tzOffsetMinutes: command.tz,
           });
+          const nextTop = queryOwnerTodayTopSong(session.owner, now, peer.tzOffset);
+          const topChanged =
+            (prevTop?.title ?? "") !== (nextTop?.title ?? "") ||
+            (prevTop?.plays ?? 0) !== (nextTop?.plays ?? 0);
           const mult = peerExpState(peer).multiplier;
-          if (!meter(track?.id, command.active, command.position, now, mult)) return;
+          if (!meter(track?.id, command.active, command.position, now, mult)) {
+            if (topChanged) announce();
+            return;
+          }
           saveListening();
           const level = listeningLevel(session.listenedMs);
           const promoted = level !== profile.level;
@@ -536,7 +558,7 @@ export function attachRoom(server: Server) {
               });
             }
           }
-          if (promoted) announce();
+          if (promoted || topChanged) announce();
           break;
         }
         case "key":
@@ -740,12 +762,41 @@ export function attachRoom(server: Server) {
           const host = peers.get(command.hostId);
           if (!host?.track || host === peer || host.host)
             return send(peer, { type: "error", message: "该用户现在没有可加入的演播厅" });
+          const isNewStudioJoin = peer.host?.profile.id !== host.profile.id;
           peer.cancelRequest?.();
           endFollowers(peer, "房主加入了其他演播厅，跟听结束");
           closeStudio(peer);
           peer.host = host;
           share(host, peer);
           announce();
+          if (isNewStudioJoin) {
+            const cooldownKey = `${peer.profile.id}->${host.profile.id}`;
+            const prevAt = studioEntryAt.get(cooldownKey) || 0;
+            if (now - prevAt >= 6_000) {
+              if (studioEntryAt.size >= 512) {
+                for (const [k, ts] of studioEntryAt) {
+                  if (now - ts >= 60_000) studioEntryAt.delete(k);
+                }
+              }
+              studioEntryAt.set(cooldownKey, now);
+              const entry = {
+                id: randomUUID(),
+                entrant: { ...profile },
+                host: { ...host.profile },
+                at: now,
+              };
+              for (const recipient of peers.values()) {
+                if (
+                  recipient === host ||
+                  recipient === peer ||
+                  recipient.host === host ||
+                  recipient.session.owner === host.session.owner
+                ) {
+                  send(recipient, { type: "studio-entry", entry });
+                }
+              }
+            }
+          }
           break;
         }
         case "cancel-request":

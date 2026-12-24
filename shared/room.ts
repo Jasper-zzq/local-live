@@ -1,10 +1,11 @@
 import type { GiftId } from "./gifts.js";
-import type { ListeningSongInput } from "./listening-stats.js";
+import type { ListeningSongInput, TodayTopSong } from "./listening-stats.js";
 import type { StudioCommand, StudioEvent, StudioOptions, StudioResume } from "./studio.js";
 
 export interface Profile {
   level?: number;
   exp?: number;
+  todayTopSong?: TodayTopSong | null;
   id: string;
   name: string;
   avatar: number;
@@ -26,6 +27,7 @@ export interface LeaderboardEntry {
   multiplier: number;
   studioPeers: number;
   mine: boolean;
+  todayTopSong?: TodayTopSong | null;
 }
 
 export type ExpGainKind = "bonus" | "crit" | "levelup";
@@ -86,6 +88,13 @@ export interface GiftMessage extends MessageHeader {
   gift: Gift;
 }
 
+export interface StudioEntryNotice {
+  id: string;
+  entrant: Profile;
+  host: Profile;
+  at: number;
+}
+
 export interface ChatBox {
   nonce: string;
   body: string;
@@ -143,6 +152,7 @@ export type RoomEvent =
   | { type: "online"; users: Listener[]; nickname: string; listenedMs: number; multiplier?: number }
   | { type: "message"; message: MessageHeader; box: ChatBox }
   | { type: "gift"; message: GiftMessage }
+  | { type: "studio-entry"; entry: StudioEntryNotice }
   | { type: "song"; message: MessageHeader; host: Profile; box: ChatBox; url: string; hls: boolean }
   | { type: "hidden-song"; message: MessageHeader; host: Profile }
   | { type: "votes"; id: string; votes: SongVotes }

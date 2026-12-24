@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { maxMeterGapMs } from "./listening.js";
-import { canonicalOwner, onOwnerMerge } from "./session.js";
+import { canonicalOwner, onOwnerMerge, setTodayTopSongProvider } from "./session.js";
 import {
   buildSiteSongTitleKey,
   buildStatsSongKey,
@@ -23,6 +23,7 @@ import {
   type StatsPeriodSummary,
   type StatsRangeId,
   type StatsSongEntry,
+  type TodayTopSong,
 } from "../shared/listening-stats.js";
 import { studioArtwork } from "../shared/room-artwork.js";
 import { librarySourceIds } from "../shared/sources.js";
@@ -892,6 +893,111 @@ export function querySiteSongLeaderboard(
     },
   };
 }
+
+export function queryOwnerTodayTopSong(
+  owner: string,
+  now = Date.now(),
+  rawTzOffset: unknown = defaultTzOffsetMinutes,
+): TodayTopSong | null {
+  if (!owner) return null;
+  const record = store.get(canonicalOwner(owner));
+  if (!record) return null;
+  const tz = clampTzOffsetMinutes(rawTzOffset);
+  const todayKey = localDayKey(now, tz);
+  const dayBucket = record.days[todayKey];
+  if (!dayBucket) return null;
+
+  interface OwnerTitleAgg {
+    key: string;
+    plays: number;
+    durationMs: number;
+    lastAt: number;
+    titleVotes: Map<string, number>;
+    artistVotes: Map<string, number>;
+    bestTrack?: PlayableTrackSnapshot;
+    bestTrackScore: number;
+  }
+
+  const byTitle = new Map<string, OwnerTitleAgg>();
+  for (const [songKey, counter] of Object.entries(dayBucket.tracks)) {
+    if (counter.plays <= 0) continue;
+    const meta = record.catalog[songKey];
+    if (!meta) continue;
+    const titleKey = buildSiteSongTitleKey(meta.title);
+    if (!titleKey) continue;
+
+    let agg = byTitle.get(titleKey);
+    if (!agg) {
+      agg = {
+        key: titleKey,
+        plays: 0,
+        durationMs: 0,
+        lastAt: 0,
+        titleVotes: new Map<string, number>(),
+        artistVotes: new Map<string, number>(),
+        bestTrackScore: -1,
+      };
+      byTitle.set(titleKey, agg);
+    }
+
+    agg.plays += counter.plays;
+    agg.durationMs += counter.durationMs;
+    agg.lastAt = Math.max(agg.lastAt, counter.lastAt);
+
+    const weight = counter.plays * 1000 + Math.min(999, Math.floor(counter.durationMs / 1000));
+    const cleanTitle = canonicalSongTitle(meta.title) || meta.title.trim();
+    if (cleanTitle) {
+      agg.titleVotes.set(cleanTitle, (agg.titleVotes.get(cleanTitle) ?? 0) + weight);
+    }
+    const rawArtist = (meta.artist || meta.track?.artist || "").trim();
+    if (rawArtist && rawArtist !== "未知歌手") {
+      const sourceId = meta.track?.source || "";
+      const mult = dedicatedMusicSources.has(sourceId) ? 2.2 : rawArtist === "本地音频" ? 0.25 : 1;
+      agg.artistVotes.set(rawArtist, (agg.artistVotes.get(rawArtist) ?? 0) + Math.round(weight * mult));
+    }
+    if (meta.track) {
+      const trackScore =
+        (dedicatedMusicSources.has(meta.track.source) ? 2_000_000 : 1_000_000) +
+        (meta.track.artwork || meta.artwork ? 500_000 : 0) +
+        weight;
+      if (trackScore > agg.bestTrackScore) {
+        agg.bestTrackScore = trackScore;
+        agg.bestTrack = meta.track;
+      }
+    }
+  }
+
+  if (!byTitle.size) return null;
+
+  let best: OwnerTitleAgg | null = null;
+  for (const item of byTitle.values()) {
+    if (!best) {
+      best = item;
+      continue;
+    }
+    if (item.plays !== best.plays) {
+      if (item.plays > best.plays) best = item;
+      continue;
+    }
+    if (item.durationMs !== best.durationMs) {
+      if (item.durationMs > best.durationMs) best = item;
+      continue;
+    }
+    if (item.lastAt > best.lastAt) best = item;
+  }
+
+  if (!best || best.plays <= 0) return null;
+  const title = pickHighestVoted(best.titleVotes, true) || best.key;
+  const artist = pickHighestVoted(best.artistVotes, false);
+  return {
+    title,
+    ...(artist ? { artist } : {}),
+    plays: best.plays,
+    ...(best.bestTrack ? { track: best.bestTrack } : {}),
+  };
+}
+
+setTodayTopSongProvider((owner, tzOffset) => queryOwnerTodayTopSong(owner, Date.now(), tzOffset));
 
 export function clearOwnerListeningStatsForTest(owner?: string) {
   if (owner) {

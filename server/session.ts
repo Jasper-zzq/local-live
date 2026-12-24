@@ -11,6 +11,7 @@ import { notifyOffline, pushKey, sendActivity, subscription } from "./push.js";
 import { httpsHost } from "./access.js";
 import { bodyLimit } from "hono/body-limit";
 import { maxAvatarBytes, normalizeAvatarIndex, presetAvatarCount } from "../shared/avatars.js";
+import type { TodayTopSong } from "../shared/listening-stats.js";
 import {
   levelInterval,
   listeningExp,
@@ -576,6 +577,7 @@ export interface RoomPresenceInfo {
   listening: boolean;
   multiplier: number;
   studioPeers: number;
+  hideTitle?: boolean;
 }
 export type RoomPresenceMap = Map<string, RoomPresenceInfo>;
 let presenceProvider: (() => RoomPresenceMap) | null = null;
@@ -583,6 +585,14 @@ export function setRoomPresenceProvider(provider: () => RoomPresenceMap) {
   presenceProvider = provider;
   return () => {
     if (presenceProvider === provider) presenceProvider = null;
+  };
+}
+
+let todayTopSongProvider: ((owner: string, tzOffset?: unknown) => TodayTopSong | null) | null = null;
+export function setTodayTopSongProvider(provider: (owner: string, tzOffset?: unknown) => TodayTopSong | null) {
+  todayTopSongProvider = provider;
+  return () => {
+    if (todayTopSongProvider === provider) todayTopSongProvider = null;
   };
 }
 
@@ -639,7 +649,7 @@ export function grantOwnerExp(
 
 export const maxLeaderboardItems = 10;
 
-export function buildLeaderboardData(currentOwner: string): {
+export function buildLeaderboardData(currentOwner: string, rawTzOffset?: unknown): {
   items: LeaderboardEntry[];
   total: number;
   myRank: number;
@@ -655,6 +665,11 @@ export function buildLeaderboardData(currentOwner: string): {
       multiplier: 0,
       studioPeers: 0,
     };
+    const isMine = account.owner === resolvedOwner;
+    const todayTopSong =
+      (!isMine && state.hideTitle) || !todayTopSongProvider
+        ? null
+        : todayTopSongProvider(account.owner, rawTzOffset);
     const level = listeningLevel(account.listenedMs);
     return {
       owner: account.owner,
@@ -671,7 +686,8 @@ export function buildLeaderboardData(currentOwner: string): {
       listening: state.listening,
       multiplier: state.multiplier,
       studioPeers: state.studioPeers,
-      mine: account.owner === resolvedOwner,
+      mine: isMine,
+      ...(todayTopSong ? { todayTopSong } : {}),
     };
   });
 
@@ -755,7 +771,7 @@ sessionRoutes.post("/push/test", bodyLimit({ maxSize: 128 }), async c => {
 sessionRoutes.get("/leaderboard", (c) => {
   const session = getSession(c.req.header("cookie"));
   if (!session) return c.json({ error: "请先登录" }, 401);
-  return c.json(buildLeaderboardData(session.owner));
+  return c.json(buildLeaderboardData(session.owner, c.req.query("tz")));
 });
 sessionRoutes.get("/avatar/:key", (c) => {
   if (!getSession(c.req.header("cookie"))) return c.json({ error: "请先登录" }, 401);

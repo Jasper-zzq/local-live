@@ -80,6 +80,7 @@ import { openAvatarLightbox } from "./avatar-inspector";
 import { giftAnimationEnabled } from "./exp-float";
 import { THEME_OPTIONS, currentTheme, setTheme } from "./theme";
 import ListeningLevel from "./ListeningLevel.vue";
+import StudioEntryRibbon from "./StudioEntryRibbon.vue";
 import ListeningStats from "./ListeningStats.vue";
 import LocalPlaylists from "./LocalPlaylists.vue";
 import SharePlaylist from "./SharePlaylist.vue";
@@ -2386,7 +2387,14 @@ watch(playbackError, (value) => {
                 title="点击上传本地自定义头像"
                 @click="avatarInput?.click()"
               >
-                <RoomAvatar :avatar="room.me?.avatar" :src="room.me?.avatarUrl" :user="room.me" :previewable="false" size="xl" />
+                <RoomAvatar
+                  :avatar="room.me?.avatar"
+                  :src="room.me?.avatarUrl"
+                  :user="room.me"
+                  :show-eq="false"
+                  :previewable="false"
+                  size="xl"
+                />
                 <span class="settings-avatar-badge" aria-hidden="true"><Camera :size="12" /></span>
               </button>
               <div class="settings-profile-meta">
@@ -2535,10 +2543,10 @@ watch(playbackError, (value) => {
               <UiSwitch v-model="compactRows" aria-label="紧凑歌曲列表" />
             </div>
             <div class="setting-row">
-              <span>礼物动画消息</span>
-              <UiSwitch v-model="giftAnimationEnabled" aria-label="礼物动画消息" />
+              <span>礼物与入场动画</span>
+              <UiSwitch v-model="giftAnimationEnabled" aria-label="礼物与入场动画" />
             </div>
-            <p class="muted">关闭后不再弹出全屏礼物动画，聊天室消息记录与经验值累计不受影响。</p>
+            <p class="muted">关闭后不再弹出礼物动画与演播厅入场丝带特效，聊天室消息记录与经验值累计不受影响。</p>
           </section>
           <section class="settings-section">
             <h2>歌词</h2>
@@ -3366,7 +3374,25 @@ watch(playbackError, (value) => {
           </article>
         </div>
       </section>
+      <StudioEntryRibbon
+        v-if="giftAnimationEnabled && room.studioEntryQueue.length"
+        :key="room.studioEntryQueue[0].id"
+        :entry="room.studioEntryQueue[0]"
+        :my-id="room.me?.id"
+        :waiting="room.studioEntryQueue.length - 1"
+        :placement="detailPanel === 'chat' && !rosterOpen ? 'chat' : 'panel'"
+        @done="room.studioEntryQueue.shift()"
+      />
     </aside>
+    <StudioEntryRibbon
+      v-if="!panelOpen && giftAnimationEnabled && room.studioEntryQueue.length"
+      :key="'float-' + room.studioEntryQueue[0].id"
+      :entry="room.studioEntryQueue[0]"
+      :my-id="room.me?.id"
+      :waiting="room.studioEntryQueue.length - 1"
+      placement="floating"
+      @done="room.studioEntryQueue.shift()"
+    />
     <GiftStage v-if="giftAnimationEnabled && room.giftQueue.length" :key="room.giftQueue[0].id"
       :message="room.giftQueue[0]" :waiting="room.giftQueue.length - 1" @done="room.giftQueue.shift()" />
     <PlayerBar
@@ -3656,6 +3682,6 @@ watch(playbackError, (value) => {
         </div>
       </form>
     </UiModal>
-    <AvatarInspector />
+    <AvatarInspector @search-song="searchFromStats" />
   </div>
 </template>

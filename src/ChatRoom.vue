@@ -16,7 +16,7 @@ import {
   Volume2,
   X,
 } from "lucide-vue-next";
-import { current, following, formatTime, wholeDuration, wholeSecond } from "./player";
+import { current, following, formatTime, playing, wholeDuration, wholeSecond } from "./player";
 import { displayTitle } from "./presentation";
 import {
   applyMention,
@@ -25,6 +25,12 @@ import {
   insertQuickMention,
   parseMentionSegments,
 } from "../shared/mentions";
+import {
+  listeningChapter,
+  listeningHonorRibbon,
+  listeningLevel,
+  listeningTierTint,
+} from "../shared/listening";
 import type { ChatMessage, Listener } from "../shared/room";
 import ListeningLevel from "./ListeningLevel.vue";
 import type { Room } from "./room";
@@ -125,6 +131,14 @@ function isMentioningMe(message: ChatMessage) {
   if (message.author.id === props.room.me?.id || message.song || message.gift) return false;
   if (message.mentionedMe) return true;
   return messageSegments(message.text).some((seg) => seg.isMe);
+}
+function messageAuthorLevel(message: ChatMessage): number {
+  if (message.author.id === props.room.me?.id && props.room.listenedMs > 0) {
+    return listeningLevel(props.room.listenedMs);
+  }
+  const online = props.room.users.find((u) => u.id === message.author.id);
+  const raw = online?.level ?? message.author.level ?? 1;
+  return Math.max(1, Math.floor(raw || 1));
 }
 const mentionableUsers = computed(() =>
   [...props.room.others.filter((user) => Boolean(user.publicKey))].sort(
@@ -449,10 +463,19 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
       <div class="listen__info">
         <div class="listen__head">
           <strong class="truncate">{{ room.me.name }}</strong>
-          <span class="listen__tag">{{ room.self?.playing ? "共享中" : "我的演播厅" }}</span>
+          <span class="listen__tag" :class="{ 'is-active': Boolean(playing || room.self?.playing) }">
+            <AudioLines v-if="playing || room.self?.playing" :size="11" />
+            {{ playing || room.self?.playing ? "共享中" : "我的演播厅" }}
+          </span>
         </div>
         <small class="truncate">
-          {{ room.self?.title ? displayTitle(room.self.title) : "播放歌曲后自动共享，邀请朋友同步收听" }}
+          {{
+            room.self?.title
+              ? displayTitle(room.self.title)
+              : current?.title
+                ? displayTitle(current.title)
+                : "播放歌曲后自动共享，邀请朋友同步收听"
+          }}
         </small>
       </div>
       <div class="listen__actions">
@@ -496,6 +519,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             message.song?.votes,
             message.id === newest,
             message.author.id === room.me?.id,
+            messageAuthorLevel(message),
             canJoin(message.author.id),
             message.song ? canJoin(message.song.hostId) : false,
             message.song ? room.hiddenHosts.has(message.song.hostId) : false,
@@ -515,7 +539,13 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             title="点击切换到该成员的演播厅"
             @click="selectedId = message.author.id"
           >
-            <RoomAvatar :avatar="message.author.avatar" :src="message.author.avatarUrl" :user="message.author" size="chat" />
+            <RoomAvatar
+              :avatar="message.author.avatar"
+              :src="message.author.avatarUrl"
+              :user="message.author"
+              :show-eq="false"
+              size="chat"
+            />
             <span class="avatar-join__badge" aria-hidden="true"><Headphones :size="11" /></span>
           </button>
           <RoomAvatar
@@ -527,23 +557,28 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             class="msg-avatar"
           />
 
-          <div class="msg-col" :class="{ request: message.song, gift: message.gift }">
+          <div
+            class="msg-col"
+            :class="{ request: message.song, gift: message.gift }"
+            :style="{ '--p-tint': listeningTierTint(messageAuthorLevel(message)) }"
+          >
             <header class="msg-head">
               <template v-if="message.author.id === room.me?.id">
                 <time>{{ clock.format(message.at) }}</time>
-                <ListeningLevel :level="message.author.level" :show-title="false" />
+                <ListeningLevel :level="messageAuthorLevel(message)" :show-title="false" />
                 <strong class="mine truncate">{{ message.author.name }}</strong>
               </template>
               <template v-else>
                 <button
                   type="button"
                   class="author-mention-btn truncate"
+                  :class="{ 'is-privileged': messageAuthorLevel(message) >= 31 }"
                   :title="'点击 @' + (room.others.find((u) => u.id === message.author.id)?.name || message.author.name)"
                   @click="quickMentionAuthor(message.author.id, message.author.name)"
                 >
                   {{ message.author.name }}
                 </button>
-                <ListeningLevel :level="message.author.level" />
+                <ListeningLevel :level="messageAuthorLevel(message)" />
                 <span v-if="isMentioningMe(message)" class="mention-me-badge">@你</span>
                 <time>{{ clock.format(message.at) }}</time>
               </template>
@@ -567,16 +602,33 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
               </span>
               <span class="gift-card__text">{{ message.text }}</span>
             </div>
-            <p v-else class="msg-bubble"><template
-              v-for="(seg, sIdx) in messageSegments(message.text)"
-              :key="sIdx"
-            ><span
-              v-if="seg.mention"
-              class="mention-chip"
-              :class="{ 'is-me': seg.isMe, 'is-clickable': !seg.isMe && room.chatReady }"
-              :title="!seg.isMe && room.chatReady ? '点击 @' + seg.mention : undefined"
-              @click="!seg.isMe && seg.mention ? quickMentionByName(seg.mention) : undefined"
-            >{{ seg.text }}</span><template v-else>{{ seg.text }}</template></template></p>
+            <div
+              v-else
+              class="msg-bubble"
+              :class="[
+                `msg-bubble--ch-${listeningChapter(messageAuthorLevel(message))}`,
+                { 'msg-bubble--crowned': Boolean(listeningHonorRibbon(messageAuthorLevel(message))) },
+              ]"
+            >
+              <div
+                v-if="listeningHonorRibbon(messageAuthorLevel(message))"
+                class="msg-bubble__ribbon"
+                aria-hidden="true"
+              >
+                <span class="msg-bubble__honor">{{ listeningHonorRibbon(messageAuthorLevel(message)) }}</span>
+                <span class="msg-bubble__eq"><i></i><i></i><i></i></span>
+              </div>
+              <p class="msg-bubble__body"><template
+                v-for="(seg, sIdx) in messageSegments(message.text)"
+                :key="sIdx"
+              ><span
+                v-if="seg.mention"
+                class="mention-chip"
+                :class="{ 'is-me': seg.isMe, 'is-clickable': !seg.isMe && room.chatReady }"
+                :title="!seg.isMe && room.chatReady ? '点击 @' + seg.mention : undefined"
+                @click="!seg.isMe && seg.mention ? quickMentionByName(seg.mention) : undefined"
+              >{{ seg.text }}</span><template v-else>{{ seg.text }}</template></template></p>
+            </div>
           </div>
         </article>
       </div>
@@ -1068,11 +1120,20 @@ article.is-mine {
 }
 
 .msg-col {
+  --p-tint: #93c5fd;
+  --p-ink: color-mix(in srgb, var(--p-tint) 76%, #ffffff);
+  --p-ribbon-base: rgba(255, 255, 255, 0.06);
   min-width: 0;
   max-width: calc(100% - 54px);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+}
+
+:global(html[data-theme="frost"]) .msg-col,
+:global(html[data-theme="sky"]) .msg-col {
+  --p-ink: color-mix(in srgb, var(--p-tint) 42%, #0f172a);
+  --p-ribbon-base: rgba(255, 255, 255, 0.88);
 }
 
 article.is-mine .msg-col {
@@ -1121,6 +1182,11 @@ article.is-mine .msg-head {
   line-height: 1.3;
 }
 
+.author-mention-btn.is-privileged {
+  color: var(--p-ink);
+  font-weight: 700;
+}
+
 .author-mention-btn:hover {
   background: transparent;
   color: var(--accent);
@@ -1133,17 +1199,91 @@ time {
 }
 
 .msg-bubble {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  font-size: 13.5px;
-  line-height: 1.56;
   margin-top: 5px;
-  padding: 9px 13px;
   border-radius: 6px 16px 16px 16px;
   background: var(--peer-bubble-bg);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-specular);
   color: var(--fg);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.msg-bubble__body {
+  margin: 0;
+  padding: 9px 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.56;
+}
+
+/* 方案 2C：双层冠冕铭牌气泡（Lv.16+ 解锁一体化超薄磨砂荣誉顶栏） */
+.msg-bubble--crowned {
+  border-color: color-mix(in srgb, var(--p-tint) 52%, var(--glass-border-strong));
+}
+
+.msg-bubble--crowned.msg-bubble--ch-4,
+.msg-bubble--crowned.msg-bubble--ch-5 {
+  border-color: color-mix(in srgb, var(--p-tint) 56%, #f59e0b);
+}
+
+.msg-bubble__ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 11px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--p-tint) 26%, var(--p-ribbon-base)) 0%,
+    color-mix(in srgb, var(--p-tint) 8%, transparent) 100%
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--p-tint) 30%, transparent);
+  color: var(--p-ink);
+  user-select: none;
+}
+
+.msg-bubble__honor {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msg-bubble__eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 9px;
+  flex-shrink: 0;
+}
+
+.msg-bubble__eq i {
+  display: block;
+  width: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.82;
+}
+
+.msg-bubble__eq i:nth-child(1) {
+  height: 5px;
+}
+
+.msg-bubble__eq i:nth-child(2) {
+  height: 9px;
+}
+
+.msg-bubble__eq i:nth-child(3) {
+  height: 6px;
+}
+
+.msg-bubble--crowned .msg-bubble__body {
+  padding: 8px 13px 9px;
 }
 
 article.is-mine .msg-bubble {
@@ -1154,6 +1294,16 @@ article.is-mine .msg-bubble {
     inset 0 1px 0 rgba(255, 255, 255, 0.26),
     0 4px 12px rgba(0, 0, 0, 0.12);
   color: var(--accent-fg);
+}
+
+article.is-mine .msg-bubble--crowned {
+  border-color: rgba(254, 240, 138, 0.48);
+}
+
+article.is-mine .msg-bubble__ribbon {
+  background: rgba(0, 0, 0, 0.18);
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+  color: #fef3c7;
 }
 
 article.mentions-me .msg-bubble {
