@@ -672,6 +672,13 @@ dialog {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "workspace" "player";
 }
+.app-shell.pure-mode {
+  padding: 0;
+  gap: 0;
+}
+.app-shell.pure-mode > :is(.sidebar, .workspace, .right-panel, .drawer-mask, .mobile-tabs) {
+  display: none !important;
+}
 @media (min-width: 1101px) {
   .app-shell.with-panel {
     grid-template-columns: var(--rail) minmax(0, 1fr) clamp(326px, 25.5vw, 404px);
@@ -697,6 +704,82 @@ dialog {
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-pane-shadow);
   overflow: hidden;
+}
+.workspace {
+  background: var(--glass-workspace, var(--glass-pane));
+}
+
+/* Layered transparent glass hierarchy when a custom or followed background wallpaper image is active */
+html[data-wallpaper="active"]:not([data-theme="custom"]) {
+  --glass-pane: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg) 54%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 42%, transparent) 100%
+  );
+  --glass-workspace: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg) 28%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 20%, transparent) 100%
+  );
+  --glass-bar: color-mix(in srgb, var(--bg) 52%, transparent);
+}
+html[data-wallpaper="active"][data-theme-mode="light"]:not([data-theme="custom"]) {
+  --glass-card: rgba(255, 255, 255, 0.42);
+  --glass-card-hover: rgba(255, 255, 255, 0.58);
+  --glass-input: rgba(255, 255, 255, 0.52);
+  --glass-active: rgba(255, 255, 255, 0.68);
+  --peer-bubble-bg: rgba(255, 255, 255, 0.62);
+}
+html[data-wallpaper="active"][data-theme-mode="dark"]:not([data-theme="custom"]) {
+  --glass-card: rgba(14, 18, 28, 0.34);
+  --glass-card-hover: rgba(18, 22, 34, 0.48);
+  --peer-bubble-bg: rgba(18, 22, 34, 0.52);
+}
+html[data-wallpaper="active"] :is(.sidebar, .right-panel) {
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+}
+html[data-wallpaper="active"] .workspace {
+  -webkit-backdrop-filter: blur(6px) saturate(135%);
+  backdrop-filter: blur(6px) saturate(135%);
+}
+html[data-wallpaper="active"][data-wallpaper-mode="original"] .workspace {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-wallpaper="active"] .topbar {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-wallpaper="active"] .app-shell.immersive .workspace {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+html[data-wallpaper="active"] .app-shell.immersive .topbar {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+html[data-wallpaper="active"]
+  :is(
+    .hub-card,
+    .quick-track,
+    .provider-row,
+    .audio-cache-card,
+    .theme-option-card,
+    .custom-studio__pane,
+    .profile-card,
+    .hub-profile-card,
+    .source-manager-toolbar
+  ) {
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  backdrop-filter: blur(14px) saturate(155%);
+}
+html[data-wallpaper="active"] .ambient-glow {
+  display: none;
 }
 .sidebar {
   grid-area: nav;
@@ -750,10 +833,13 @@ dialog {
   gap: 3px;
 }
 .sidebar nav button,
-.sidebar-bottom > button {
+.sidebar-bottom > button,
+.sidebar-bottom > .sidebar-github-link {
   border: 1px solid transparent;
   background: transparent;
   position: relative;
+  display: flex;
+  align-items: center;
   gap: 12px;
   min-width: 0;
   min-height: 40px;
@@ -764,20 +850,41 @@ dialog {
   font-size: 13.5px;
   font-weight: 480;
   color: var(--metal);
+  text-decoration: none;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 .sidebar nav button > svg,
 .sidebar-bottom svg {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   transition: color 150ms var(--ease-out);
 }
+.sidebar-bottom > .sidebar-github-link .sidebar-github-ext {
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+  opacity: 0.52;
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
 .sidebar nav button:hover:not(:disabled),
-.sidebar-bottom > button:hover:not(:disabled) {
+.sidebar-bottom > button:hover:not(:disabled),
+.sidebar-bottom > .sidebar-github-link:hover {
   background: var(--glass-control);
   color: var(--fg-strong);
 }
+.sidebar-bottom > .sidebar-github-link:hover .sidebar-github-ext {
+  opacity: 0.9;
+  transform: translate(1px, -1px);
+}
 .sidebar nav button:active:not(:disabled),
-.sidebar-bottom > button:active:not(:disabled) {
+.sidebar-bottom > button:active:not(:disabled),
+.sidebar-bottom > .sidebar-github-link:active {
   transform: scale(0.985);
 }
 .sidebar nav button.active,
@@ -840,9 +947,41 @@ dialog {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.sidebar-bottom > button {
+.sidebar-bottom > button,
+.sidebar-bottom > .sidebar-github-link {
   min-height: 38px;
   font-size: 13px;
+}
+
+.settings-github-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  box-shadow: var(--glass-specular);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.settings-github-btn:hover {
+  background: var(--glass-control-hover);
+  border-color: var(--glass-border-strong);
+  color: var(--fg-strong);
+}
+
+.settings-github-btn:active {
+  transform: scale(0.97);
 }
 .workspace {
   grid-area: workspace;
@@ -1125,9 +1264,7 @@ html[data-theme-mode="light"] .ambient-glow {
   z-index: 2;
   gap: 10px;
   padding: 0 var(--gutter);
-  background: var(--glass-bar);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  background: transparent;
 }
 .history-buttons {
   gap: 2px;
@@ -1179,6 +1316,17 @@ html[data-theme-mode="light"] .ambient-glow {
   background: transparent !important;
   outline: none !important;
   box-shadow: none !important;
+}
+.search-box input[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-box input[type="search"]::-webkit-search-decoration,
+.search-box input[type="search"]::-webkit-search-cancel-button,
+.search-box input[type="search"]::-webkit-search-results-button,
+.search-box input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
 }
 .search-box:focus-within {
   border-color: var(--accent-border);
@@ -3594,7 +3742,8 @@ dialog input {
     display: none;
   }
   .sidebar nav button,
-  .sidebar-bottom > button {
+  .sidebar-bottom > button,
+  .sidebar-bottom > .sidebar-github-link {
     min-height: 44px;
   }
   .mobile-menu-open .sidebar {

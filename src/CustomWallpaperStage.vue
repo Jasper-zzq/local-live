@@ -7,41 +7,61 @@ import {
   followedBackdrop,
   hexToRgb,
 } from "./custom-theme";
-import { currentTheme, normalizeTheme } from "./theme";
+import { currentTheme, getThemeOption, pureMode } from "./theme";
 
 const stageConfig = computed(() => {
   const followed = followedBackdrop.value?.backdrop;
-  if (followed) {
-    if (normalizeTheme(followed.theme) !== "custom") return null;
+  // When following a host, ONLY sync the host's uploaded background image (never override the listener's UI theme).
+  if (followed?.wallpaperUrl) {
+    const hostCfg = backdropToCustomConfig(followed);
+    const localOpt = getThemeOption(currentTheme.value);
+    const localAccent =
+      currentTheme.value === "custom" ? customTheme.accent : localOpt.swatches[2];
+    const localCanvas =
+      currentTheme.value === "custom" ? customTheme.canvasColor : localOpt.swatches[0];
     return {
-      cfg: backdropToCustomConfig(followed),
-      imageUrl: followed.wallpaperUrl || "",
+      cfg: {
+        ...hostCfg,
+        mode: localOpt.mode,
+        accent: localAccent,
+        canvasColor: localCanvas,
+      },
+      imageUrl: followed.wallpaperUrl,
+      imageOnly: true,
     };
   }
   if (currentTheme.value !== "custom") return null;
   return {
     cfg: customTheme,
     imageUrl: customWallpaperUrl.value,
+    imageOnly: false,
   };
 });
 
 const stageStyle = computed(() => {
   const state = stageConfig.value;
   if (!state) return {};
-  const { cfg } = state;
+  const { cfg, imageOnly, imageUrl } = state;
   const [ar, ag, ab] = hexToRgb(cfg.accent);
   const [cr, cg, cb] = hexToRgb(cfg.canvasColor);
   const isLight = cfg.mode === "light";
-  const dim = cfg.dimAmount / 100;
+  const hasImg = Boolean(imageUrl);
+  const dim = (pureMode.value ? cfg.dimAmount * 0.55 : cfg.dimAmount) / 100;
 
-  const orbA = `rgba(${ar}, ${ag}, ${ab}, ${isLight ? 0.26 : 0.34})`;
-  const orbB = `rgba(${cr}, ${cg}, ${cb}, ${isLight ? 0.55 : 0.68})`;
+  const orbA = imageOnly
+    ? "transparent"
+    : `rgba(${ar}, ${ag}, ${ab}, ${isLight ? 0.24 : 0.3})`;
+  const orbB = imageOnly
+    ? "transparent"
+    : `rgba(${cr}, ${cg}, ${cb}, ${isLight ? 0.48 : 0.6})`;
+  const blurCenterAlpha = hasImg ? (pureMode.value ? 0.1 : isLight ? 0.18 : 0.16) : isLight ? 0.34 : 0.3;
+  const blurEdgeAlpha = hasImg ? (pureMode.value ? 0.24 : isLight ? 0.34 : 0.36) : isLight ? 0.56 : 0.56;
   const veilCenter = isLight
-    ? `rgba(246, 248, 253, ${cfg.wallpaperMode === "blur" ? 0.34 : (dim * 0.62).toFixed(3)})`
-    : `rgba(10, 12, 18, ${cfg.wallpaperMode === "blur" ? 0.3 : (dim * 0.58).toFixed(3)})`;
+    ? `rgba(246, 248, 253, ${cfg.wallpaperMode === "blur" ? blurCenterAlpha : (dim * 0.42).toFixed(3)})`
+    : `rgba(10, 12, 18, ${cfg.wallpaperMode === "blur" ? blurCenterAlpha : (dim * 0.4).toFixed(3)})`;
   const veilEdge = isLight
-    ? `rgba(232, 238, 248, ${cfg.wallpaperMode === "blur" ? 0.56 : Math.min(0.85, dim * 0.96).toFixed(3)})`
-    : `rgba(7, 9, 14, ${cfg.wallpaperMode === "blur" ? 0.56 : Math.min(0.88, dim * 0.98).toFixed(3)})`;
+    ? `rgba(232, 238, 248, ${cfg.wallpaperMode === "blur" ? blurEdgeAlpha : Math.min(0.76, dim * 0.82).toFixed(3)})`
+    : `rgba(7, 9, 14, ${cfg.wallpaperMode === "blur" ? blurEdgeAlpha : Math.min(0.8, dim * 0.85).toFixed(3)})`;
 
   return {
     "--wp-blur": `${cfg.blurAmount}px`,
@@ -60,7 +80,7 @@ const stageStyle = computed(() => {
     :class="[
       `is-${stageConfig.cfg.wallpaperMode}`,
       `is-${stageConfig.cfg.mode}`,
-      { 'has-image': Boolean(stageConfig.imageUrl) },
+      { 'has-image': Boolean(stageConfig.imageUrl), 'is-pure': pureMode },
     ]"
     :style="stageStyle"
     aria-hidden="true"
@@ -134,7 +154,11 @@ const stageStyle = computed(() => {
 }
 
 .custom-wallpaper-stage.is-blur .custom-wallpaper-stage__bloom {
-  opacity: 0.78;
+  opacity: 0.72;
+}
+
+.custom-wallpaper-stage.is-blur.has-image .custom-wallpaper-stage__bloom {
+  opacity: 0.32;
 }
 
 /* Adaptive vignette / protective scrim ensuring foreground glass panels and lyrics stay crisp */

@@ -1,12 +1,12 @@
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { StudioBackdrop } from "../shared/room";
 import {
   CUSTOM_THEME_STORAGE_KEY,
   DEFAULT_CUSTOM_THEME,
   applyCustomThemeVarsToElement,
-  backdropToCustomConfig,
   clearCustomThemeVarsFromElement,
   customTheme,
+  customWallpaperUrl,
   followedBackdrop,
   loadSavedWallpaper,
   normalizeCustomThemeConfig,
@@ -102,26 +102,61 @@ function readStoredTheme(): ThemeId {
 
 export function applyThemeDom(id: ThemeId = currentTheme.value) {
   if (typeof document === "undefined") return;
-  const hostBackdrop = followedBackdrop.value?.backdrop ?? null;
-  const effectiveId: ThemeId = hostBackdrop ? normalizeTheme(hostBackdrop.theme) : id;
-  const effectiveCustomCfg =
-    hostBackdrop && effectiveId === "custom" ? backdropToCustomConfig(hostBackdrop) : customTheme;
-  const opt = THEME_OPTIONS.find((item) => item.id === effectiveId) ?? THEME_OPTIONS[0];
+  const opt = THEME_OPTIONS.find((item) => item.id === id) ?? THEME_OPTIONS[0];
   const root = document.documentElement;
-  root.dataset.theme = effectiveId;
-  const activeMode = effectiveId === "custom" ? effectiveCustomCfg.mode : opt.mode;
+  root.dataset.theme = id;
+  const activeMode = id === "custom" ? customTheme.mode : opt.mode;
   root.dataset.themeMode = activeMode;
   root.style.colorScheme = activeMode;
 
   let themeColor = opt.themeColor;
-  if (effectiveId === "custom") {
-    themeColor = applyCustomThemeVarsToElement(root, effectiveCustomCfg);
+  if (id === "custom") {
+    themeColor = applyCustomThemeVarsToElement(root, customTheme);
   } else {
     clearCustomThemeVarsFromElement(root);
   }
 
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) meta.content = themeColor;
+  syncWallpaperDom(id);
+}
+
+export const pureMode = ref(false);
+
+export const hasActiveWallpaper = computed(() => {
+  if (followedBackdrop.value?.backdrop.wallpaperUrl) return true;
+  if (currentTheme.value === "custom") {
+    return Boolean(customWallpaperUrl.value) || customTheme.hasWallpaper;
+  }
+  return false;
+});
+
+export const activeWallpaperMode = computed<"original" | "blur">(() => {
+  const followed = followedBackdrop.value?.backdrop;
+  if (followed?.wallpaperUrl) {
+    return followed.wallpaperMode === "blur" ? "blur" : "original";
+  }
+  return customTheme.wallpaperMode === "blur" ? "blur" : "original";
+});
+
+export function syncWallpaperDom(id: ThemeId = currentTheme.value) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const followedUrl = Boolean(followedBackdrop.value?.backdrop.wallpaperUrl);
+  const customHasImg = id === "custom" && (Boolean(customWallpaperUrl.value) || customTheme.hasWallpaper);
+  if (followedUrl || customHasImg) {
+    root.dataset.wallpaper = "active";
+    root.dataset.wallpaperMode = followedUrl
+      ? followedBackdrop.value?.backdrop.wallpaperMode === "blur"
+        ? "blur"
+        : "original"
+      : customTheme.wallpaperMode === "blur"
+        ? "blur"
+        : "original";
+  } else {
+    delete root.dataset.wallpaper;
+    delete root.dataset.wallpaperMode;
+  }
 }
 
 export function setFollowedBackdrop(
@@ -138,8 +173,10 @@ export function setFollowedBackdrop(
   ) {
     return;
   }
+  // Only updates the reactive followed backdrop state for CustomWallpaperStage (wallpaper image only);
+  // never overrides the listener's own active UI theme or palette variables.
   followedBackdrop.value = next;
-  applyThemeDom(currentTheme.value);
+  syncWallpaperDom();
 }
 
 export function buildMyStudioBackdrop(uploadedWallpaperUrl?: string): StudioBackdrop {
@@ -179,7 +216,7 @@ export function updateCustomTheme(patch: Partial<CustomThemeConfig>) {
   const merged = normalizeCustomThemeConfig({ ...customTheme, ...patch });
   Object.assign(customTheme, merged);
   persistCustomTheme();
-  if (currentTheme.value === "custom" || followedBackdrop.value) {
+  if (currentTheme.value === "custom") {
     applyThemeDom(currentTheme.value);
   }
 }
@@ -192,6 +229,14 @@ export function resetCustomTheme() {
 }
 
 let listenerRegistered = false;
+
+watch([customWallpaperUrl, () => customTheme.hasWallpaper], () => {
+  if (currentTheme.value === "custom") {
+    applyThemeDom("custom");
+  } else {
+    syncWallpaperDom();
+  }
+});
 
 export function initTheme() {
   reloadStoredCustomTheme();

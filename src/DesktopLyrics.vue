@@ -11,12 +11,10 @@ import { library, notify } from "./store";
 import { displayTitle } from "./presentation";
 import {
   applyCustomThemeVarsToElement,
-  backdropToCustomConfig,
   clearCustomThemeVarsFromElement,
   customTheme,
-  followedBackdrop,
 } from "./custom-theme";
-import { currentTheme, getThemeOption, normalizeTheme } from "./theme";
+import { currentTheme, getThemeOption } from "./theme";
 import styles from "./desktop-lyrics.css?inline";
 import { UiButton } from "./ui";
 
@@ -32,17 +30,14 @@ const opening = ref(false);
 let disposed = false;
 
 function syncLyricsWindowTheme(doc: Document) {
-  const hostBackdrop = followedBackdrop.value?.backdrop ?? null;
-  const effectiveTheme = hostBackdrop ? normalizeTheme(hostBackdrop.theme) : currentTheme.value;
-  const effectiveCustomCfg =
-    hostBackdrop && effectiveTheme === "custom" ? backdropToCustomConfig(hostBackdrop) : customTheme;
+  const activeTheme = currentTheme.value;
   const mode =
-    effectiveTheme === "custom" ? effectiveCustomCfg.mode : getThemeOption(effectiveTheme).mode;
-  doc.documentElement.dataset.theme = effectiveTheme;
+    activeTheme === "custom" ? customTheme.mode : getThemeOption(activeTheme).mode;
+  doc.documentElement.dataset.theme = activeTheme;
   doc.documentElement.dataset.themeMode = mode;
   doc.documentElement.style.colorScheme = mode;
-  if (effectiveTheme === "custom") {
-    applyCustomThemeVarsToElement(doc.documentElement, effectiveCustomCfg);
+  if (activeTheme === "custom") {
+    applyCustomThemeVarsToElement(doc.documentElement, customTheme);
   } else {
     clearCustomThemeVarsFromElement(doc.documentElement);
   }
@@ -87,7 +82,6 @@ window.addEventListener("pagehide", close);
 watch(
   [
     currentTheme,
-    followedBackdrop,
     () => customTheme.accent,
     () => customTheme.canvasColor,
     () => customTheme.mode,

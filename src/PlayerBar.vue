@@ -11,6 +11,7 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -58,13 +59,23 @@ import AudioFxPopover from "./AudioFxPopover.vue";
 import { audioFxIntensity, audioFxPreset } from "./audio-fx";
 import { UiButton } from "./ui";
 
-defineProps<{ expanded: boolean }>();
+const props = defineProps<{
+  expanded: boolean;
+  pure?: boolean;
+  pureVisible?: boolean;
+}>();
 const quality = computed(() => {
   if (!current.value || (following.value && !roomTrack.value?.url)) return "";
   if (loading.value && !streamQuality.value.codec && !streamQuality.value.bitrate) return "读取音质…";
   return qualityLabel(streamQuality.value);
 });
-defineEmits<{ expand: []; queue: []; leave: [] }>();
+defineEmits<{
+  expand: [];
+  queue: [];
+  leave: [];
+  pure: [];
+  hudHover: [hovering: boolean];
+}>();
 const preview = ref<number>();
 const position = computed(() => preview.value ?? time.value);
 const formattedPosition = computed(() =>
@@ -102,7 +113,17 @@ watch(current, () => {
 });
 </script>
 <template>
-  <footer class="player" :class="{ expanded, 'is-following': following }">
+  <footer
+    class="player"
+    :class="{
+      expanded: props.expanded || props.pure,
+      'is-pure': props.pure,
+      'is-pure-visible': props.pure && props.pureVisible,
+      'is-following': following,
+    }"
+    @pointerenter="$emit('hudHover', true)"
+    @pointerleave="$emit('hudHover', false)"
+  >
     <div class="player-glow-clip" aria-hidden="true">
       <div v-if="playerGlow" class="player-glow" :style="playerGlow"></div>
     </div>
@@ -129,7 +150,8 @@ watch(current, () => {
     <div
       v-memo="[
         current,
-        expanded,
+        props.expanded,
+        props.pure,
         following?.id,
         following?.name,
         matchedStream,
@@ -143,9 +165,9 @@ watch(current, () => {
     >
       <button
         class="song-button"
-        :disabled="!current"
-        :aria-label="expanded ? '收起播放页' : '打开当前歌曲播放页'"
-        @click="$emit('expand')"
+        :disabled="!current && !props.pure"
+        :aria-label="props.pure ? '退出纯享模式' : props.expanded ? '收起播放页' : '打开当前歌曲播放页'"
+        @click="props.pure ? $emit('pure') : $emit('expand')"
       >
         <TrackCover :track="current" />
         <span class="song-text">
@@ -286,7 +308,7 @@ watch(current, () => {
       </div>
     </div>
     <div
-      v-memo="[quality, library.volume, queueHidden, expanded, !!current, audioFxPreset, audioFxIntensity]"
+      v-memo="[quality, library.volume, queueHidden, props.expanded, props.pure, !!current, audioFxPreset, audioFxIntensity]"
       class="volume"
     >
       <span v-if="quality" class="quality mobile-quality">{{ quality }}</span>
@@ -313,7 +335,7 @@ watch(current, () => {
         :style="{ '--progress': library.volume * 100 + '%' }"
       />
       <UiButton
-        v-if="!queueHidden"
+        v-if="!queueHidden && !props.pure"
         variant="icon"
         size="md"
         class="queue-toggle"
@@ -325,12 +347,24 @@ watch(current, () => {
       <UiButton
         variant="icon"
         size="md"
+        class="pure-toggle"
+        :active="props.pure"
+        :aria-label="props.pure ? '退出纯享模式' : '进入纯享模式'"
+        :title="props.pure ? '退出纯享模式 (Esc)' : '纯享模式：仅展示背景图与歌词，鼠标移动时浮现播放栏'"
+        @click="$emit('pure')"
+      >
+        <Sparkles :size="18" />
+      </UiButton>
+      <UiButton
+        v-if="!props.pure"
+        variant="icon"
+        size="md"
         class="expand"
-        :aria-label="expanded ? '收起播放器' : '展开播放器'"
+        :aria-label="props.expanded ? '收起播放器' : '展开播放器'"
         :disabled="!current"
         @click="$emit('expand')"
       >
-        <Minimize v-if="expanded" :size="19" /><Maximize v-else :size="19" />
+        <Minimize v-if="props.expanded" :size="19" /><Maximize v-else :size="19" />
       </UiButton>
     </div>
   </footer>
@@ -438,6 +472,39 @@ watch(current, () => {
 }
 .player .inline-queue {
   display: none;
+}
+:global(html[data-wallpaper="active"]) .player-glow {
+  display: none;
+}
+/* Floating auto-hiding dock mode inside Pure Mode ("纯享模式") */
+.player.is-pure {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: min(980px, calc(100vw - 28px));
+  z-index: 32;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: color-mix(in srgb, var(--glass-floating) 72%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 20px 52px rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  transform: translate(-50%, 20px);
+  pointer-events: none;
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.player.is-pure.is-pure-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.player.is-pure .inline-queue {
+  display: none !important;
 }
 .quality {
   display: inline-flex;
@@ -590,6 +657,7 @@ watch(current, () => {
       .mode-button,
       .sound,
       .expand,
+      .pure-toggle,
       .fx-bar-slot,
       .progress-row span,
       .volume input,
@@ -682,6 +750,14 @@ watch(current, () => {
   .player.expanded .volume input {
     width: 48%;
     margin-right: 0;
+  }
+  .player.is-pure {
+    left: 50%;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: calc(100vw - 20px);
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    padding: 8px 14px 10px;
   }
 }
 </style>

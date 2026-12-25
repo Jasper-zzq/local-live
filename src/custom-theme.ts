@@ -34,10 +34,10 @@ export const DEFAULT_CUSTOM_THEME: Readonly<CustomThemeConfig> = {
   accent: "#8b5cf6",
   canvasColor: "#1d1830",
   mode: "dark",
-  glassOpacity: 72,
-  wallpaperMode: "blur",
-  blurAmount: 56,
-  dimAmount: 26,
+  glassOpacity: 48,
+  wallpaperMode: "original",
+  blurAmount: 52,
+  dimAmount: 16,
   hasWallpaper: false,
 };
 
@@ -217,8 +217,8 @@ export function normalizeCustomThemeConfig(raw: unknown): CustomThemeConfig {
     accent: normalizeHexColor(obj.accent, DEFAULT_CUSTOM_THEME.accent),
     canvasColor: normalizeHexColor(obj.canvasColor, defaultCanvas),
     mode,
-    glassOpacity: clampNum(obj.glassOpacity, 35, 92, DEFAULT_CUSTOM_THEME.glassOpacity),
-    wallpaperMode: obj.wallpaperMode === "original" ? "original" : "blur",
+    glassOpacity: clampNum(obj.glassOpacity, 12, 92, DEFAULT_CUSTOM_THEME.glassOpacity),
+    wallpaperMode: obj.wallpaperMode === "blur" ? "blur" : "original",
     blurAmount: clampNum(obj.blurAmount, 20, 96, DEFAULT_CUSTOM_THEME.blurAmount),
     dimAmount: clampNum(obj.dimAmount, 0, 75, DEFAULT_CUSTOM_THEME.dimAmount),
     hasWallpaper: Boolean(obj.hasWallpaper),
@@ -291,6 +291,7 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
   );
 
   const paneAlpha = config.glassOpacity / 100;
+  const wpActive = config.hasWallpaper;
 
   if (config.mode === "light") {
     const baseBg = mixRgb(canvasRgb, [244, 246, 251], 0.36);
@@ -299,6 +300,13 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
     const paneTop = mixRgb(canvasRgb, [255, 255, 255], 0.14);
     const paneBot = mixRgb(canvasRgb, [250, 252, 255], 0.2);
     const bgHex = rgbToHex(...baseBg);
+    const effectivePaneAlpha = wpActive ? paneAlpha * 0.76 : paneAlpha;
+    const cardAlpha = wpActive
+      ? Math.min(0.68, Math.max(0.24, paneAlpha * 0.62))
+      : Math.min(0.9, Math.max(0.42, paneAlpha - 0.04));
+    const cardHoverAlpha = wpActive
+      ? Math.min(0.82, Math.max(0.36, paneAlpha * 0.76))
+      : Math.min(0.96, Math.max(0.62, paneAlpha + 0.16));
 
     return {
       themeColor: bgHex,
@@ -309,8 +317,8 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
         "--bg-orb-b": rgba(accentRgb, 0.12),
         "--fg": "#181d26",
         "--fg-strong": "#0b1019",
-        "--panel": rgba(paneTop, Math.min(0.94, paneAlpha + 0.04)),
-        "--surface-1": rgba(paneTop, Math.min(0.96, paneAlpha + 0.1)),
+        "--panel": rgba(paneTop, Math.min(0.94, effectivePaneAlpha + 0.04)),
+        "--surface-1": rgba(paneTop, Math.min(0.96, effectivePaneAlpha + 0.1)),
         "--surface-2": "rgba(15, 23, 42, 0.055)",
         "--surface-3": "rgba(15, 23, 42, 0.092)",
         "--surface-hover": "rgba(15, 23, 42, 0.098)",
@@ -328,21 +336,24 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
         "--accent-ring": rgba(accentRgb, 0.17),
         "--gold": "#d97706",
         "--exp-fill": `linear-gradient(90deg, ${config.accent} 0%, ${expNeighbor} 58%, ${expEnd} 100%)`,
-        "--glass-pane": `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.95, paneAlpha + 0.06))} 0%, ${rgba(paneBot, Math.max(0.32, paneAlpha - 0.08))} 100%)`,
-        "--glass-bar": rgba(paneTop, Math.min(0.94, paneAlpha + 0.04)),
-        "--glass-floating": rgba(paneTop, Math.min(0.96, Math.max(0.84, paneAlpha + 0.16))),
-        "--glass-card": rgba([255, 255, 255], Math.min(0.9, Math.max(0.42, paneAlpha - 0.04))),
-        "--glass-card-hover": rgba([255, 255, 255], Math.min(0.96, Math.max(0.62, paneAlpha + 0.16))),
+        "--glass-pane": `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.95, effectivePaneAlpha + 0.05))} 0%, ${rgba(paneBot, Math.max(0.14, effectivePaneAlpha - 0.08))} 100%)`,
+        "--glass-workspace": wpActive
+          ? `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.72, Math.max(0.12, paneAlpha * 0.46)))} 0%, ${rgba(paneBot, Math.min(0.66, Math.max(0.08, paneAlpha * 0.36)))} 100%)`
+          : `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.95, paneAlpha + 0.06))} 0%, ${rgba(paneBot, Math.max(0.32, paneAlpha - 0.08))} 100%)`,
+        "--glass-bar": rgba(paneTop, wpActive ? Math.min(0.84, Math.max(0.22, paneAlpha * 0.68)) : Math.min(0.94, paneAlpha + 0.04)),
+        "--glass-floating": rgba(paneTop, Math.min(0.96, Math.max(0.78, effectivePaneAlpha + 0.2))),
+        "--glass-card": rgba([255, 255, 255], cardAlpha),
+        "--glass-card-hover": rgba([255, 255, 255], cardHoverAlpha),
         "--glass-subtle": "rgba(15, 23, 42, 0.036)",
         "--glass-control": "rgba(15, 23, 42, 0.058)",
         "--glass-control-hover": "rgba(15, 23, 42, 0.1)",
-        "--glass-input": rgba([255, 255, 255], Math.min(0.92, Math.max(0.56, paneAlpha + 0.06))),
-        "--glass-input-hover": "rgba(255, 255, 255, 0.94)",
-        "--glass-input-focus": "#ffffff",
-        "--glass-active": "rgba(255, 255, 255, 0.96)",
+        "--glass-input": rgba([255, 255, 255], wpActive ? Math.min(0.78, Math.max(0.36, paneAlpha * 0.72)) : Math.min(0.92, Math.max(0.56, paneAlpha + 0.06))),
+        "--glass-input-hover": wpActive ? "rgba(255, 255, 255, 0.82)" : "rgba(255, 255, 255, 0.94)",
+        "--glass-input-focus": wpActive ? "rgba(255, 255, 255, 0.92)" : "#ffffff",
+        "--glass-active": wpActive ? "rgba(255, 255, 255, 0.74)" : "rgba(255, 255, 255, 0.96)",
         "--glass-active-border": "rgba(15, 23, 42, 0.09)",
         "--glass-active-shadow": "inset 0 1px 0 #ffffff, 0 3px 11px rgba(15, 23, 42, 0.08)",
-        "--peer-bubble-bg": rgba([255, 255, 255], Math.min(0.94, Math.max(0.72, paneAlpha + 0.14))),
+        "--peer-bubble-bg": rgba([255, 255, 255], wpActive ? Math.min(0.82, Math.max(0.48, paneAlpha * 0.78)) : Math.min(0.94, Math.max(0.72, paneAlpha + 0.14))),
         "--glass-border": "rgba(15, 23, 42, 0.09)",
         "--glass-border-strong": "rgba(15, 23, 42, 0.16)",
         "--glass-specular": "inset 0 1.5px 0 rgba(255, 255, 255, 0.94), inset 0 -0.5px 0 rgba(15, 23, 42, 0.03)",
@@ -376,13 +387,14 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
     };
   }
 
-  // Dark Smoked Glass Base
-  const baseBg = mixRgb(canvasRgb, [18, 20, 28], 0.45);
+  // Dark Smoked Glass Base (neutral smoked quartz when a wallpaper photo is active so warm/cool photos aren't tinted navy)
+  const baseBg = wpActive ? mixRgb(canvasRgb, [20, 22, 26], 0.16) : mixRgb(canvasRgb, [18, 20, 28], 0.45);
   const topBg = mixRgb(baseBg, accentRgb, 0.9);
-  const deepBg = mixRgb(baseBg, [8, 10, 15], 0.52);
-  const paneTop = mixRgb(baseBg, [44, 49, 64], 0.52);
-  const paneBot = mixRgb(baseBg, [24, 27, 36], 0.58);
+  const deepBg = mixRgb(baseBg, [8, 10, 14], 0.52);
+  const paneTop = wpActive ? mixRgb(canvasRgb, [30, 32, 38], 0.14) : mixRgb(baseBg, [44, 49, 64], 0.52);
+  const paneBot = wpActive ? mixRgb(canvasRgb, [18, 20, 24], 0.14) : mixRgb(baseBg, [24, 27, 36], 0.58);
   const bgHex = rgbToHex(...baseBg);
+  const effectivePaneAlpha = wpActive ? paneAlpha * 0.78 : paneAlpha;
 
   return {
     themeColor: bgHex,
@@ -393,8 +405,8 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
       "--bg-orb-b": rgba(canvasRgb, 0.24),
       "--fg": "#f4f5f8",
       "--fg-strong": "#ffffff",
-      "--panel": rgba(paneTop, paneAlpha),
-      "--surface-1": rgba(paneTop, Math.min(0.92, paneAlpha + 0.08)),
+      "--panel": rgba(paneTop, effectivePaneAlpha),
+      "--surface-1": rgba(paneTop, Math.min(0.92, effectivePaneAlpha + 0.08)),
       "--surface-2": "rgba(255, 255, 255, 0.076)",
       "--surface-3": "rgba(255, 255, 255, 0.12)",
       "--surface-hover": "rgba(255, 255, 255, 0.132)",
@@ -412,11 +424,14 @@ export function deriveCustomThemeVars(config: CustomThemeConfig): {
       "--accent-ring": rgba(accentRgb, 0.22),
       "--gold": "#f59e0b",
       "--exp-fill": `linear-gradient(90deg, ${config.accent} 0%, ${expNeighbor} 58%, ${expEnd} 100%)`,
-      "--glass-pane": `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.92, paneAlpha + 0.03))} 0%, ${rgba(paneBot, Math.max(0.28, paneAlpha - 0.07))} 100%)`,
-      "--glass-bar": rgba(paneBot, Math.min(0.92, paneAlpha + 0.04)),
-      "--glass-floating": rgba(paneTop, Math.min(0.95, Math.max(0.82, paneAlpha + 0.16))),
-      "--glass-card": "rgba(255, 255, 255, 0.056)",
-      "--glass-card-hover": "rgba(255, 255, 255, 0.094)",
+      "--glass-pane": `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.92, effectivePaneAlpha + 0.02))} 0%, ${rgba(paneBot, Math.max(0.14, effectivePaneAlpha - 0.07))} 100%)`,
+      "--glass-workspace": wpActive
+        ? `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.68, Math.max(0.08, paneAlpha * 0.42)))} 0%, ${rgba(paneBot, Math.min(0.62, Math.max(0.06, paneAlpha * 0.32)))} 100%)`
+        : `linear-gradient(180deg, ${rgba(paneTop, Math.min(0.92, paneAlpha + 0.03))} 0%, ${rgba(paneBot, Math.max(0.28, paneAlpha - 0.07))} 100%)`,
+      "--glass-bar": rgba(paneBot, wpActive ? Math.min(0.84, Math.max(0.22, paneAlpha * 0.68)) : Math.min(0.92, paneAlpha + 0.04)),
+      "--glass-floating": rgba(paneTop, Math.min(0.95, Math.max(0.76, effectivePaneAlpha + 0.18))),
+      "--glass-card": wpActive ? rgba([14, 18, 28], Math.min(0.54, Math.max(0.18, paneAlpha * 0.46))) : "rgba(255, 255, 255, 0.056)",
+      "--glass-card-hover": wpActive ? rgba([18, 22, 34], Math.min(0.66, Math.max(0.28, paneAlpha * 0.58))) : "rgba(255, 255, 255, 0.094)",
       "--glass-subtle": "rgba(255, 255, 255, 0.036)",
       "--glass-control": "rgba(255, 255, 255, 0.078)",
       "--glass-control-hover": "rgba(255, 255, 255, 0.132)",

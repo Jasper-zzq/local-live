@@ -48,6 +48,7 @@ import {
   Globe,
 } from "lucide-vue-next";
 import NowPlaying from "./NowPlaying.vue";
+import PureStage from "./PureStage.vue";
 import PlayQueue from "./PlayQueue.vue";
 import PlayerBar from "./PlayerBar.vue";
 import LyricsView from "./LyricsView.vue";
@@ -79,7 +80,7 @@ import RoomAvatar from "./RoomAvatar.vue";
 import AvatarInspector from "./AvatarInspector.vue";
 import { openAvatarLightbox } from "./avatar-inspector";
 import { giftAnimationEnabled } from "./exp-float";
-import { THEME_OPTIONS, currentTheme, setTheme } from "./theme";
+import { THEME_OPTIONS, currentTheme, pureMode, setTheme } from "./theme";
 import { customTheme, customWallpaperUrl, followedBackdrop } from "./custom-theme";
 import CustomThemeStudio from "./CustomThemeStudio.vue";
 import ListeningLevel from "./ListeningLevel.vue";
@@ -159,7 +160,7 @@ const activeProviders = (items: Provider[]) => items.filter((p) => sourceIds.inc
 const source = ref("bilibili");
 const provider = computed(() => searchProviders.value.find((p) => p.id === source.value));
 const page = ref("search");
-const room = useRoom(() => { immersive.value = false; openPanel("chat"); }, {
+const room = useRoom(() => { exitPureMode(); openPanel("chat"); }, {
   save: () => ({
     view: snapshot(), input: keyword.value, panel: detailPanel.value, open: panelOpen.value,
     studio: studio.value, immersive: immersive.value,
@@ -1006,6 +1007,125 @@ const mainView = ref<HTMLElement>();
 const searchInput = ref<HTMLInputElement>();
 const immersive = ref(false);
 const fullScreen = ref(false);
+const pureControlsVisible = ref(false);
+const pureHudHovering = ref(false);
+const purePointerDown = ref(false);
+let pureHideTimer: ReturnType<typeof setTimeout> | undefined;
+let pureEnteredAt = 0;
+let lastPureMouseX = -1;
+let lastPureMouseY = -1;
+
+function schedulePureHide(delayMs = 2200) {
+  clearTimeout(pureHideTimer);
+  if (!pureMode.value) return;
+  pureHideTimer = setTimeout(() => {
+    if (!pureHudHovering.value && !purePointerDown.value) {
+      pureControlsVisible.value = false;
+    }
+  }, delayMs);
+}
+
+function enterPureMode() {
+  pureMode.value = true;
+  pureControlsVisible.value = false;
+  pureHudHovering.value = false;
+  purePointerDown.value = false;
+  pureEnteredAt = performance.now();
+  lastPureMouseX = -1;
+  lastPureMouseY = -1;
+  clearTimeout(pureHideTimer);
+  mobileNav.value = false;
+  sourcePicker.value = false;
+}
+
+function exitPureMode() {
+  pureMode.value = false;
+  pureControlsVisible.value = false;
+  pureHudHovering.value = false;
+  purePointerDown.value = false;
+  clearTimeout(pureHideTimer);
+}
+
+function togglePureMode() {
+  if (pureMode.value) exitPureMode();
+  else enterPureMode();
+}
+
+function onPureHudHover(hovering: boolean) {
+  pureHudHovering.value = hovering;
+  if (hovering) {
+    pureControlsVisible.value = true;
+    clearTimeout(pureHideTimer);
+  } else if (pureMode.value && !purePointerDown.value) {
+    schedulePureHide(1800);
+  }
+}
+
+function onPureStageTap() {
+  if (!pureMode.value) return;
+  if (pureControlsVisible.value && !pureHudHovering.value) {
+    pureControlsVisible.value = false;
+    clearTimeout(pureHideTimer);
+  } else {
+    pureControlsVisible.value = true;
+    schedulePureHide(3200);
+  }
+}
+
+watch(pureMode, (active, _, cleanup) => {
+  if (!active) {
+    clearTimeout(pureHideTimer);
+    return;
+  }
+  const onPointerMove = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return;
+    if (performance.now() - pureEnteredAt < 260) {
+      lastPureMouseX = event.clientX;
+      lastPureMouseY = event.clientY;
+      return;
+    }
+    if (lastPureMouseX < 0) {
+      lastPureMouseX = event.clientX;
+      lastPureMouseY = event.clientY;
+      return;
+    }
+    if (Math.hypot(event.clientX - lastPureMouseX, event.clientY - lastPureMouseY) < 3) return;
+    lastPureMouseX = event.clientX;
+    lastPureMouseY = event.clientY;
+    pureControlsVisible.value = true;
+    if (!pureHudHovering.value && !purePointerDown.value) {
+      schedulePureHide(2200);
+    } else {
+      clearTimeout(pureHideTimer);
+    }
+  };
+  const onPointerDown = (event: PointerEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest(".player.is-pure, .pure-top-hud")) {
+      purePointerDown.value = true;
+      pureControlsVisible.value = true;
+      clearTimeout(pureHideTimer);
+    }
+  };
+  const onPointerUp = () => {
+    if (!purePointerDown.value) return;
+    purePointerDown.value = false;
+    if (!pureHudHovering.value) {
+      schedulePureHide(1800);
+    }
+  };
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("pointerdown", onPointerDown, { passive: true });
+  window.addEventListener("pointerup", onPointerUp, { passive: true });
+  window.addEventListener("pointercancel", onPointerUp, { passive: true });
+  cleanup(() => {
+    clearTimeout(pureHideTimer);
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerdown", onPointerDown);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+  });
+});
 let previousPanel = false;
 function onFullScreen() {
   if (fullScreen.value && !document.fullscreenElement) panelOpen.value = previousPanel && wide.value;
@@ -1025,8 +1145,8 @@ async function toggleFullScreen() {
   }
 }
 const canFullScreen = document.fullscreenEnabled;
-watch(immersive, (active) => {
-  if (!active && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+watch([immersive, pureMode], ([imm, pure]) => {
+  if (!imm && !pure && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
 });
 const sourcePicker = ref(false);
 const desktop = matchMedia("(min-width: 1101px)");
@@ -1117,6 +1237,7 @@ function mediaChanged() {
   mobileNav.value = false;
 }
 function closeLayers() {
+  exitPureMode();
   mobileNav.value = false;
   immersive.value = false;
   sourcePicker.value = false;
@@ -1288,7 +1409,7 @@ function restore(view: View) {
   cancelBrowse();
   page.value = view.page;
   activePlaylistId.value = view.playlist;
-  keyword.value = view.keyword;
+  keyword.value = view.page === "search" ? view.keyword : "";
   filter.value = view.filter;
   resultType.value = view.type;
   resultTitle.value = view.title;
@@ -1375,6 +1496,7 @@ function navigate(target: string, playlistId?: string, reset = false) {
   results.value = [];
   resultType.value = searchType.value;
   page.value = target;
+  if (target !== "search") keyword.value = "";
   if (playlistId) activePlaylistId.value = playlistId;
   if (target === "search") resultTitle.value = "搜索音乐";
   if (target === "rank") resultTitle.value = "本站歌曲播放榜";
@@ -1399,6 +1521,10 @@ function expandTrack(track: Track) {
 function onKeyboard(event: KeyboardEvent) {
   if (event.isComposing || document.querySelector("dialog[open], .chat-lightbox")) return;
   if (event.key === "Escape") {
+    if (pureMode.value) {
+      exitPureMode();
+      return;
+    }
     if (document.fullscreenElement) return;
     if (sourcePicker.value) sourcePicker.value = false;
     else if (mobileNav.value) mobileNav.value = false;
@@ -2135,6 +2261,7 @@ onMounted(async () => {
   }
 });
 onUnmounted(() => {
+  exitPureMode();
   recommendAbort?.abort();
   rankAbort?.abort();
   favoriteBatchController.value?.abort();
@@ -2172,7 +2299,8 @@ watch(playbackError, (value) => {
     :style="{ height: chatHeight ? chatHeight + 'px' : undefined }"
     :class="{
       immersive,
-      'with-panel': panelOpen,
+      'pure-mode': pureMode,
+      'with-panel': panelOpen && !pureMode,
       'compact-rows': compactRows,
       'mobile-menu-open': mobileNav,
       'studio-open': panelOpen && detailPanel === 'online' && studio,
@@ -2289,6 +2417,22 @@ watch(playbackError, (value) => {
           <button :class="{ active: page === 'settings' }" @click="navigate('settings')">
             <Settings />设置
           </button>
+          <a
+            class="sidebar-github-link"
+            href="https://github.com/Jasper-zzq/local-live"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="在新窗口打开 GitHub 仓库"
+            title="前往 GitHub 查看项目仓库"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+              />
+            </svg>
+            <span>GitHub</span>
+            <ExternalLink class="sidebar-github-ext" :size="13" />
+          </a>
         </div>
       </div>
     </aside>
@@ -2337,11 +2481,20 @@ watch(playbackError, (value) => {
               <ChevronRight :size="20" />
             </UiButton>
           </div>
-          <form class="search-box" @submit.prevent="search">
+          <form class="search-box" autocomplete="off" @submit.prevent="search">
             <button type="submit" aria-label="搜索"><Search :size="18" /></button>
             <input
               ref="searchInput"
               v-model="keyword"
+              type="search"
+              name="music-search-keyword"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              data-1p-ignore
+              data-lpignore="true"
+              data-form-type="other"
               aria-label="搜索关键词"
               placeholder="搜索歌曲、专辑、歌手…"
               maxlength="200"
@@ -2390,6 +2543,16 @@ watch(playbackError, (value) => {
           }}</span>
         </UiButton>
         <UiButton
+          v-if="immersive"
+          variant="ghost"
+          size="sm"
+          class="pure-topbar-btn"
+          title="进入纯享模式：仅展示背景图与歌词，鼠标移动时浮现播放控件"
+          @click="enterPureMode"
+        >
+          <Sparkles :size="16" />纯享
+        </UiButton>
+        <UiButton
           v-if="immersive && canFullScreen"
           variant="icon"
           size="md"
@@ -2413,6 +2576,7 @@ watch(playbackError, (value) => {
         :provider="currentProvider"
         @reload="reloadLyrics"
         @refresh="refreshInfo"
+        @pure="enterPureMode"
         @touchstart.passive="
           ($event.target as HTMLElement).closest('.record-info') && touchStart($event)
         "
@@ -2755,8 +2919,8 @@ watch(playbackError, (value) => {
             <div class="theme-picker-block" role="radiogroup" aria-label="界面主题">
               <div class="theme-picker-head">
                 <strong>界面主题</strong>
-                <small v-if="followedBackdrop" class="following-backdrop-hint">
-                  正在跟听「{{ followedBackdrop.hostName }}」· 当前同步显示房主背景，退出跟听后自动恢复你的主题
+                <small v-if="followedBackdrop?.backdrop.wallpaperUrl" class="following-backdrop-hint">
+                  正在跟听「{{ followedBackdrop.hostName }}」· 当前仅同步房主背景图，界面主题保持你的本地设置
                 </small>
                 <small v-else>默认深空钛灰液态玻璃，点击即可实时切换并自动保存</small>
               </div>
@@ -2876,6 +3040,26 @@ watch(playbackError, (value) => {
                 ><small>{{ p.pluginName }} · {{ p.version }}</small>
               </div>
             </div>
+          </section>
+          <section class="settings-section">
+            <h2>关于与开源</h2>
+            <div class="button-row">
+              <a
+                class="settings-github-btn"
+                href="https://github.com/Jasper-zzq/local-live"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+                  />
+                </svg>
+                <span>GitHub 开源仓库</span>
+                <ExternalLink :size="14" />
+              </a>
+            </div>
+            <p class="muted">查看项目源码、部署说明或提交问题反馈。</p>
           </section>
         </template>
         <template v-else>
@@ -3702,13 +3886,28 @@ watch(playbackError, (value) => {
     />
     <GiftStage v-if="giftAnimationEnabled && room.giftQueue.length" :key="room.giftQueue[0].id"
       :message="room.giftQueue[0]" :waiting="room.giftQueue.length - 1" @done="room.giftQueue.shift()" />
+    <PureStage
+      v-if="pureMode"
+      :controls-visible="pureControlsVisible"
+      :can-full-screen="canFullScreen"
+      :full-screen="fullScreen"
+      @exit="exitPureMode"
+      @reload="reloadLyrics"
+      @toggle-full-screen="toggleFullScreen"
+      @hud-hover="onPureHudHover"
+      @stage-tap="onPureStageTap"
+    />
     <PlayerBar
       :expanded="immersive"
+      :pure="pureMode"
+      :pure-visible="pureControlsVisible"
       @expand="togglePlayer"
+      @pure="togglePureMode"
+      @hud-hover="onPureHudHover"
       @queue="openPanel('queue')"
       @leave="room.leave()"
     />
-    <nav v-if="!immersive" class="mobile-tabs" aria-label="底部导航">
+    <nav v-if="!immersive && !pureMode" class="mobile-tabs" aria-label="底部导航">
       <button
         :class="{ active: !panelOpen && !mobileNav && ['rank', 'recommend'].includes(page) }"
         @click="navigate('rank')"
@@ -3810,6 +4009,16 @@ watch(playbackError, (value) => {
           <p class="muted">最多 20 个字符。聊天室、演播厅和已分享的歌单会同步改名。下次登录请用新昵称。</p>
         </template>
         <template v-if="dialogType === 'pin'">
+          <input
+            type="text"
+            name="username"
+            autocomplete="username"
+            :value="room.me?.name || ''"
+            tabindex="-1"
+            aria-hidden="true"
+            style="display: none"
+            readonly
+          />
           <label v-if="sessionHasPin">当前个人 PIN
             <input
               v-model="formCurrentPin"

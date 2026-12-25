@@ -422,7 +422,9 @@ async function confirmImport(playFirst: boolean) {
             <Globe :size="16" class="extractor-url-icon" />
             <input
               v-model="inputUrl"
-              type="text"
+              type="url"
+              name="extract-source-url"
+              autocomplete="off"
               maxlength="2048"
               autofocus
               :disabled="extracting || importing"
@@ -486,6 +488,9 @@ async function confirmImport(playFirst: boolean) {
               <input
                 v-model="customTitles[item.id]"
                 type="text"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
                 maxlength="180"
                 class="extractor-title-input"
                 :disabled="importing"

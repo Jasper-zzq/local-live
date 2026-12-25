@@ -4,6 +4,7 @@ import {
   CUSTOM_THEME_STORAGE_KEY,
   customTheme,
   deriveCustomThemeVars,
+  followedBackdrop,
   hexToHsv,
   hsvToHex,
   normalizeCustomThemeConfig,
@@ -154,11 +155,28 @@ test("二维色板 HSV <-> HEX 往返精度与自定义主题边界归一化校�
   assert.equal(normalized.blurAmount, 20);
   assert.equal(normalized.dimAmount, 75);
 
+  const lowGlass = normalizeCustomThemeConfig({
+    glassOpacity: 5,
+    hasWallpaper: true,
+    wallpaperMode: "original",
+  });
+  assert.equal(lowGlass.glassOpacity, 12);
+  assert.equal(lowGlass.hasWallpaper, true);
+
   const darkDerived = deriveCustomThemeVars(normalized);
   assert.equal(darkDerived.vars["--accent"], "#aabbcc");
+  assert.ok(darkDerived.vars["--glass-workspace"]);
+
+  const wpDerived = deriveCustomThemeVars({
+    ...normalized,
+    glassOpacity: 42,
+    hasWallpaper: true,
+  });
+  assert.notEqual(wpDerived.vars["--glass-card"], darkDerived.vars["--glass-card"]);
+  assert.notEqual(wpDerived.vars["--glass-workspace"], darkDerived.vars["--glass-workspace"]);
 });
 
-test("跟听房主时自动接管显示房主背景与配色，退出跟听后无损恢复本地主题", () => {
+test("跟听房主时仅同步房主背景图，不覆盖听众本地界面主题与配色", () => {
   const store = new Map<string, string>();
   const inlineVars = new Map<string, string>();
   const mockMeta = { content: "#1b1e26" };
@@ -192,13 +210,14 @@ test("跟听房主时自动接管显示房主背景与配色，退出跟听后�
 
   try {
     initTheme();
-    // Listener B sets their own local theme to frost (light)
+    // 听众 B 本地使用浅色冰透云白 (frost)
     setTheme("frost");
     assert.equal(currentTheme.value, "frost");
     assert.equal(mockDoc.documentElement.dataset.theme, "frost");
     assert.equal(mockDoc.documentElement.dataset.themeMode, "light");
 
-    // Listener B joins Host A who uses custom dark aurora + custom wallpaper
+    // 听众 B 加入使用深色自定义主题 + 自定义壁纸的房主 A
+    const wpUrl = "/api/room/wallpaper/0123456789abcdef-fedcba9876543210";
     setFollowedBackdrop({
       hostId: "host-a",
       hostName: "A",
@@ -211,30 +230,31 @@ test("跟听房主时自动接管显示房主背景与配色，退出跟听后�
         wallpaperMode: "blur",
         blurAmount: 64,
         dimAmount: 24,
-        wallpaperUrl: "/api/room/wallpaper/0123456789abcdef-fedcba9876543210",
+        wallpaperUrl: wpUrl,
       },
     });
-    // DOM shows Host A's custom dark backdrop, while B's own saved theme preference stays "frost"
+    // 背景图状态已同步给壁纸舞台，并标记 data-wallpaper 以启用前景透景玻璃；听众 B 的 DOM 主题、明暗模式与配色变量保持本地 frost 不被覆盖
+    assert.equal(followedBackdrop.value?.backdrop.wallpaperUrl, wpUrl);
+    assert.equal(mockDoc.documentElement.dataset.wallpaper, "active");
+    assert.equal(mockDoc.documentElement.dataset.wallpaperMode, "blur");
     assert.equal(currentTheme.value, "frost");
-    assert.equal(store.get(THEME_STORAGE_KEY), "frost");
-    assert.equal(mockDoc.documentElement.dataset.theme, "custom");
-    assert.equal(mockDoc.documentElement.dataset.themeMode, "dark");
-    assert.equal(inlineVars.get("--accent"), "#ff5c7c");
-
-    // Host A switches live to mono theme while B is following
-    setFollowedBackdrop({
-      hostId: "host-a",
-      hostName: "A",
-      backdrop: { theme: "mono" },
-    });
-    assert.equal(mockDoc.documentElement.dataset.theme, "mono");
-    assert.equal(inlineVars.size, 0);
-
-    // Listener B leaves follow mode -> immediately restores B's own "frost" theme
-    setFollowedBackdrop(null);
     assert.equal(mockDoc.documentElement.dataset.theme, "frost");
     assert.equal(mockDoc.documentElement.dataset.themeMode, "light");
     assert.equal(mockMeta.content, "#f2f3f7");
+    assert.equal(inlineVars.has("--accent"), false);
+
+    // 跟听期间听众 B 自行切换主题（如曜黑素白 mono）立即生效，仍保持壁纸透景标记
+    setTheme("mono");
+    assert.equal(mockDoc.documentElement.dataset.theme, "mono");
+    assert.equal(mockDoc.documentElement.dataset.themeMode, "dark");
+    assert.equal(mockDoc.documentElement.dataset.wallpaper, "active");
+    assert.equal(followedBackdrop.value?.backdrop.wallpaperUrl, wpUrl);
+
+    // 退出跟听后清除房主背景图引用与壁纸透景标记
+    setFollowedBackdrop(null);
+    assert.equal(followedBackdrop.value, null);
+    assert.equal(mockDoc.documentElement.dataset.wallpaper, undefined);
+    assert.equal(mockDoc.documentElement.dataset.theme, "mono");
   } finally {
     setFollowedBackdrop(null);
     if (prevStorage === undefined) delete (globalThis as { localStorage?: unknown }).localStorage;

@@ -189,9 +189,22 @@ async function handleWallpaperFile(file: File | undefined) {
     return;
   }
   busyWallpaper.value = true;
+  const hadWallpaper = Boolean(customWallpaperUrl.value) || customTheme.hasWallpaper;
   try {
     setTheme("custom");
-    await saveCustomWallpaper(file, customTheme.mode);
+    const suggested = await saveCustomWallpaper(file, customTheme.mode);
+    // First-time wallpaper upload defaults to crisp original mode and airy glass transparency so the image isn't hidden
+    const patch: Record<string, unknown> = {};
+    if (!hadWallpaper) {
+      patch.wallpaperMode = "original";
+      if (customTheme.glassOpacity > 52) patch.glassOpacity = 42;
+      if (customTheme.dimAmount > 22) patch.dimAmount = 16;
+      if (suggested) {
+        patch.accent = suggested.accent;
+        patch.canvasColor = suggested.canvasColor;
+      }
+    }
+    updateCustomTheme(patch);
     notify("自定义背景壁纸已应用");
   } catch (err) {
     notify((err as Error).message || "背景图片设置失败");
@@ -416,11 +429,11 @@ const loupeStyle = computed(() => ({
         </div>
         <input
           type="range"
-          min="35"
+          min="12"
           max="92"
           step="1"
           :value="customTheme.glassOpacity"
-          :style="{ '--progress': ((customTheme.glassOpacity - 35) / 57) * 100 + '%' }"
+          :style="{ '--progress': ((customTheme.glassOpacity - 12) / 80) * 100 + '%' }"
           aria-label="玻璃面板浓度"
           @input="updateCustomTheme({ glassOpacity: Number(($event.target as HTMLInputElement).value) })"
         />
