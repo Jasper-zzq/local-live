@@ -9,7 +9,14 @@ import {
 } from "./player";
 import { library, notify } from "./store";
 import { displayTitle } from "./presentation";
-import { currentTheme, getThemeOption } from "./theme";
+import {
+  applyCustomThemeVarsToElement,
+  backdropToCustomConfig,
+  clearCustomThemeVarsFromElement,
+  customTheme,
+  followedBackdrop,
+} from "./custom-theme";
+import { currentTheme, getThemeOption, normalizeTheme } from "./theme";
 import styles from "./desktop-lyrics.css?inline";
 import { UiButton } from "./ui";
 
@@ -24,6 +31,22 @@ const target = shallowRef<Window | null>(null);
 const opening = ref(false);
 let disposed = false;
 
+function syncLyricsWindowTheme(doc: Document) {
+  const hostBackdrop = followedBackdrop.value?.backdrop ?? null;
+  const effectiveTheme = hostBackdrop ? normalizeTheme(hostBackdrop.theme) : currentTheme.value;
+  const effectiveCustomCfg =
+    hostBackdrop && effectiveTheme === "custom" ? backdropToCustomConfig(hostBackdrop) : customTheme;
+  const mode =
+    effectiveTheme === "custom" ? effectiveCustomCfg.mode : getThemeOption(effectiveTheme).mode;
+  doc.documentElement.dataset.theme = effectiveTheme;
+  doc.documentElement.dataset.themeMode = mode;
+  doc.documentElement.style.colorScheme = mode;
+  if (effectiveTheme === "custom") {
+    applyCustomThemeVarsToElement(doc.documentElement, effectiveCustomCfg);
+  } else {
+    clearCustomThemeVarsFromElement(doc.documentElement);
+  }
+}
 function close() {
   const win = target.value;
   target.value = null;
@@ -43,8 +66,7 @@ async function toggle() {
     if (disposed) return win.close();
     const doc = win.document;
     doc.documentElement.lang = "zh-CN";
-    doc.documentElement.dataset.theme = currentTheme.value;
-    doc.documentElement.style.colorScheme = getThemeOption(currentTheme.value).mode;
+    syncLyricsWindowTheme(doc);
     doc.title = "桌面歌词 · Music Web";
     const style = doc.createElement("style");
     style.textContent = styles;
@@ -62,12 +84,21 @@ async function toggle() {
   }
 }
 window.addEventListener("pagehide", close);
-watch(currentTheme, (next) => {
-  const doc = target.value?.document;
-  if (!doc) return;
-  doc.documentElement.dataset.theme = next;
-  doc.documentElement.style.colorScheme = getThemeOption(next).mode;
-});
+watch(
+  [
+    currentTheme,
+    followedBackdrop,
+    () => customTheme.accent,
+    () => customTheme.canvasColor,
+    () => customTheme.mode,
+    () => customTheme.glassOpacity,
+  ],
+  () => {
+    const doc = target.value?.document;
+    if (!doc) return;
+    syncLyricsWindowTheme(doc);
+  },
+);
 onBeforeUnmount(() => {
   disposed = true;
   window.removeEventListener("pagehide", close);

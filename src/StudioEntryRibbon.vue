@@ -54,10 +54,7 @@ const actionCopy = computed(() => {
   if (props.myId && props.entry.host.id === props.myId) {
     return "踏着旋律进入了你的演播厅";
   }
-  if (props.myId && props.entry.entrant.id === props.myId) {
-    return `踏着旋律进入了 ${props.entry.host.name} 的演播厅`;
-  }
-  return "踏着旋律进入了演播厅";
+  return `踏着旋律进入了 ${props.entry.host.name} 的演播厅`;
 });
 
 const durationMs = computed(() => (props.waiting > 0 ? 2150 : 2900));
@@ -138,7 +135,8 @@ onUnmounted(() => {
 }
 
 :global(html[data-theme="frost"]) .studio-entry-wrap,
-:global(html[data-theme="sky"]) .studio-entry-wrap {
+:global(html[data-theme="sky"]) .studio-entry-wrap,
+:global(html[data-theme-mode="light"]) .studio-entry-wrap {
   --fx-card: rgba(255, 255, 255, 0.9);
   --fx-kicker: color-mix(in srgb, var(--fx-tint) 42%, #0f172a);
 }

@@ -192,6 +192,7 @@ onBeforeUnmount(() => {
 .room-avatar {
   --av-tint: #93c5fd;
   position: relative;
+  isolation: isolate;
   display: inline-grid;
   place-items: center;
   width: 36px;
@@ -307,14 +308,17 @@ onBeforeUnmount(() => {
 }
 
 :global(html[data-theme="frost"]) .room-avatar__ring,
-:global(html[data-theme="sky"]) .room-avatar__ring {
+:global(html[data-theme="sky"]) .room-avatar__ring,
+:global(html[data-theme-mode="light"]) .room-avatar__ring {
   border-color: color-mix(in srgb, var(--av-tint) 72%, rgba(15, 23, 42, 0.22));
 }
 
 :global(html[data-theme="frost"]) .room-avatar--ch-4 .room-avatar__ring,
 :global(html[data-theme="frost"]) .room-avatar--ch-5 .room-avatar__ring,
 :global(html[data-theme="sky"]) .room-avatar--ch-4 .room-avatar__ring,
-:global(html[data-theme="sky"]) .room-avatar--ch-5 .room-avatar__ring {
+:global(html[data-theme="sky"]) .room-avatar--ch-5 .room-avatar__ring,
+:global(html[data-theme-mode="light"]) .room-avatar--ch-4 .room-avatar__ring,
+:global(html[data-theme-mode="light"]) .room-avatar--ch-5 .room-avatar__ring {
   border-color: color-mix(in srgb, var(--av-tint) 62%, #d97706);
 }
 
@@ -386,7 +390,7 @@ onBeforeUnmount(() => {
   width: 1.8px;
   height: 7px;
   border-radius: 1px;
-  background: #ffffff;
+  background: var(--accent-fg, #ffffff);
   transform-origin: bottom;
   animation: avatar-eq-bounce 520ms ease-in-out infinite alternate;
 }

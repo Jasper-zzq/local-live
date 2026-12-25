@@ -8,6 +8,7 @@ html[data-theme="titanium"] {
   --track: rgba(255, 255, 255, 0.16);
   --accent: #ff553e;
   --accent-hover: #ff6b57;
+  --accent-fg: #ffffff;
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   background: var(--bg);
@@ -31,6 +32,23 @@ html[data-theme="sky"] {
   --track: rgba(20, 45, 82, 0.14);
   --accent: #007aff;
   --accent-hover: #0066db;
+  --accent-fg: #ffffff;
+  color-scheme: light;
+}
+html[data-theme="mono"] {
+  --bg: #0c0d10;
+  --fg: #f4f5f7;
+  --muted: rgba(168, 173, 184, 0.72);
+  --btn-hover: rgba(255, 255, 255, 0.12);
+  --track: rgba(255, 255, 255, 0.18);
+  --accent: #f4f5f7;
+  --accent-hover: #ffffff;
+  --accent-fg: #0b0c0f;
+  color-scheme: dark;
+}
+html[data-theme="custom"][data-theme-mode="light"] {
+  --btn-hover: rgba(15, 23, 42, 0.08);
+  --track: rgba(15, 23, 42, 0.15);
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -67,7 +85,7 @@ button {
 button:hover:enabled { background: var(--btn-hover); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: .4; cursor: default; }
-.play { color: #ffffff; background: var(--accent); }
+.play { color: var(--accent-fg, #ffffff); background: var(--accent); }
 .play:hover:enabled { background: var(--accent-hover); }
 .lines, .plain {
   align-self: center;

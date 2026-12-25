@@ -1,6 +1,7 @@
 import { sharedFileSource } from "./playlists.js";
 export const sourceDefinitions = [
   { id: "bilibili", name: "Bilibili", file: "bilibili", kind: "independent" },
+  { id: "qq", name: "QQ 音乐", file: "qq", kind: "independent" },
   { id: "netease", name: "网易云音乐", file: "netease", kind: "independent" },
   { id: "qianqian", name: "千千音乐", file: "qianqian", kind: "independent" },
   { id: "fivesing", name: "5sing 原创", file: "fivesing", kind: "independent" },

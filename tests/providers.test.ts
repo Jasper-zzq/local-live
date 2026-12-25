@@ -13,17 +13,20 @@ import {
 import { validateLibrary, emptyLibrary } from "../src/library.js";
 import { sourceIds } from "../shared/sources.js";
 
-test("已移除待配置音源，保留十六项公开插件（十个播放源与六个歌词源）", () => {
-  assert.equal(catalog().length, 16);
+test("已移除待配置音源，保留十七项公开插件（十一个播放源与六个歌词源）", () => {
+  assert.equal(catalog().length, 17);
   assert.equal(catalog().filter((p) => p.kind === "lyrics").length, 6);
-  assert.equal(catalog().filter((p) => p.playable).length, 10);
+  assert.equal(catalog().filter((p) => p.playable).length, 11);
   assert.equal(catalog().filter((p) => p.kind === "private").length, 0);
   assert.equal(providers.navidrome, undefined);
   assert.equal(providers.webdav, undefined);
+  const qqInfo = catalog().find((p) => p.id === "qq")!;
+  assert.equal(qqInfo.configured, true);
+  assert.deepEqual(qqInfo.searchTypes, ["music", "album", "artist", "sheet", "lyric"]);
   for (const id of ["bilibili", "netease"]) {
     assert.ok(catalog().find((p) => p.id === id)!.capabilities.includes("getMusicComments"));
   }
-  for (const id of ["netease", "qianqian", "fivesing", "kugou-mv"]) {
+  for (const id of ["qq", "netease", "qianqian", "fivesing", "kugou-mv"]) {
     assert.ok(catalog().find((p) => p.id === id)!.capabilities.includes("getLyric"));
   }
 });

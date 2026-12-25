@@ -221,6 +221,10 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.ui-tabs__label {
+  font-variant-numeric: tabular-nums;
+}
+
 .ui-tabs__badge {
   display: inline-flex;
   align-items: center;
@@ -291,13 +295,16 @@ onBeforeUnmount(() => {
 
 .ui-tabs.is-flush .ui-tabs__list {
   height: 100%;
+  gap: 2px;
   overflow-y: hidden;
 }
 
 .ui-tabs.is-flush.ui-tabs--underline .ui-tabs__tab {
   height: 100%;
   min-height: 0;
-  padding: 0 10px;
+  gap: 4px;
+  padding: 0 6px;
+  font-size: 13px;
   border-radius: 0;
 }
 

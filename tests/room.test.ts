@@ -597,3 +597,154 @@ test("无人值守从最后一位听众离开开始计时，10 分钟后释放�
   assert.equal((await fan.take("online")).users.length, 1);
   assert.equal((await read()).status, 410);
 });
+
+test("关闭浏览器或标签页后立即重进（无 resume 参数）清理旧暂留连接，不会变成 科学家 (2)", async t => {
+  const { connect } = await fixture(t);
+  const first = await connect("科学家");
+  assert.equal(first.me.name, "科学家");
+  await first.take("online");
+
+  // 模拟关闭浏览器或标签页（触发 pagehide 4002 / 1001 暂留 20s reloadGrace，且客户端 sessionStorage 清空无 resumeId）
+  const closed = once(first.socket, "close");
+  first.socket.close(4002);
+  await closed;
+
+  // 立即重新打开浏览器连接（不带 resumeId）
+  const reopened = await connect("科学家", first.cookie);
+  assert.equal(reopened.me.name, "科学家");
+  const online = await reopened.take("online");
+  assert.deepEqual(
+    online.users.map((u) => u.name),
+    ["科学家"],
+  );
+
+  // 同时打开第二个标签页时，第二个标签页为 科学家 (2)，关闭第一个标签页后第二个标签页自动恢复为 科学家
+  const secondTab = await connect("科学家", reopened.cookie);
+  assert.equal(secondTab.me.name, "科学家 (2)");
+  await secondTab.take("online");
+
+  reopened.socket.close(1000);
+  let afterClose = await secondTab.take("online");
+  while (afterClose.users.length !== 1) {
+    afterClose = await secondTab.take("online");
+  }
+  assert.equal(afterClose.users[0].name, "科学家");
+});
+
+test("聊天室支持上传截图并通过端到端加密转发最多 4 张图片与长配文", async t => {
+  const { connect, origin } = await fixture(t);
+  const alice = await connect("爱丽丝");
+  const bob = await connect("鲍勃");
+  const aliceKeys = createChatKeys();
+  const bobKeys = createChatKeys();
+
+  alice.send({ type: "key", publicKey: aliceKeys.publicKey });
+  bob.send({ type: "key", publicKey: bobKeys.publicKey });
+  while (!(await alice.take("online")).users.every((user) => user.publicKey)) {
+    /* wait for both keys */
+  }
+
+  const pngBytes = Uint8Array.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89,
+  ]);
+  const up = await fetch(origin + "/api/room/image", {
+    method: "POST",
+    headers: { cookie: alice.cookie, "content-type": "image/png" },
+    body: pngBytes,
+  });
+  assert.equal(up.status, 200);
+  const { url } = (await up.json()) as { url: string };
+
+  const images = [
+    { url, width: 1920, height: 1080 },
+    { url, width: 1170, height: 2532 },
+    { url, width: 800, height: 600 },
+    { url, width: 640, height: 640 },
+  ];
+  const caption = "@鲍勃 " + "这张歌单截图太好看了！".repeat(25);
+  alice.send({
+    type: "chat",
+    boxes: {
+      [alice.me.id]: aliceKeys.sealRich({ text: caption, images }, aliceKeys.publicKey),
+      [bob.me.id]: aliceKeys.sealRich({ text: caption, images }, bobKeys.publicKey),
+    },
+  });
+
+  const delivered = await bob.take("message");
+  assert.equal(delivered.message.author.id, alice.me.id);
+  const opened = bobKeys.openRich(delivered.box, aliceKeys.publicKey);
+  assert.deepEqual(opened, { text: caption, images });
+
+  const imgRes = await fetch(origin + url, { headers: { cookie: bob.cookie } });
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get("content-type"), "image/png");
+});
+
+test("房主同步自定义背景与壁纸给在线成员，并自动剥离伪造外链壁纸地址", async t => {
+  const { connect, origin } = await fixture(t);
+  const hostA = await connect("房主A");
+  const listenerB = await connect("听众B");
+  await hostA.take("online");
+  await listenerB.take("online");
+
+  const pngBytes = Uint8Array.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+  ]);
+  const wpRes = await fetch(origin + "/api/room/wallpaper", {
+    method: "PUT",
+    headers: { cookie: hostA.cookie, "content-type": "image/png" },
+    body: pngBytes,
+  });
+  assert.equal(wpRes.status, 200);
+  const { url: wpUrl } = (await wpRes.json()) as { url: string };
+
+  // Forged external URL must be stripped so listener IPs never leak
+  hostA.send({
+    type: "backdrop",
+    backdrop: {
+      theme: "custom",
+      accent: "#FF5C7C",
+      canvasColor: "#2A1724",
+      mode: "dark",
+      glassOpacity: 62,
+      wallpaperMode: "original",
+      blurAmount: 48,
+      dimAmount: 22,
+      wallpaperUrl: "https://evil.example/spy.png",
+    },
+  });
+  const forgedOnline = await listenerB.take("online");
+  const forgedHost = forgedOnline.users.find((u) => u.id === hostA.me.id);
+  assert.equal(forgedHost?.backdrop?.accent, "#ff5c7c");
+  assert.equal(forgedHost?.backdrop?.wallpaperUrl, undefined);
+
+  // Valid uploaded room wallpaper URL is preserved and readable by followers
+  hostA.send({
+    type: "backdrop",
+    backdrop: {
+      theme: "custom",
+      accent: "#8b5cf6",
+      canvasColor: "#1d1830",
+      mode: "dark",
+      glassOpacity: 68,
+      wallpaperMode: "blur",
+      blurAmount: 60,
+      dimAmount: 26,
+      wallpaperUrl: wpUrl,
+    },
+  });
+  const validOnline = await listenerB.take("online");
+  const liveHost = validOnline.users.find((u) => u.id === hostA.me.id);
+  assert.equal(liveHost?.backdrop?.wallpaperUrl, wpUrl);
+  assert.equal(liveHost?.backdrop?.wallpaperMode, "blur");
+
+  const readByFollower = await fetch(origin + wpUrl, { headers: { cookie: listenerB.cookie } });
+  assert.equal(readByFollower.status, 200);
+});

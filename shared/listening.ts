@@ -306,20 +306,21 @@ export function listeningChapter(level = 1): ListeningChapter {
   return 5;
 }
 
+export type BubblePrivilegeTier = "base" | "tinted" | "refined" | "prestige";
+
 /**
- * Chat bubble honor header ribbon unlocked at Lv.16+ (Tier 4+).
- * Returns null for Lv.1–15 so early levels keep clean single-layer glass bubbles.
+ * Restrained single-layer Liquid Glass chat bubble privilege tier:
+ * - Lv.1–15:  "base"     (standard frosted glass)
+ * - Lv.16–50: "tinted"   (subtle 6.5% jewel tint & soft rim)
+ * - Lv.51–95: "refined"  (adds 2px hairline inner light guide)
+ * - Lv.96+:   "prestige" (adds top specular hairline & corner quartz refraction)
  */
-export function listeningHonorRibbon(level = 1): string | null {
+export function listeningBubbleTier(level = 1): BubblePrivilegeTier {
   const lv = Math.max(1, Math.floor(level) || 1);
-  if (lv < 16) return null;
-  const chapter = listeningChapter(lv);
-  const tierName = listeningTierName(lv);
-  if (chapter === 5) return `👑 永恒神境 · ${tierName}席位`;
-  if (chapter === 4) return `❖ 知音雅集 · ${tierName}琴席`;
-  if (chapter === 3) return `✦ 荣耀殿堂 · ${tierName}巨星`;
-  if (chapter === 2) return `♪ 创作首席 · ${tierName}铭牌`;
-  return `· 拾音同行 · ${tierName}席位`;
+  if (lv >= 96) return "prestige";
+  if (lv >= 51) return "refined";
+  if (lv >= 16) return "tinted";
+  return "base";
 }
 
 /**

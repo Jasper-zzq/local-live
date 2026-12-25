@@ -3,6 +3,7 @@ import { ref, watch } from "vue";
 import { Search, Minus, Plus, LoaderCircle, RotateCcw } from "lucide-vue-next";
 import {
   current,
+  following,
   lyric,
   lyricLoading,
   lyricPhase,
@@ -89,6 +90,7 @@ function adjust(value: number) {
       <span v-else>尚未匹配歌词</span>
       <div class="lyric-binding-actions">
         <UiButton
+          v-if="!following"
           variant="ghost"
           size="xs"
           :active="panel === 'paste'"
@@ -141,7 +143,7 @@ function adjust(value: number) {
         <RotateCcw :size="12" />
       </UiButton>
     </div>
-    <div v-if="lyric || currentLyricBinding" class="lyric-binding-actions association">
+    <div v-if="!following && (lyric || currentLyricBinding)" class="lyric-binding-actions association">
       <span v-if="currentLyricBinding">
         {{ currentLyricBinding.automatic ? "已自动关联" : "已关联" }}「{{ displayTitle(currentLyricBinding.title) }}」 · {{ lyricSourceNames[currentLyricBinding.source] || "原音源" }}
       </span>

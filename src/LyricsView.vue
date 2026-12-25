@@ -23,13 +23,16 @@ defineEmits<{ reload: [] }>();
 const viewport = ref<HTMLElement>();
 const manual = ref(false);
 const settings = ref(false);
+const roomConcealed = computed(() =>
+  Boolean(following.value && (roomTrack.value?.hideLyrics || roomTrack.value?.hideTitle)),
+);
 const empty = computed(() =>
   !current.value
     ? "播放歌曲后查看歌词"
-    : following.value
-      ? roomTrack.value?.hideLyrics
-        ? "房主已隐藏歌词"
-        : "房主暂无歌词"
+    : roomConcealed.value
+      ? roomTrack.value?.hideTitle
+        ? "房主已隐藏歌名与歌词"
+        : "房主已隐藏歌词"
       : lyricError.value || "暂无歌词",
 );
 let frame = 0;
@@ -90,7 +93,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
     <header>
       <span>{{ settings ? "歌词设置" : lyricTimed ? "同步歌词" : "歌词" }}</span>
       <UiButton
-        v-if="current && !following"
+        v-if="current && !roomConcealed"
         variant="ghost"
         size="sm"
         :active="settings"
@@ -101,7 +104,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
         {{ settings ? "返回歌词" : "歌词设置" }}
       </UiButton>
     </header>
-    <div v-if="settings && !following" class="tools-scroll">
+    <div v-if="settings && !roomConcealed" class="tools-scroll">
       <LyricTools :compact="compact" @applied="settings = false" />
       <UiButton
         v-if="current && !lyricLoading"
@@ -133,7 +136,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
           <template v-if="lyricLoading && !lyricCandidates.length"><LoaderCircle class="spin" :size="24" />正在获取歌词</template>
           <template v-else>
             <Music2 :size="27" /><span>{{ lyricCandidates.length ? '找到 ' + lyricCandidates.length + ' 个歌词版本' : empty }}</span>
-            <div v-if="current && !following" class="button-row">
+            <div v-if="current && !roomConcealed" class="button-row">
               <UiButton v-if="!lyricLoading" size="sm" @click="$emit('reload')">重试</UiButton>
               <UiButton variant="primary" size="sm" @click="settings = true">匹配歌词</UiButton>
             </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { AudioLines, ChevronLeft, Pause, Play, SkipBack, SkipForward } from "lucide-vue-next";
+import { AudioLines, Pause, Play, Send, SkipBack, SkipForward } from "lucide-vue-next";
 import {
   current,
   duration,
@@ -55,13 +55,24 @@ function select(user: Listener) {
   else props.room.join(user.id);
   emit("close");
 }
+const canInviteStudio = computed(() =>
+  Boolean(
+    props.room.chatReady &&
+      !following.value &&
+      props.room.self?.title !== null &&
+      props.room.self?.title !== undefined &&
+      !props.room.self?.uploading &&
+      !props.room.uploadError &&
+      !props.room.inviteCooling,
+  ),
+);
+function sendStudioInvite() {
+  if (props.room.inviteStudio()) emit("close");
+}
 </script>
 <template>
   <section class="room-members" aria-label="在线用户与演播厅">
-    <header>
-      <UiButton variant="icon" size="md" aria-label="返回聊天室" @click="$emit('close')">
-        <ChevronLeft :size="20" />
-      </UiButton>
+    <header :class="{ 'is-following': Boolean(following) }">
       <UiTabs
         v-if="!following"
         class="roster-tabs"
@@ -73,13 +84,17 @@ function select(user: Listener) {
         aria-label="面板视图切换"
         @change="onTabChange"
       />
-      <h2 v-else>在线用户 · {{ room.users.length }}</h2>
+      <h2 v-else>在线成员 · {{ room.users.length }}</h2>
     </header>
     <div class="member-body">
       <div v-if="room.me" class="identity">
         <RoomAvatar :avatar="room.me.avatar" :src="room.me.avatarUrl" :user="room.me" size="chat" />
-        <div>
-          <strong>{{ room.me.name }} · 我 <ListeningLevel :level="room.me.level" /> <AudioLines v-if="onAir" :size="14" /></strong>
+        <div class="identity-main">
+          <strong class="identity-title">
+            <span class="identity-name truncate">{{ room.me.name }} · 我</span>
+            <ListeningLevel :level="room.me.level" />
+            <AudioLines v-if="onAir" :size="14" class="playing-icon" />
+          </strong>
           <small class="truncate">
             {{
               following
@@ -146,6 +161,25 @@ function select(user: Listener) {
           {{ room.self.playing ? "正在共享" : "已暂停" }} · {{ displayTitle(current?.title) }}
         </p>
         <p v-else>播放后自动共享，包含本地音频</p>
+        <div class="studio-invite-row">
+          <UiButton
+            variant="primary"
+            size="sm"
+            class="studio-invite-btn"
+            :disabled="!canInviteStudio"
+            @click="sendStudioInvite"
+          >
+            <Send :size="14" />{{
+              room.inviteCooling
+                ? "已发送邀请 · 稍后可再发"
+                : room.self?.uploading
+                  ? "音频上传准备中…"
+                  : !current
+                    ? "播放音乐后可发起邀请"
+                    : "发送演播厅邀请到聊天室"
+            }}
+          </UiButton>
+        </div>
         <div class="privacy">
           <div class="privacy-row">
             <span>独立播放</span>
@@ -188,17 +222,24 @@ function select(user: Listener) {
             :aria-label="following?.id === user.id ? '退出跟听' : '加入 ' + user.name + ' 的演播厅'"
           >
             <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="chat" />
-            <div>
-              <strong>{{ user.name }} <ListeningLevel :level="user.level" /> <AudioLines v-if="user.playing" :size="14" /></strong
-              ><small class="truncate">{{ description(user) }}</small>
+            <div class="identity-main">
+              <strong class="identity-title">
+                <span class="identity-name truncate">{{ user.name }}</span>
+                <ListeningLevel :level="user.level" />
+                <AudioLines v-if="user.playing" :size="14" class="playing-icon" />
+              </strong>
+              <small class="truncate">{{ description(user) }}</small>
             </div>
             <span>{{ following?.id === user.id ? "退出" : "加入" }}</span>
           </button>
           <div v-else class="identity member">
             <RoomAvatar :avatar="user.avatar" :src="user.avatarUrl" :user="user" size="chat" />
-            <div>
-              <strong>{{ user.name }} <ListeningLevel :level="user.level" /></strong
-              ><small>{{ description(user) }}</small>
+            <div class="identity-main">
+              <strong class="identity-title">
+                <span class="identity-name truncate">{{ user.name }}</span>
+                <ListeningLevel :level="user.level" />
+              </strong>
+              <small class="truncate">{{ description(user) }}</small>
             </div>
           </div>
         </template>
@@ -229,7 +270,16 @@ header,
   gap: 10px;
 }
 header {
-  padding: 10px 14px 10px 10px;
+  padding: 10px 14px 6px;
+}
+header.is-following {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+}
+header.is-following h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 620;
 }
 .roster-tabs {
   flex: 1;
@@ -246,11 +296,27 @@ header {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
-.identity div,
+.identity-main,
 .session > div {
+  flex: 1;
   display: grid;
   min-width: 0;
   gap: 5px;
+}
+.identity-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1.25;
+}
+.identity-name {
+  min-width: 0;
+}
+.playing-icon {
+  flex-shrink: 0;
+  display: block;
+  color: var(--highlight);
 }
 small,
 .studio p {
@@ -264,12 +330,13 @@ small,
   justify-content: start;
   text-align: left;
 }
-.member strong svg,
 .member > span:last-child,
 header .text-button {
   color: var(--highlight);
 }
 button.member {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
   padding-inline: 8px;
   border-radius: var(--radius-md);
 }
@@ -296,6 +363,13 @@ button.member:hover {
   justify-content: center;
   gap: 22px;
   margin-block: 12px;
+}
+.studio-invite-row {
+  margin: 12px 0 4px;
+}
+.studio-invite-btn {
+  width: 100%;
+  justify-content: center;
 }
 .studio-play {
   width: 46px;

@@ -1,5 +1,5 @@
 import type { GiftId } from "./gifts.js";
-import type { ListeningSongInput, TodayTopSong } from "./listening-stats.js";
+import type { ListeningSongInput, PlayableTrackSnapshot, TodayTopSong } from "./listening-stats.js";
 import type { StudioCommand, StudioEvent, StudioOptions, StudioResume } from "./studio.js";
 
 export interface Profile {
@@ -32,6 +32,20 @@ export interface LeaderboardEntry {
 
 export type ExpGainKind = "bonus" | "crit" | "levelup";
 
+export type RoomThemeId = "titanium" | "frost" | "sky" | "mono" | "custom";
+
+export interface StudioBackdrop {
+  theme: RoomThemeId;
+  accent?: string;
+  canvasColor?: string;
+  mode?: "dark" | "light";
+  glassOpacity?: number;
+  wallpaperMode?: "blur" | "original";
+  blurAmount?: number;
+  dimAmount?: number;
+  wallpaperUrl?: string;
+}
+
 export interface Listener extends Profile {
   publicKey: string;
   hostId: string | null;
@@ -43,6 +57,7 @@ export interface Listener extends Profile {
   uploading: boolean;
   unattended?: boolean;
   hideTitle: boolean;
+  backdrop?: StudioBackdrop;
 }
 
 interface MessageHeader {
@@ -71,11 +86,33 @@ export interface SongCard {
   expires: number;
 }
 
+export interface ChatImage {
+  url: string;
+  width: number;
+  height: number;
+}
+
 export interface ChatMessage extends MessageHeader {
   text: string;
+  images?: ChatImage[];
   song?: SongCard;
   gift?: Gift;
+  invite?: StudioInviteCard;
   mentionedMe?: boolean;
+}
+
+export interface StudioInviteCard {
+  hostId: string;
+  hostName: string;
+  title: string;
+  artist: string;
+  artwork?: string;
+  hideTitle: boolean;
+  unattended: boolean;
+}
+
+export interface StudioInviteMessage extends MessageHeader {
+  invite: StudioInviteCard;
 }
 
 export interface Gift {
@@ -118,6 +155,7 @@ export interface Broadcast extends Clock {
   title: string;
   artist: string;
   artwork?: string;
+  track?: PlayableTrackSnapshot;
   hideTitle: boolean;
   hideLyrics: boolean;
   lyrics: string;
@@ -134,12 +172,14 @@ export type RoomCommand =
   | { type: "key"; publicKey: string }
   | { type: "chat"; boxes: Record<string, ChatBox> }
   | { type: "gift"; kind: GiftId; targetId: string | null }
+  | { type: "studio-invite" }
   | { type: "request-song"; hostId: string; boxes: Record<string, ChatBox>; url: string; hls: boolean }
   | { type: "join"; hostId: string }
   | { type: "vote"; id: string; choice: SongVote }
   | { type: "cancel-request" }
   | { type: "leave" }
   | { type: "publish"; track: Broadcast | null; studio?: StudioOptions }
+  | { type: "backdrop"; backdrop: StudioBackdrop }
   | { type: "clock"; clock: Clock };
 
 export type RoomEvent =
@@ -152,6 +192,7 @@ export type RoomEvent =
   | { type: "online"; users: Listener[]; nickname: string; listenedMs: number; multiplier?: number }
   | { type: "message"; message: MessageHeader; box: ChatBox }
   | { type: "gift"; message: GiftMessage }
+  | { type: "studio-invite"; message: StudioInviteMessage }
   | { type: "studio-entry"; entry: StudioEntryNotice }
   | { type: "song"; message: MessageHeader; host: Profile; box: ChatBox; url: string; hls: boolean }
   | { type: "hidden-song"; message: MessageHeader; host: Profile }
@@ -168,3 +209,6 @@ export const historyLimit = 80;
 export const reloadGrace = 20_000;
 export const songRequestLifetime = 15 * 60 * 1000;
 export const maxAudioBytes = 128 * 1024 * 1024;
+export const maxChatTextLength = 2400;
+export const maxChatImages = 4;
+export const maxChatImageBytes = 8 * 1024 * 1024;

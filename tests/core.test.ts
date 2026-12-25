@@ -51,10 +51,12 @@ test("顺序结束、列表循环、单曲循环和随机播放的边界", () =>
   );
   assert.equal(nextIndex(0, 0, "list", true), -1);
 });
-test("十六个插件能力和音频 ID 与仓库列表一致", () => {
-  assert.equal(catalog().length, 16);
+test("十七个插件能力和音频 ID 与仓库列表一致", () => {
+  assert.equal(catalog().length, 17);
   assert.equal(catalog().filter((p) => p.loadError).length, 0);
-  assert.equal(catalog().filter((p) => p.playable).length, 10);
+  assert.equal(catalog().filter((p) => p.playable).length, 11);
+  assert.equal(catalog().find((p) => p.id === "qq")?.playable, true);
+  assert.equal(catalog().find((p) => p.id === "qq")?.configured, true);
   assert.equal(catalog().find((p) => p.id === "geciwang")?.playable, false);
   assert.equal(catalog().find((p) => p.id === "qq-lyric")?.playable, false);
   assert.equal(catalog().some((p) => ["tx", "wy", "kw", "kg", "mg"].includes(p.id)), false);

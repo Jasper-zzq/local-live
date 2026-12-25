@@ -55,8 +55,8 @@ async function share() {
         items.push({ source: "local", title: item.title, artist: item.artist, album: item.album,
           duration: item.duration, size: file.size });
       } else {
-        const { id, title, source, artist, album, artwork, duration, songmid, bvid, aid, cid, TSID, songId, songType, mvhash } = item;
-        items.push({ id, title, source, artist, album, artwork, duration, songmid, bvid, aid, cid, TSID, songId, songType, mvhash,
+        const { id, title, source, artist, album, artwork, duration, songmid, mediaMid, vid, bvid, aid, cid, TSID, songId, songType, mvhash } = item;
+        items.push({ id, title, source, artist, album, artwork, duration, songmid, mediaMid, vid, bvid, aid, cid, TSID, songId, songType, mvhash,
           urls: source === "yinyuetai" ? item.urls : undefined, manifest: source === "kuaishou" ? item.manifest : undefined });
       }
     }

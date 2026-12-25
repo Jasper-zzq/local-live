@@ -2,6 +2,7 @@
 import { defineAsyncComponent, nextTick, onMounted, ref } from "vue";
 import { ArrowRight, Disc3, LoaderCircle } from "lucide-vue-next";
 import { api } from "./api";
+import CustomWallpaperStage from "./CustomWallpaperStage.vue";
 import { UiButton } from "./ui";
 
 // Loading the player also opens native lyrics and presence connections.
@@ -76,6 +77,7 @@ async function enter() {
 </script>
 
 <template>
+  <CustomWallpaperStage />
   <Player v-if="signedIn" />
   <main v-else class="entrance">
     <div class="entrance-glow" aria-hidden="true"></div>
@@ -150,6 +152,7 @@ async function enter() {
 <style scoped>
 .entrance {
   position: relative;
+  z-index: 1;
   isolation: isolate;
   display: grid;
   place-items: center;

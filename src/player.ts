@@ -160,13 +160,23 @@ export async function previewLyricCandidate(candidate: Track, signal?: AbortSign
   return raw;
 }
 let lyricRequest: AbortController | undefined;
+let lyricResolvedKey = "";
+let lyricResolvedDuration = 0;
+function isRoomLyricConcealed() {
+  return Boolean(following.value && (roomTrack.value?.hideLyrics || roomTrack.value?.hideTitle));
+}
 function startLyricRequest(track: Track) {
   lyricRequest?.abort();
   lyricRequest = new AbortController();
   const { signal } = lyricRequest;
   const key = trackKey(track);
-  const isCurrent = () => !signal.aborted && !following.value &&
-    !!current.value && trackKey(current.value) === key;
+  const wasFollowing = Boolean(following.value);
+  const isCurrent = () =>
+    !signal.aborted &&
+    Boolean(following.value) === wasFollowing &&
+    !isRoomLyricConcealed() &&
+    !!current.value &&
+    trackKey(current.value) === key;
   return { signal, isCurrent };
 }
 const lyricCache = new Map<
@@ -178,6 +188,8 @@ function lyricCacheKey(track: Track) {
 }
 function resetLyrics() {
   lyricRequest?.abort();
+  lyricResolvedKey = "";
+  lyricResolvedDuration = 0;
   lyricSearch.value = "";
   lyric.value = "";
   lyricError.value = "";
@@ -958,15 +970,39 @@ export function receiveBroadcast(host: Profile, track: Broadcast | null) {
     updateMetadata(null);
     return;
   }
-  current.value = { id: track.id, source: "room", title: track.title, artist: track.artist,
-    artwork: track.hideTitle ? undefined : track.artwork };
+  const originDuration = Number(track.track?.duration || track.track?.interval) || 0;
+  current.value = {
+    id: track.id,
+    source: "room",
+    title: track.title,
+    artist: track.artist,
+    ...(originDuration > 0 ? { duration: originDuration } : {}),
+    artwork: track.hideTitle ? undefined : track.artwork,
+  };
   updateMetadata(current.value);
-  lyric.value = track.lyrics;
-  lyricOffset.value = track.offset;
+  const sharedLyric = !track.hideLyrics && !track.hideTitle ? normalizeLyric(track.lyrics) : "";
+  if (track.hideLyrics || track.hideTitle) {
+    resetLyrics();
+  } else if (sharedLyric) {
+    lyricRequest?.abort();
+    lyricLoading.value = false;
+    lyricPhase.value = "";
+    lyricError.value = "";
+    lyric.value = sharedLyric;
+    lyricOffset.value = track.offset;
+    lyricSource.value = "room";
+    lyricMatchedTitle.value = track.title;
+  } else if (lyricSource.value === "room") {
+    resetLyrics();
+  }
   roomClock = track;
   receivedAt = performance.now();
   if (changed) void loadRoomTrack(track);
   else void syncAudio();
+  // When following a host whose broadcast has no lyrics (and lyrics/title aren't hidden), auto-fetch locally!
+  if (!track.hideLyrics && !track.hideTitle && !sharedLyric && !lyric.value && !lyricLoading.value && track.title && track.title !== "歌名已隐藏") {
+    void fetchLyric({ native: false, defer: true });
+  }
 }
 
 export function retryRoom() {
@@ -1071,18 +1107,33 @@ export async function fetchLyric(
   options: { native?: boolean; forceFallback?: boolean; query?: string; defer?: boolean } = {},
 ) {
   const track = current.value;
-  if (!track || following.value) return;
+  if (!track || isRoomLyricConcealed()) return;
+  if (following.value && (!track.title || track.title === "歌名已隐藏")) return;
+  if (
+    following.value &&
+    !options.forceFallback &&
+    options.query === undefined &&
+    normalizeLyric(roomTrack.value?.lyrics)
+  ) {
+    lyric.value = normalizeLyric(roomTrack.value!.lyrics);
+    lyricOffset.value = roomTrack.value!.offset;
+    lyricSource.value = "room";
+    lyricMatchedTitle.value = track.title;
+    return;
+  }
   const { signal, isCurrent } = startLyricRequest(track);
   lyricSearch.value = options.query || "";
   lyricPhase.value = "";
   lyricError.value = "";
   lyricFailures.value = [];
   lyricCandidates.value = [];
-  if (!options.forceFallback && options.query === undefined) {
+  if (!options.forceFallback && options.query === undefined && !following.value) {
     const binding = currentLyricBinding.value;
     if (binding) {
       commitLyrics(binding.raw, binding.source, binding.title, track);
       lyricOffset.value = binding.offset;
+      lyricResolvedKey = trackKey(track);
+      lyricResolvedDuration = duration.value || Number(track.duration) || 0;
       lyricLoading.value = false;
       lyricPhase.value = "";
       return;
@@ -1090,6 +1141,8 @@ export async function fetchLyric(
     const cached = lyricCache.get(lyricCacheKey(track));
     if (cached) {
       commitLyrics(cached.raw, cached.source, cached.title, track);
+      lyricResolvedKey = trackKey(track);
+      lyricResolvedDuration = duration.value || Number(track.duration) || 0;
       lyricLoading.value = false;
       return;
     }
@@ -1101,10 +1154,28 @@ export async function fetchLyric(
       await new Promise<void>((resolve) => setTimeout(resolve, 300));
       if (!isCurrent()) return;
     }
-    const target = !track.duration && duration.value > 0 ? { ...track, duration: duration.value } : track;
+    // Only wait for real <audio> metadata duration during deferred auto-lookup while a stream is actively loading.
+    if (options.defer && options.query === undefined && loading.value && duration.value <= 0) {
+      const waitUntil = Date.now() + 1500;
+      while (Date.now() < waitUntil && loading.value && duration.value <= 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+        if (!isCurrent()) return;
+      }
+    }
+    const effectiveDuration =
+      duration.value > 0
+        ? duration.value
+        : Number(track.duration) > 0
+          ? Number(track.duration)
+          : undefined;
+    const target = effectiveDuration ? { ...track, duration: effectiveDuration } : track;
+    if (options.query === undefined) {
+      lyricResolvedKey = trackKey(track);
+      lyricResolvedDuration = effectiveDuration || 0;
+    }
     const result = await resolveLyrics(target, (source, method, args) => call(source, method, args, signal), {
       sources: selectedLyricSources.value,
-      native: options.forceFallback ? false : options.native,
+      native: options.forceFallback || following.value ? false : options.native,
       query: options.query,
       autoChoose: options.query === undefined,
       isCurrent,
@@ -1119,7 +1190,7 @@ export async function fetchLyric(
     lyricFailures.value = result.failures;
     if (result.raw) {
       commitLyrics(result.raw, result.source, result.title, track);
-      if (result.matched && options.query === undefined && !options.forceFallback && canAutoLink(track)) {
+      if (result.matched && options.query === undefined && !options.forceFallback && !following.value && canAutoLink(track)) {
         try {
           saveLyricBinding(track, { raw: result.raw, source: result.source,
             title: result.title.slice(0, 200), offset: 0, automatic: true });
@@ -1142,9 +1213,36 @@ export async function fetchLyric(
     }
   }
 }
+const unwatchLyricDuration = watch(duration, (dur) => {
+  if (dur <= 0 || !current.value || isRoomLyricConcealed()) return;
+  if (following.value && lyricSource.value === "room") return;
+  if (lyricLoading.value) return;
+  const binding = !following.value ? currentLyricBinding.value : undefined;
+  if (binding && !binding.automatic) return;
+  const key = trackKey(current.value);
+  // 1. Initial lookup ran before <audio> metadata arrived (duration was 0) and didn't find a match yet
+  if (!lyric.value && (lyricResolvedKey !== key || lyricResolvedDuration <= 0)) {
+    void fetchLyric({ native: false });
+    return;
+  }
+  // 2. Initial lookup used catalog duration, but the actual matched stream differs by > 8s
+  if (
+    lyric.value &&
+    lyricSource.value !== "manual" &&
+    lyricResolvedKey === key &&
+    lyricResolvedDuration > 0 &&
+    Math.abs(dur - lyricResolvedDuration) > 8
+  ) {
+    if (binding?.automatic) {
+      lyricCache.delete(lyricCacheKey(current.value));
+    }
+    void fetchLyric({ forceFallback: true });
+  }
+});
 export async function chooseLyricCandidate(candidate: Track, associate = false, previewRaw?: string) {
   const track = current.value;
-  if (!track || following.value) return false;
+  if (!track || isRoomLyricConcealed()) return false;
+  const shouldAssociate = associate && !following.value;
   const { signal, isCurrent } = startLyricRequest(track);
   lyricLoading.value = true;
   lyricError.value = "";
@@ -1155,10 +1253,10 @@ export async function chooseLyricCandidate(candidate: Track, associate = false, 
     if (!raw) throw new Error("此结果没有有效歌词，请选择其他版本");
     const offset = lyric.value === raw ? lyricOffset.value : 0;
     const title = candidate.title.slice(0, 200);
-    if (associate) saveLyricBinding(track, { raw, source: candidate.source, title, offset });
+    if (shouldAssociate) saveLyricBinding(track, { raw, source: candidate.source, title, offset });
     commitLyrics(raw, candidate.source, title, track, false);
     lyricOffset.value = offset;
-    notify(associate ? `已为「${track.title}」关联歌词` : "已使用此版本，仅本次有效");
+    notify(shouldAssociate ? `已为「${track.title}」关联歌词` : "已使用此版本，仅本次有效");
     return true;
   } catch (error) {
     if (isCurrent()) lyricError.value = (error as Error).message;
@@ -1240,6 +1338,7 @@ const owner = {
       unwatchVolume();
       unwatchPreload();
       unwatchTabTitle();
+      unwatchLyricDuration();
       setBaseTabTitle(DEFAULT_TAB_TITLE);
       disconnectMenuLyrics();
       disposeAudioFx();

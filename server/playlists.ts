@@ -168,7 +168,7 @@ function song(input: any, slots: Map<number, number>, position: number): Song | 
   if (source === sharedFileSource ? !audio.has(input.id) : !playable.has(source) && !needsMatch(source)) return;
   if (!Number.isSafeInteger(input.id) && (typeof input.id !== "string" || !input.id.trim() || input.id.length > 200)) return;
   const result: Song = { ...base, source, id: input.id };
-  for (const key of ["songmid", "bvid", "aid", "cid", "TSID", "songId", "songType", "mvhash"]) {
+  for (const key of ["songmid", "mediaMid", "vid", "bvid", "aid", "cid", "TSID", "songId", "songType", "mvhash"]) {
     const value = input[key];
     if (typeof value === "string" && value.length <= 200 || Number.isSafeInteger(value)) result[key] = value;
   }

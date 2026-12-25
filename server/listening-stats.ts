@@ -107,7 +107,20 @@ export function sanitizePlayableTrack(raw: unknown): PlayableTrackSnapshot | und
     ...(artwork ? { artwork } : {}),
   };
 
-  for (const extraKey of ["bvid", "cid", "aid", "songmid", "hash", "album", "duration", "interval"]) {
+  for (const extraKey of [
+    "bvid",
+    "cid",
+    "aid",
+    "songmid",
+    "hash",
+    "TSID",
+    "songId",
+    "songType",
+    "mvhash",
+    "album",
+    "duration",
+    "interval",
+  ]) {
     const val = candidate[extraKey];
     if (typeof val === "string" && val.length <= 160) clean[extraKey] = val;
     else if (typeof val === "number" && Number.isFinite(val)) clean[extraKey] = val;

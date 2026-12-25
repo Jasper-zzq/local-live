@@ -7,6 +7,7 @@ import { reserveAudio } from "./room-audio.js";
 import { isRegisteredMedia } from "./media.js";
 import { httpsHost } from "./access.js";
 import { app } from "./app.js";
+import { sanitizePlayableTrack } from "./listening-stats.js";
 import { sharedFileSource } from "../shared/playlists.js";
 
 const validSlot = (slot: string) => typeof slot === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(slot);
@@ -127,10 +128,18 @@ export class StudioQueue {
       }
       if (!url || !valid() || plan !== this.plan) continue;
       const hidden = previous.hideTitle;
+      const originTrack =
+        !hidden && item.online
+          ? sanitizePlayableTrack({
+              ...(item.online.item as Record<string, unknown>),
+              source: item.online.source,
+            })
+          : undefined;
       const track: Broadcast = {
         id: randomUUID(), url, hls, playing: true, position: 0, offset: 0,
         title: hidden ? "歌名已隐藏" : item.title, artist: hidden ? "" : item.artist,
         artwork: !hidden && item.online ? studioArtwork(item.online.item) : undefined,
+        ...(originTrack ? { track: originTrack } : {}),
         hideTitle: hidden, hideLyrics: previous.hideLyrics, lyrics: "",
         index: hidden ? -1 : index, queueStart: 0, total: hidden ? 0 : items.length,
         queue: hidden ? [] : items.map(entry => entry.title),

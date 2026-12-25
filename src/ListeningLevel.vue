@@ -156,6 +156,7 @@ const tint = computed(() => listeningTierTint(lv.value));
   color: var(--t-ink);
   font-size: 11px;
   font-weight: 680;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -165,16 +166,31 @@ const tint = computed(() => listeningTierTint(lv.value));
 }
 
 .badge-lv {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  font-size: 12px;
   font-family: "Barlow Condensed", -apple-system, BlinkMacSystemFont, sans-serif;
   font-weight: 760;
   letter-spacing: 0.03em;
+  transform: translateY(-0.5px);
+}
+
+.size-md .badge-lv {
+  font-size: 13px;
 }
 
 .badge-dot {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
   opacity: 0.72;
 }
 
 .badge-title {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
   font-weight: 660;
   letter-spacing: 0.015em;
@@ -240,7 +256,8 @@ const tint = computed(() => listeningTierTint(lv.value));
 
 /* 浅色液态玻璃主题（冰透云白 / 天光雾银）高对比度宝石墨色适配 */
 :global(html[data-theme="frost"]) .listening-level,
-:global(html[data-theme="sky"]) .listening-level {
+:global(html[data-theme="sky"]) .listening-level,
+:global(html[data-theme-mode="light"]) .listening-level {
   --t-ink: color-mix(in srgb, var(--t-color) 36%, #0f172a);
   --t-surface: color-mix(in srgb, var(--t-color) 20%, rgba(255, 255, 255, 0.88));
   --t-rim: color-mix(in srgb, var(--t-color) 56%, rgba(15, 23, 42, 0.14));
@@ -248,7 +265,8 @@ const tint = computed(() => listeningTierTint(lv.value));
 }
 
 :global(html[data-theme="frost"]) .listening-level.chapter-5,
-:global(html[data-theme="sky"]) .listening-level.chapter-5 {
+:global(html[data-theme="sky"]) .listening-level.chapter-5,
+:global(html[data-theme-mode="light"]) .listening-level.chapter-5 {
   background: linear-gradient(
     120deg,
     color-mix(in srgb, var(--t-color) 24%, rgba(255, 255, 255, 0.9)) 0%,

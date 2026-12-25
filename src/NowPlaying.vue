@@ -2,7 +2,12 @@
 import { computed } from "vue";
 import { Heart, LoaderCircle, RefreshCw } from "lucide-vue-next";
 import { current, following, playing } from "./player";
-import { checkingLike, liked, toggleLike } from "./store";
+import {
+  canLikeCurrent,
+  isCurrentCheckingLike,
+  isCurrentLiked,
+  toggleCurrentLike,
+} from "./current-like";
 import TrackCover from "./TrackCover.vue";
 import LyricsView from "./LyricsView.vue";
 import AudioFxPopover from "./AudioFxPopover.vue";
@@ -33,19 +38,20 @@ const background = computed(() =>
           </p>
         </div>
         <UiButton
-          v-if="current && !following && current.source !== 'request'"
+          v-if="canLikeCurrent"
           variant="icon"
           size="lg"
-          :class="{ loved: liked(current) }"
-          :disabled="checkingLike(current)"
-          :aria-label="liked(current) ? '取消喜欢当前歌曲' : '喜欢当前歌曲'"
-          :active="liked(current)"
-          @click="toggleLike(current)"
+          :class="{ loved: isCurrentLiked }"
+          :disabled="isCurrentCheckingLike"
+          :aria-label="isCurrentLiked ? '取消喜欢当前歌曲' : '加入我喜欢的音乐'"
+          :title="isCurrentLiked ? '取消喜欢' : '加入我喜欢的音乐'"
+          :active="isCurrentLiked"
+          @click="toggleCurrentLike()"
         >
-          <LoaderCircle v-if="checkingLike(current)" class="spin" :size="20" /><Heart
+          <LoaderCircle v-if="isCurrentCheckingLike" class="spin" :size="20" /><Heart
             v-else
             :size="22"
-            :fill="liked(current) ? 'currentColor' : 'none'"
+            :fill="isCurrentLiked ? 'currentColor' : 'none'"
           />
         </UiButton>
       </div>

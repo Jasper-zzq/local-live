@@ -44,3 +44,31 @@ test("歌单曲目按可播放性过滤，不可听曲目全部移除并保持�
   assert.deepEqual(playable, ["可听一", "可听二", "可听三"]);
   assert.equal(removed, 2);
 });
+
+test("支持指定 4 路并发加速长歌单连续检测，同时保持原曲目顺序", async () => {
+  const manyTracks = Array.from({ length: 10 }, (_, i) => ({
+    id: String(i + 1),
+    source: "qq-sheet",
+    title: `Song-${i + 1}`,
+  }));
+  let active = 0;
+  let peak = 0;
+  let finalIds: string[] = [];
+  await verifyRanking(
+    manyTracks,
+    async (track) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 12));
+      active--;
+      if (Number(track.id) % 4 === 0) throw new Error("不可听");
+    },
+    () => true,
+    (passed) => {
+      finalIds = passed.map((t) => String(t.id));
+    },
+    4,
+  );
+  assert.equal(peak, 4);
+  assert.deepEqual(finalIds, ["1", "2", "3", "5", "6", "7", "9", "10"]);
+});

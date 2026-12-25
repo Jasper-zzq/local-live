@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { TLSSocket } from "node:tls";
 import { WebSocket, WebSocketServer } from "ws";
 import { historyLimit, reloadGrace, songRequestLifetime, type SongVote, type ChatBox, type Broadcast, type Clock, type Listener,
-  type GiftMessage, type Profile, type RoomCommand, type RoomEvent } from "../shared/room.js";
+  type GiftMessage, type Profile, type RoomCommand, type RoomEvent, type RoomThemeId, type StudioBackdrop, type StudioInviteMessage } from "../shared/room.js";
 import { comboWindow, findGift } from "../shared/gifts.js";
 import { studioArtwork } from "../shared/room-artwork.js";
 import {
@@ -19,13 +19,55 @@ import {
 } from "./session.js";
 import { calcExpMultiplier, listeningExp, listeningLevel, listeningTitle } from "../shared/listening.js";
 import { creditOnline, listeningMeter } from "./listening.js";
-import { createListeningStatsSampler, queryOwnerTodayTopSong } from "./listening-stats.js";
+import {
+  createListeningStatsSampler,
+  queryOwnerTodayTopSong,
+  sanitizePlayableTrack,
+} from "./listening-stats.js";
 import { onPlaylistsChanged } from "./playlists.js";
 import { allowedHost } from "./access.js";
 import { isRegisteredMedia } from "./media.js";
 import { reserveAudio } from "./room-audio.js";
+import { isValidRoomWallpaperUrl } from "./room-wallpaper.js";
 import { reserveStudioFile, StudioQueue, validDuration, validStudio } from "./studio.js";
 import { studioIdleMs, type StudioOptions, type StudioResume } from "../shared/studio.js";
+
+const VALID_ROOM_THEMES = new Set<RoomThemeId>(["titanium", "frost", "sky", "mono", "custom"]);
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+function sanitizeStudioBackdrop(raw: unknown): StudioBackdrop | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const theme = obj.theme as RoomThemeId;
+  if (typeof theme !== "string" || !VALID_ROOM_THEMES.has(theme)) return undefined;
+  if (theme !== "custom") {
+    return { theme };
+  }
+  const accent = typeof obj.accent === "string" && HEX_COLOR_RE.test(obj.accent) ? obj.accent.toLowerCase() : "#8b5cf6";
+  const canvasColor =
+    typeof obj.canvasColor === "string" && HEX_COLOR_RE.test(obj.canvasColor)
+      ? obj.canvasColor.toLowerCase()
+      : "#1d1830";
+  const mode = obj.mode === "light" ? "light" : "dark";
+  const clampInt = (val: unknown, min: number, max: number, fb: number) => {
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fb;
+  };
+  const clean: StudioBackdrop = {
+    theme: "custom",
+    accent,
+    canvasColor,
+    mode,
+    glassOpacity: clampInt(obj.glassOpacity, 35, 92, 72),
+    wallpaperMode: obj.wallpaperMode === "original" ? "original" : "blur",
+    blurAmount: clampInt(obj.blurAmount, 20, 96, 56),
+    dimAmount: clampInt(obj.dimAmount, 0, 75, 26),
+  };
+  if (isValidRoomWallpaperUrl(obj.wallpaperUrl)) {
+    clean.wallpaperUrl = obj.wallpaperUrl;
+  }
+  return clean;
+}
 
 interface Peer {
   socket: WebSocket;
@@ -37,6 +79,7 @@ interface Peer {
   publicKey: string;
   host: Peer | null;
   track: Broadcast | null;
+  backdrop?: StudioBackdrop;
   hideTitle: boolean;
   combo?: GiftMessage;
   upload?: ReturnType<typeof reserveStudioFile>;
@@ -70,7 +113,7 @@ function displayName(base: string, taken: Set<string>) {
 
 function validBox(box?: ChatBox): ChatBox | undefined {
   if (!box || typeof box.nonce !== "string" || !/^[A-Za-z0-9+/]{32}$/.test(box.nonce) ||
-      typeof box.body !== "string" || box.body.length < 24 || box.body.length > 2048 ||
+      typeof box.body !== "string" || box.body.length < 24 || box.body.length > 12288 ||
       !/^[A-Za-z0-9+/]+=*$/.test(box.body)) return;
   return { nonce: box.nonce, body: box.body };
 }
@@ -91,11 +134,13 @@ function sanitize(track: Broadcast, host: Peer): Broadcast | null {
       !track.queue.every((value) => typeof value === "string") ||
       ![track.index, track.total, track.queueStart].every(Number.isSafeInteger)) return null;
   const { hideTitle, hideLyrics } = track;
+  const originTrack = hideTitle ? undefined : sanitizePlayableTrack(track.track);
   return {
     id: track.id, url: track.url, hls: track.url !== "local" && track.hls === true,
     title: hideTitle ? "歌名已隐藏" : track.title.slice(0, 200),
     artist: hideTitle ? "" : track.artist.slice(0, 100),
     artwork: hideTitle ? undefined : studioArtwork({ artwork: track.artwork }),
+    ...(originTrack ? { track: originTrack } : {}),
     hideTitle, hideLyrics,
     lyrics: hideLyrics ? "" : hideTitle ? track.lyrics.replace(/\[(ti|ar|al|by):[^\]]*\]/gi, "") : track.lyrics,
     offset: Math.max(-30, Math.min(track.offset, 30)),
@@ -258,6 +303,8 @@ export function attachRoom(server: Server) {
   >();
   const chatExpAt = new Map<string, number>();
   const studioEntryAt = new Map<string, number>();
+  const studioInviteAt = new Map<string, number>();
+  const studioInviteExpAt = new Map<string, number>();
   const requestExpAt = new Map<string, number>();
   const voteExpHistory = new Map<string, number[]>();
   const giftExpBudget = new Map<string, { windowAt: number; earned: number }>();
@@ -305,6 +352,7 @@ export function attachRoom(server: Server) {
         uploading: peer.track?.url === "local",
         listeners: counts.get(peer) || 0,
         unattended: Boolean(peer.detached && peer.studio?.unattended),
+        ...(peer.backdrop ? { backdrop: peer.backdrop } : {}),
       };
     });
     for (const peer of peers.values()) {
@@ -340,14 +388,27 @@ export function attachRoom(server: Server) {
       send(peer, { type: "ended", reason });
     }
   }
-  function remove(peer: Peer) {
+  function rebalanceOwnerNames(owner: string, baseName: string) {
+    const remaining = [...peers.values()].filter((p) => p.session.owner === owner);
+    if (!remaining.length) return;
+    const taken = new Set(
+      [...peers.values()]
+        .filter((p) => p.session.owner !== owner)
+        .map((p) => p.profile.name),
+    );
+    for (const tab of remaining) {
+      tab.profile.name = displayName(baseName, taken);
+    }
+  }
+  function remove(peer: Peer, silent = false) {
     if (!peers.delete(peer.profile.id)) return;
     peer.detached?.();
     peer.cancelRequest?.();
     for (const file of peer.requestedFiles.values()) file.release();
     closeStudio(peer);
     endFollowers(peer, "房主已离线，跟听结束");
-    announce();
+    rebalanceOwnerNames(peer.session.owner, peer.session.user.name);
+    if (!silent) announce();
   }
   function refresh(host: Peer) {
     for (const peer of peers.values()) if (peer.host === host) share(host, peer);
@@ -418,8 +479,12 @@ export function attachRoom(server: Server) {
   }
   function resumePeer(url: string, session: Session) {
     const id = roomPath.exec(url)?.[1];
-    const prior = id ? peers.get(id) : [...peers.values()].find(p => p.session === session && p.detached && p.studio?.unattended);
-    return prior?.detached && prior.session === session ? prior : undefined;
+    const prior = id
+      ? peers.get(id)
+      : [...peers.values()].find(
+          (p) => p.detached && p.session.owner === session.owner && p.studio?.unattended,
+        );
+    return prior?.detached && prior.session.owner === session.owner ? prior : undefined;
   }
   wss.on("connection", (socket, req) => {
     const session = getSession(req.headers.cookie);
@@ -427,6 +492,16 @@ export function attachRoom(server: Server) {
     const { user, expires, controller } = session;
     // A public profile ID is only a lookup hint. Never replace a live socket or cross logins.
     const previous = resumePeer(req.url || "", session);
+    if (!previous) {
+      // Closing a tab or browser wipes client sessionStorage (?resume= is absent), leaving
+      // the closed connection in its 20s reloadGrace detached state. Evict those ghosts
+      // immediately so the returning user reclaims their base nickname instead of "(2)".
+      for (const ghost of [...peers.values()]) {
+        if (ghost.detached && !ghost.studio?.unattended && ghost.session.owner === session.owner) {
+          remove(ghost, true);
+        }
+      }
+    }
     const connectedAt = Date.now();
     const profile: Profile = previous?.profile ?? {
       id: randomUUID(),
@@ -439,9 +514,17 @@ export function attachRoom(server: Server) {
     if (previous) {
       peer.detached?.();
       peer.detached = undefined;
+      peer.session = session;
+      peer.expires = expires;
       peer.socket = socket;
       peer.alive = true;
       peer.onlineAt = connectedAt;
+      const otherTaken = new Set(
+        [...peers.values()]
+          .filter((p) => p !== peer && p.profile.name)
+          .map((p) => p.profile.name),
+      );
+      profile.name = displayName(user.name, otherTaken);
       profile.avatar = user.avatar;
       if (user.avatarUrl) profile.avatarUrl = user.avatarUrl;
       else delete profile.avatarUrl;
@@ -461,6 +544,27 @@ export function attachRoom(server: Server) {
     const logout = () => socket.close(4001, "Session ended");
     controller.signal.addEventListener("abort", logout, { once: true });
     peers.set(profile.id, peer);
+    for (const sibling of peers.values()) {
+      if (sibling !== peer && !sibling.detached && sibling.session.owner === session.owner) {
+        if (sibling.socket.readyState !== WebSocket.OPEN) {
+          sibling.socket.terminate();
+        } else {
+          sibling.alive = false;
+          try {
+            sibling.socket.ping();
+          } catch {
+            sibling.socket.terminate();
+            continue;
+          }
+          const probe = setTimeout(() => {
+            if (!sibling.detached && sibling.socket.readyState === WebSocket.OPEN && !sibling.alive) {
+              sibling.socket.terminate();
+            }
+          }, 2500);
+          probe.unref();
+        }
+      }
+    }
     const source = peer.track && { id: peer.track.id, url: peer.track.url, hls: peer.track.hls, ...snapshot(peer) };
     send(peer, { type: "welcome", me: { ...profile, ip: req.socket.remoteAddress?.replace(/^::ffff:/, "") || "" },
       reloadKey: peer.reloadKey, resume: previous ? { hostId: peer.host?.profile.id, source: source || undefined,
@@ -628,6 +732,53 @@ export function attachRoom(server: Server) {
           }
           break;
         }
+        case "studio-invite": {
+          if (!peer.publicKey) return;
+          if (peer.host || !peer.track) {
+            return send(peer, { type: "error", message: "请先播放歌曲开启演播厅后再发送邀请" });
+          }
+          if (peer.track.url === "local") {
+            return send(peer, { type: "error", message: "本地音频正在上传准备中，请稍候再发邀请" });
+          }
+          const lastInvite = studioInviteAt.get(session.owner) || 0;
+          const remainMs = 15_000 - (now - lastInvite);
+          if (remainMs > 0) {
+            return send(peer, {
+              type: "error",
+              message: `邀请发送太频繁，请 ${Math.ceil(remainMs / 1000)} 秒后再试`,
+            });
+          }
+          if (studioInviteAt.size >= 512) {
+            for (const [k, ts] of studioInviteAt) {
+              if (now - ts >= 60_000) studioInviteAt.delete(k);
+            }
+          }
+          studioInviteAt.set(session.owner, now);
+          const hidden = Boolean(peer.hideTitle || peer.track.hideTitle);
+          const inviteMessage: StudioInviteMessage = {
+            id: randomUUID(),
+            author: { ...profile },
+            at: now,
+            invite: {
+              hostId: profile.id,
+              hostName: profile.name,
+              title: hidden ? "" : peer.track.title.slice(0, 160),
+              artist: hidden ? "" : (peer.track.artist || "").slice(0, 80),
+              ...(hidden ? {} : { artwork: studioArtwork(peer.track) }),
+              hideTitle: hidden,
+              unattended: Boolean(peer.studio?.unattended),
+            },
+          };
+          for (const recipient of peers.values()) {
+            send(recipient, { type: "studio-invite", message: inviteMessage });
+          }
+          offlineActivity(online(), "chat");
+          if (now - (studioInviteExpAt.get(session.owner) || 0) >= 120_000) {
+            studioInviteExpAt.set(session.owner, now);
+            grantOwnerExp(session.owner, 6, "演播厅邀约", "bonus");
+          }
+          break;
+        }
         case "vote": {
           const { id, choice } = command;
           if (choice !== "up" && choice !== "down" && choice !== null) return;
@@ -786,14 +937,7 @@ export function attachRoom(server: Server) {
                 at: now,
               };
               for (const recipient of peers.values()) {
-                if (
-                  recipient === host ||
-                  recipient === peer ||
-                  recipient.host === host ||
-                  recipient.session.owner === host.session.owner
-                ) {
-                  send(recipient, { type: "studio-entry", entry });
-                }
+                send(recipient, { type: "studio-entry", entry });
               }
             }
           }
@@ -810,6 +954,16 @@ export function attachRoom(server: Server) {
         case "publish":
           publish(peer, command.track, command.studio);
           break;
+        case "backdrop": {
+          const clean = sanitizeStudioBackdrop(command.backdrop);
+          if (!clean) return;
+          const prevJson = peer.backdrop ? JSON.stringify(peer.backdrop) : "";
+          const nextJson = JSON.stringify(clean);
+          if (prevJson === nextJson) return;
+          peer.backdrop = clean;
+          announce();
+          break;
+        }
         case "studio-queue": {
           if (peer.host || !peer.studio?.unattended || command.id !== peer.track?.id) return;
           peer.playlist ??= new StudioQueue(event => send(peer, event), req.headers.cookie || "");

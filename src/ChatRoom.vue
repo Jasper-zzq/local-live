@@ -1,22 +1,36 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   ArrowDown,
   AtSign,
   AudioLines,
   Bell,
   BellRing,
+  ChevronLeft,
+  ChevronRight,
   Gift,
+  Heart,
+  ImagePlus,
+  LoaderCircle,
   Music2,
   Headphones,
   LockKeyhole,
   MessagesSquare,
+  Plus,
   Radio,
   Send,
   Volume2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-vue-next";
 import { current, following, formatTime, playing, wholeDuration, wholeSecond } from "./player";
+import {
+  canLikeCurrent,
+  isCurrentCheckingLike,
+  isCurrentLiked,
+  toggleCurrentLike,
+} from "./current-like";
 import { displayTitle } from "./presentation";
 import {
   applyMention,
@@ -26,17 +40,26 @@ import {
   parseMentionSegments,
 } from "../shared/mentions";
 import {
-  listeningChapter,
-  listeningHonorRibbon,
+  listeningBubbleTier,
   listeningLevel,
   listeningTierTint,
 } from "../shared/listening";
-import type { ChatMessage, Listener } from "../shared/room";
+import {
+  maxChatImages,
+  maxChatTextLength,
+  type ChatImage,
+  type ChatMessage,
+  type Listener,
+} from "../shared/room";
+import { extractClipboardOrDropImages } from "./chat-image";
+import { clipboardHtmlToMarkdown } from "./chat-richtext";
+import ChatRichText from "./ChatRichText.vue";
 import ListeningLevel from "./ListeningLevel.vue";
 import type { Room } from "./room";
 import RoomAvatar from "./RoomAvatar.vue";
 import TrackCover from "./TrackCover.vue";
 import SongRequestCard from "./SongRequestCard.vue";
+import StudioInviteCard from "./StudioInviteCard.vue";
 import GiftTray from "./GiftTray.vue";
 import { UiButton, UiSwitch } from "./ui";
 
@@ -45,9 +68,24 @@ defineEmits<{ roster: []; studio: []; pick: [] }>();
 const settings = ref(false);
 const gifting = ref(false);
 const isMac = /Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints;
+const chatRoomEl = ref<HTMLElement>();
 const log = ref<HTMLElement>();
 const composerInput = ref<HTMLTextAreaElement>();
+const imageInput = ref<HTMLInputElement>();
 const mentionListRef = ref<HTMLElement>();
+const dragDepth = ref(0);
+const isDraggingFiles = computed(() => dragDepth.value > 0);
+
+interface LightboxState {
+  items: ChatImage[];
+  index: number;
+  author: string;
+}
+const lightbox = ref<LightboxState | null>(null);
+const lightboxZoomed = ref(false);
+const activeLightboxImage = computed(() =>
+  lightbox.value ? lightbox.value.items[lightbox.value.index] ?? null : null,
+);
 const caretPos = ref(0);
 const mentionIndex = ref(0);
 const dismissedMentionStart = ref(-1);
@@ -128,9 +166,17 @@ function messageSegments(text: string) {
   return parsed;
 }
 function isMentioningMe(message: ChatMessage) {
-  if (message.author.id === props.room.me?.id || message.song || message.gift) return false;
+  if (message.author.id === props.room.me?.id || message.song || message.gift || message.invite) return false;
   if (message.mentionedMe) return true;
   return messageSegments(message.text).some((seg) => seg.isMe);
+}
+function findInviteHost(hostId: string): Listener | null {
+  return props.room.users.find((u) => u.id === hostId) ?? null;
+}
+function inviteHostMemoKey(hostId: string): string {
+  const u = findInviteHost(hostId);
+  if (!u) return "off";
+  return `${u.title ?? ""}|${u.artist ?? ""}|${u.playing ? 1 : 0}|${u.uploading ? 1 : 0}|${u.hideTitle ? 1 : 0}|${u.listeners}`;
 }
 function messageAuthorLevel(message: ChatMessage): number {
   if (message.author.id === props.room.me?.id && props.room.listenedMs > 0) {
@@ -231,7 +277,7 @@ async function toggleMentionButton() {
   const before = props.room.draft.slice(0, pos);
   const after = props.room.draft.slice(pos);
   const pad = pos > 0 && /[A-Za-z0-9_]/.test(before[pos - 1]) ? " " : "";
-  if (props.room.draft.length + pad.length + 1 > 500) return;
+  if (props.room.draft.length + pad.length + 1 > maxChatTextLength) return;
   const nextCaret = before.length + pad.length + 1;
   dismissedMentionStart.value = -1;
   props.room.draft = `${before}${pad}@${after}`;
@@ -264,7 +310,15 @@ function quickMentionAuthor(authorId: string, fallbackName: string) {
   void quickMentionByName(live?.name || fallbackName);
 }
 watch(() => props.room.jump, scrollDown);
-onMounted(scrollDown);
+onMounted(() => {
+  scrollDown();
+  window.addEventListener("paste", onWindowPaste);
+  window.addEventListener("keydown", onGlobalKeydown);
+});
+onUnmounted(() => {
+  window.removeEventListener("paste", onWindowPaste);
+  window.removeEventListener("keydown", onGlobalKeydown);
+});
 watch(
   () => props.room.messages,
   async (messages) => {
@@ -281,6 +335,182 @@ watch(
 );
 function canJoin(id: string) {
   return joinableHostIds.value.has(id);
+}
+function singleImageStyle(img: ChatImage): Record<string, string> {
+  const maxW = 248;
+  const maxH = 256;
+  const minW = 76;
+  const minH = 56;
+  const w = Math.max(1, img.width || 1);
+  const h = Math.max(1, img.height || 1);
+  const scale = Math.min(1, maxW / w, maxH / h);
+  const dispW = Math.max(minW, Math.round(w * scale));
+  const dispH = Math.max(minH, Math.round(h * scale));
+  return {
+    width: `min(100%, ${dispW}px)`,
+    aspectRatio: `${dispW} / ${dispH}`,
+  };
+}
+function onChatImageLoad() {
+  if (props.room.atBottom && log.value) {
+    log.value.scrollTop = log.value.scrollHeight;
+  }
+}
+function openMessageLightbox(message: ChatMessage, index: number) {
+  if (!message.images?.length) return;
+  lightboxZoomed.value = false;
+  lightbox.value = {
+    items: message.images,
+    index: Math.max(0, Math.min(index, message.images.length - 1)),
+    author: message.author.name,
+  };
+}
+function openPendingLightbox(index: number) {
+  if (!props.room.pendingImages.length) return;
+  lightboxZoomed.value = false;
+  lightbox.value = {
+    items: props.room.pendingImages.map((item) => ({
+      url: item.previewUrl,
+      width: item.width,
+      height: item.height,
+    })),
+    index: Math.max(0, Math.min(index, props.room.pendingImages.length - 1)),
+    author: "待发送预览",
+  };
+}
+function closeLightbox() {
+  lightbox.value = null;
+  lightboxZoomed.value = false;
+}
+function stepLightbox(delta: number) {
+  const cur = lightbox.value;
+  if (!cur || cur.items.length <= 1) return;
+  lightboxZoomed.value = false;
+  cur.index = (cur.index + delta + cur.items.length) % cur.items.length;
+}
+function onGlobalKeydown(event: KeyboardEvent) {
+  if (!lightbox.value) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeLightbox();
+  } else if (event.key === "ArrowLeft" && lightbox.value.items.length > 1) {
+    event.preventDefault();
+    stepLightbox(-1);
+  } else if (event.key === "ArrowRight" && lightbox.value.items.length > 1) {
+    event.preventDefault();
+    stepLightbox(1);
+  }
+}
+function isEditableOutsideChat(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (chatRoomEl.value?.contains(target)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+async function onWindowPaste(event: ClipboardEvent) {
+  const root = chatRoomEl.value;
+  if (!root || root.getClientRects().length === 0) return;
+  if (isEditableOutsideChat(event.target)) return;
+  const activeDialog = document.querySelector("[role='dialog']");
+  if (activeDialog && event.target instanceof Node && !root.contains(event.target) && activeDialog.contains(event.target)) {
+    return;
+  }
+  const dt = event.clipboardData;
+  if (!dt) return;
+  const plain = dt.getData("text/plain");
+  const html = dt.getData("text/html");
+  const files = extractClipboardOrDropImages(dt);
+  const isCopiedFileNames =
+    files.length > 0 &&
+    plain.trim().length > 0 &&
+    files.some((f) => f.name && plain.split(/\r?\n/).some((line) => line.trim() === f.name));
+  const hasRealImage =
+    files.length > 0 && !(plain.trim() && !isCopiedFileNames && html && !/<img\b/i.test(html));
+
+  if (hasRealImage) {
+    if (!props.room.chatReady || props.room.sendingChat) return;
+    event.preventDefault();
+    gifting.value = false;
+    settings.value = false;
+    const added = await props.room.addChatImages(files);
+    if (added > 0) {
+      await nextTick();
+      composerInput.value?.focus();
+    }
+    return;
+  }
+
+  // When pasting visually formatted rich text (from Feishu, Notion, Webpages, etc.) into the plain textarea,
+  // convert semantic HTML tags into clean plain-text Markdown so it sends without a rich-text editor and renders richly.
+  if (
+    event.target === composerInput.value &&
+    props.room.chatReady &&
+    !props.room.sendingChat &&
+    html
+  ) {
+    const md = clipboardHtmlToMarkdown(html, plain);
+    if (md) {
+      const el = composerInput.value;
+      if (!el) return;
+      event.preventDefault();
+      const start = el.selectionStart ?? props.room.draft.length;
+      const end = el.selectionEnd ?? start;
+      const before = props.room.draft.slice(0, start);
+      const after = props.room.draft.slice(end);
+      const budget = Math.max(0, maxChatTextLength - before.length - after.length);
+      const inserted = md.slice(0, budget);
+      props.room.draft = `${before}${inserted}${after}`;
+      const nextCaret = before.length + inserted.length;
+      caretPos.value = nextCaret;
+      await nextTick();
+      el.focus();
+      el.setSelectionRange(nextCaret, nextCaret);
+    }
+  }
+}
+async function onPickImages(event: Event) {
+  const input = event.target as HTMLInputElement | null;
+  const files = input?.files ? Array.from(input.files) : [];
+  if (input) input.value = "";
+  if (!files.length || !props.room.chatReady || props.room.sendingChat) return;
+  gifting.value = false;
+  const added = await props.room.addChatImages(files);
+  if (added > 0) {
+    await nextTick();
+    composerInput.value?.focus();
+  }
+}
+function hasFileTransfer(dt?: DataTransfer | null): boolean {
+  return Boolean(dt?.types && Array.from(dt.types).includes("Files"));
+}
+function onDragEnter(event: DragEvent) {
+  if (!props.room.chatReady || !hasFileTransfer(event.dataTransfer)) return;
+  event.preventDefault();
+  dragDepth.value++;
+}
+function onDragOver(event: DragEvent) {
+  if (!props.room.chatReady || !hasFileTransfer(event.dataTransfer)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+}
+function onDragLeave(event: DragEvent) {
+  if (!hasFileTransfer(event.dataTransfer)) return;
+  dragDepth.value = Math.max(0, dragDepth.value - 1);
+}
+async function onDrop(event: DragEvent) {
+  dragDepth.value = 0;
+  if (!props.room.chatReady || props.room.sendingChat) return;
+  const files = extractClipboardOrDropImages(event.dataTransfer);
+  if (!files.length) return;
+  event.preventDefault();
+  gifting.value = false;
+  const added = await props.room.addChatImages(files);
+  if (added > 0) {
+    await nextTick();
+    composerInput.value?.focus();
+  }
 }
 function onKey(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
@@ -314,13 +544,32 @@ function onKey(event: KeyboardEvent) {
   }
   if (event.key !== "Enter" || event.shiftKey) return;
   event.preventDefault();
-  props.room.chat();
+  void props.room.chat();
 }
-const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.trim()));
+const canSend = computed(
+  () =>
+    props.room.chatReady &&
+    !props.room.sendingChat &&
+    (Boolean(props.room.draft.trim()) || props.room.pendingImages.length > 0),
+);
 </script>
 
 <template>
-  <section class="chat-room">
+  <section
+    ref="chatRoomEl"
+    class="chat-room"
+    @dragenter="onDragEnter"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDrop"
+  >
+    <div v-if="isDraggingFiles" class="chat-drop-overlay" aria-hidden="true">
+      <div class="chat-drop-overlay__card">
+        <ImagePlus :size="24" />
+        <strong>松手添加图片到聊天</strong>
+        <small>支持 PNG / JPG / WebP / GIF，单次最多 {{ maxChatImages }} 张</small>
+      </div>
+    </div>
     <header class="chat-heading">
       <div class="chat-heading__title">
         <h2>公共聊天室</h2>
@@ -451,6 +700,21 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
         <small class="truncate">{{ playingTitle }}{{ followTimeLabel }}</small>
       </div>
       <div class="listen__actions">
+        <UiButton
+          v-if="following && canLikeCurrent"
+          variant="icon"
+          size="xs"
+          class="listen-like-btn"
+          :class="{ loved: isCurrentLiked }"
+          :active="isCurrentLiked"
+          :disabled="isCurrentCheckingLike"
+          :aria-label="isCurrentLiked ? '取消喜欢当前歌曲' : '加入我喜欢的音乐'"
+          :title="isCurrentLiked ? '取消喜欢' : '加入我喜欢的音乐'"
+          @click="toggleCurrentLike()"
+        >
+          <LoaderCircle v-if="isCurrentCheckingLike" class="spin" :size="14" />
+          <Heart v-else :size="15" :fill="isCurrentLiked ? 'currentColor' : 'none'" />
+        </UiButton>
         <UiButton v-if="following && !unattended" variant="primary" size="xs" @click="$emit('pick')">
           <Music2 :size="13" />点歌
         </UiButton>
@@ -479,6 +743,16 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
         </small>
       </div>
       <div class="listen__actions">
+        <UiButton
+          v-if="room.self?.title && !room.self?.uploading"
+          variant="primary"
+          size="xs"
+          :disabled="!room.chatReady || room.inviteCooling"
+          title="发送演播厅邀请卡片到聊天室"
+          @click="room.inviteStudio()"
+        >
+          <Send :size="12" />{{ room.inviteCooling ? "已邀请" : "邀请" }}
+        </UiButton>
         <UiButton variant="subtle" size="xs" @click="$emit('studio')">演播厅</UiButton>
       </div>
     </div>
@@ -516,6 +790,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
           v-memo="[
             message,
             message.text,
+            message.images?.length ?? 0,
             message.song?.votes,
             message.id === newest,
             message.author.id === room.me?.id,
@@ -523,6 +798,9 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             canJoin(message.author.id),
             message.song ? canJoin(message.song.hostId) : false,
             message.song ? room.hiddenHosts.has(message.song.hostId) : false,
+            message.invite ? inviteHostMemoKey(message.invite.hostId) : '',
+            message.invite ? following?.id === message.invite.hostId : false,
+            Boolean(following),
             room.chatReady,
             mentionNamesKey,
           ]"
@@ -559,7 +837,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
 
           <div
             class="msg-col"
-            :class="{ request: message.song, gift: message.gift }"
+            :class="{ request: message.song || message.invite, gift: message.gift }"
             :style="{ '--p-tint': listeningTierTint(messageAuthorLevel(message)) }"
           >
             <header class="msg-head">
@@ -572,7 +850,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
                 <button
                   type="button"
                   class="author-mention-btn truncate"
-                  :class="{ 'is-privileged': messageAuthorLevel(message) >= 31 }"
+                  :class="{ 'is-privileged': messageAuthorLevel(message) >= 71 }"
                   :title="'点击 @' + (room.others.find((u) => u.id === message.author.id)?.name || message.author.name)"
                   @click="quickMentionAuthor(message.author.id, message.author.name)"
                 >
@@ -596,39 +874,72 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
               @vote="room.vote(message.id, $event)"
               @play="room.playSong(message)"
             />
+            <StudioInviteCard
+              v-else-if="message.invite"
+              :id="message.id"
+              :invite="message.invite"
+              :live-host="findInviteHost(message.invite.hostId)"
+              :is-mine="message.invite.hostId === room.me?.id"
+              :is-following-this-host="following?.id === message.invite.hostId"
+              :is-following-other-host="Boolean(following && following.id !== message.invite.hostId)"
+              :connected="room.chatReady"
+              @join="room.join(message.invite.hostId)"
+            />
             <div v-else-if="message.gift" class="gift-card">
               <span class="gift-card__icon" aria-hidden="true">
                 <img :src="'/gifts/' + message.gift.kind + '.png'" alt="" width="34" height="34" />
               </span>
               <span class="gift-card__text">{{ message.text }}</span>
             </div>
-            <div
-              v-else
-              class="msg-bubble"
-              :class="[
-                `msg-bubble--ch-${listeningChapter(messageAuthorLevel(message))}`,
-                { 'msg-bubble--crowned': Boolean(listeningHonorRibbon(messageAuthorLevel(message))) },
-              ]"
-            >
+            <template v-else>
               <div
-                v-if="listeningHonorRibbon(messageAuthorLevel(message))"
-                class="msg-bubble__ribbon"
-                aria-hidden="true"
+                v-if="message.images?.length"
+                class="msg-media"
+                :class="[
+                  message.images.length === 1 ? 'is-single' : 'is-grid',
+                  `is-count-${message.images.length}`,
+                ]"
               >
-                <span class="msg-bubble__honor">{{ listeningHonorRibbon(messageAuthorLevel(message)) }}</span>
-                <span class="msg-bubble__eq"><i></i><i></i><i></i></span>
+                <button
+                  v-for="(img, imgIdx) in message.images"
+                  :key="img.url + ':' + imgIdx"
+                  type="button"
+                  class="msg-media__item"
+                  :style="message.images.length === 1 ? singleImageStyle(img) : undefined"
+                  :aria-label="`查看 ${message.author.name} 发送的图片 (${imgIdx + 1}/${message.images.length})`"
+                  title="点击查看大图"
+                  @click="openMessageLightbox(message, imgIdx)"
+                >
+                  <img
+                    :src="img.url"
+                    :width="img.width"
+                    :height="img.height"
+                    loading="lazy"
+                    decoding="async"
+                    alt=""
+                    @load="onChatImageLoad"
+                  />
+                </button>
               </div>
-              <p class="msg-bubble__body"><template
-                v-for="(seg, sIdx) in messageSegments(message.text)"
-                :key="sIdx"
-              ><span
-                v-if="seg.mention"
-                class="mention-chip"
-                :class="{ 'is-me': seg.isMe, 'is-clickable': !seg.isMe && room.chatReady }"
-                :title="!seg.isMe && room.chatReady ? '点击 @' + seg.mention : undefined"
-                @click="!seg.isMe && seg.mention ? quickMentionByName(seg.mention) : undefined"
-              >{{ seg.text }}</span><template v-else>{{ seg.text }}</template></template></p>
-            </div>
+              <div
+                v-if="message.text || !message.images?.length"
+                class="msg-bubble"
+                :class="[
+                  `is-${listeningBubbleTier(messageAuthorLevel(message))}`,
+                  { 'has-media-above': Boolean(message.images?.length) },
+                ]"
+              >
+                <ChatRichText
+                  :text="message.text"
+                  :known-names="knownRoomNames"
+                  :my-names="myNames"
+                  :mention-key="mentionNamesKey"
+                  :chat-ready="room.chatReady"
+                  :is-mine="message.author.id === room.me?.id"
+                  @mention="quickMentionByName"
+                />
+              </div>
+            </template>
           </div>
         </article>
       </div>
@@ -701,15 +1012,79 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
     </div>
 
     <form class="composer" @submit.prevent="room.chat()">
+      <div v-if="room.pendingImages.length" class="pending-strip">
+        <div class="pending-strip__list">
+          <div
+            v-for="(img, idx) in room.pendingImages"
+            :key="img.id"
+            class="pending-thumb"
+            :class="{ 'is-uploading': room.sendingChat }"
+          >
+            <button
+              type="button"
+              class="pending-thumb__preview"
+              :aria-label="`预览待发送图片 ${idx + 1}`"
+              title="点击预览大图"
+              @click="openPendingLightbox(idx)"
+            >
+              <img :src="img.previewUrl" alt="" />
+            </button>
+            <button
+              v-if="!room.sendingChat"
+              type="button"
+              class="pending-thumb__remove"
+              aria-label="移除该图片"
+              title="移除"
+              @pointerdown.prevent
+              @click="room.removeChatImage(img.id)"
+            >
+              <X :size="11" />
+            </button>
+          </div>
+          <button
+            v-if="room.pendingImages.length < maxChatImages && !room.sendingChat"
+            type="button"
+            class="pending-add-tile"
+            aria-label="继续添加图片"
+            title="继续添加图片"
+            @click="imageInput?.click()"
+          >
+            <Plus :size="15" />
+          </button>
+        </div>
+        <div class="pending-strip__meta">
+          <span v-if="room.sendingChat" class="pending-strip__status is-busy">
+            <LoaderCircle :size="12" class="spin" />正在加密发送…
+          </span>
+          <span v-else class="pending-strip__status">
+            已就绪 {{ room.pendingImages.length }}/{{ maxChatImages }} · 按 Enter 发送
+          </span>
+          <button
+            v-if="room.pendingImages.length > 1 && !room.sendingChat"
+            type="button"
+            class="pending-strip__clear"
+            @click="room.clearChatImages()"
+          >
+            清空
+          </button>
+        </div>
+      </div>
+
       <textarea
         ref="composerInput"
         v-model="room.draft"
-        maxlength="500"
+        :maxlength="maxChatTextLength"
         rows="1"
         autocomplete="off"
         aria-label="聊天消息"
-        :placeholder="room.chatReady ? '聊点音乐… 输入 @ 可提及成员' : room.status"
-        :disabled="!room.chatReady"
+        :placeholder="
+          !room.chatReady
+            ? room.status
+            : room.pendingImages.length
+              ? '添加配文（可选），按 Enter 直接发送图片…'
+              : '聊点音乐… 可直接粘贴截图，输入 @ 提及成员'
+        "
+        :disabled="!room.chatReady || room.sendingChat"
         @focus="
           gifting = false;
           syncCaret();
@@ -729,11 +1104,23 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             aria-label="提及在线成员"
             title="@ 在线成员"
             :aria-expanded="showMentionPicker"
-            :disabled="!room.chatReady"
+            :disabled="!room.chatReady || room.sendingChat"
             @pointerdown.prevent
             @click="toggleMentionButton"
           >
             <AtSign :size="15" />
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            :class="{ 'is-active': room.pendingImages.length > 0 }"
+            aria-label="发送图片或粘贴截图"
+            :title="isMac ? '选择图片（也支持 ⌘V 直接粘贴截图）' : '选择图片（也支持 Ctrl+V 直接粘贴截图）'"
+            :disabled="!room.chatReady || room.sendingChat || room.pendingImages.length >= maxChatImages"
+            @click="imageInput?.click()"
+          >
+            <ImagePlus :size="15" />
+            <span>图片</span>
           </button>
           <button
             type="button"
@@ -742,6 +1129,7 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             aria-label="送礼物"
             title="赠送互动礼物"
             :aria-expanded="gifting"
+            :disabled="room.sendingChat"
             @click="
               gifting = !gifting;
               settings = false;
@@ -775,8 +1163,8 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
         </div>
 
         <div class="composer__submit">
-          <small v-if="room.draft.length >= 420" class="char-counter">
-            {{ room.draft.length }}/500
+          <small v-if="room.draft.length >= maxChatTextLength - 200" class="char-counter">
+            {{ room.draft.length }}/{{ maxChatTextLength }}
           </small>
           <!-- Keep the composer in place while the mobile keyboard is open. -->
           <button
@@ -787,12 +1175,98 @@ const canSend = computed(() => props.room.chatReady && Boolean(props.room.draft.
             aria-label="发送消息"
             @pointerdown.prevent
           >
-            <Send :size="14" />
-            <span>发送</span>
+            <LoaderCircle v-if="room.sendingChat" :size="14" class="spin" />
+            <Send v-else :size="14" />
+            <span>{{ room.sendingChat ? "发送中" : "发送" }}</span>
           </button>
         </div>
       </div>
+      <input
+        ref="imageInput"
+        hidden
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        @change="onPickImages"
+      />
     </form>
+
+    <Teleport to="body">
+      <div
+        v-if="lightbox && activeLightboxImage"
+        class="chat-lightbox"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`${lightbox.author} 发送的图片预览`"
+        @click.self="closeLightbox"
+      >
+        <header class="chat-lightbox__bar">
+          <div class="chat-lightbox__meta">
+            <strong>{{ lightbox.author }}</strong>
+            <span v-if="lightbox.items.length > 1" class="chat-lightbox__count">
+              {{ lightbox.index + 1 }} / {{ lightbox.items.length }}
+            </span>
+          </div>
+          <div class="chat-lightbox__actions">
+            <button
+              type="button"
+              class="chat-lightbox__btn"
+              :aria-label="lightboxZoomed ? '适应屏幕' : '放大查看原图细节'"
+              :title="lightboxZoomed ? '适应屏幕' : '放大查看细节'"
+              @click="lightboxZoomed = !lightboxZoomed"
+            >
+              <ZoomOut v-if="lightboxZoomed" :size="16" />
+              <ZoomIn v-else :size="16" />
+            </button>
+            <button
+              type="button"
+              class="chat-lightbox__btn"
+              aria-label="关闭大图预览"
+              title="关闭 (Esc)"
+              @click="closeLightbox"
+            >
+              <X :size="17" />
+            </button>
+          </div>
+        </header>
+
+        <div
+          class="chat-lightbox__stage"
+          :class="{ 'is-zoomed': lightboxZoomed }"
+          @click.self="closeLightbox"
+        >
+          <button
+            v-if="lightbox.items.length > 1"
+            type="button"
+            class="chat-lightbox__nav is-prev"
+            aria-label="上一张"
+            @click.stop="stepLightbox(-1)"
+          >
+            <ChevronLeft :size="20" />
+          </button>
+
+          <img
+            :src="activeLightboxImage.url"
+            :width="activeLightboxImage.width"
+            :height="activeLightboxImage.height"
+            class="chat-lightbox__img"
+            :class="{ 'is-zoomed': lightboxZoomed }"
+            alt=""
+            @click.stop="lightboxZoomed = !lightboxZoomed"
+          />
+
+          <button
+            v-if="lightbox.items.length > 1"
+            type="button"
+            class="chat-lightbox__nav is-next"
+            aria-label="下一张"
+            @click.stop="stepLightbox(1)"
+          >
+            <ChevronRight :size="20" />
+          </button>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -1030,6 +1504,10 @@ h2 {
   flex-shrink: 0;
 }
 
+.listen-like-btn.loved {
+  color: var(--accent);
+}
+
 /* Message Stream */
 .chat-log {
   flex: 1;
@@ -1109,6 +1587,7 @@ article.is-mine {
   position: absolute;
   right: -2px;
   bottom: -2px;
+  z-index: 4;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -1121,8 +1600,7 @@ article.is-mine {
 
 .msg-col {
   --p-tint: #93c5fd;
-  --p-ink: color-mix(in srgb, var(--p-tint) 76%, #ffffff);
-  --p-ribbon-base: rgba(255, 255, 255, 0.06);
+  --p-ink: color-mix(in srgb, var(--p-tint) 46%, var(--metal));
   min-width: 0;
   max-width: calc(100% - 54px);
   display: flex;
@@ -1131,9 +1609,9 @@ article.is-mine {
 }
 
 :global(html[data-theme="frost"]) .msg-col,
-:global(html[data-theme="sky"]) .msg-col {
-  --p-ink: color-mix(in srgb, var(--p-tint) 42%, #0f172a);
-  --p-ribbon-base: rgba(255, 255, 255, 0.88);
+:global(html[data-theme="sky"]) .msg-col,
+:global(html[data-theme-mode="light"]) .msg-col {
+  --p-ink: color-mix(in srgb, var(--p-tint) 30%, var(--metal));
 }
 
 article.is-mine .msg-col {
@@ -1184,7 +1662,7 @@ article.is-mine .msg-head {
 
 .author-mention-btn.is-privileged {
   color: var(--p-ink);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .author-mention-btn:hover {
@@ -1199,7 +1677,12 @@ time {
 }
 
 .msg-bubble {
+  position: relative;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.56;
   margin-top: 5px;
+  padding: 9px 13px;
   border-radius: 6px 16px 16px 16px;
   background: var(--peer-bubble-bg);
   border: 1px solid var(--glass-border);
@@ -1209,84 +1692,74 @@ time {
   max-width: 100%;
 }
 
-.msg-bubble__body {
-  margin: 0;
-  padding: 9px 13px;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  font-size: 13.5px;
-  line-height: 1.56;
+/* 克制轻奢单层等级气泡：仅以微色调折射、1px 细边与 2px 内缘导光丝体现质感 */
+.msg-bubble.is-tinted {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--p-tint) 6.5%, var(--peer-bubble-bg)) 0%,
+    var(--peer-bubble-bg) 74%
+  );
+  border-color: color-mix(in srgb, var(--p-tint) 20%, var(--glass-border));
 }
 
-/* 方案 2C：双层冠冕铭牌气泡（Lv.16+ 解锁一体化超薄磨砂荣誉顶栏） */
-.msg-bubble--crowned {
-  border-color: color-mix(in srgb, var(--p-tint) 52%, var(--glass-border-strong));
+.msg-bubble.is-refined {
+  padding-left: 14px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--p-tint) 8.5%, var(--peer-bubble-bg)) 0%,
+    var(--peer-bubble-bg) 72%
+  );
+  border-color: color-mix(in srgb, var(--p-tint) 26%, var(--glass-border));
 }
 
-.msg-bubble--crowned.msg-bubble--ch-4,
-.msg-bubble--crowned.msg-bubble--ch-5 {
-  border-color: color-mix(in srgb, var(--p-tint) 56%, #f59e0b);
+.msg-bubble.is-prestige {
+  padding-left: 14px;
+  background:
+    radial-gradient(
+      circle at 100% 100%,
+      color-mix(in srgb, var(--p-tint) 8%, transparent) 0%,
+      transparent 64%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--p-tint) 9.5%, var(--peer-bubble-bg)) 0%,
+      var(--peer-bubble-bg) 70%
+    );
+  border-color: color-mix(in srgb, var(--p-tint) 30%, var(--glass-border-strong));
 }
 
-.msg-bubble__ribbon {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 4px 11px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.25;
+.msg-bubble.is-refined::before,
+.msg-bubble.is-prestige::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--p-tint);
+  opacity: 0.62;
+  pointer-events: none;
+}
+
+.msg-bubble.is-prestige::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 16px;
+  height: 1px;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--p-tint) 26%, var(--p-ribbon-base)) 0%,
-    color-mix(in srgb, var(--p-tint) 8%, transparent) 100%
+    color-mix(in srgb, var(--p-tint) 48%, rgba(255, 255, 255, 0.5)) 0%,
+    transparent 100%
   );
-  border-bottom: 1px solid color-mix(in srgb, var(--p-tint) 30%, transparent);
-  color: var(--p-ink);
-  user-select: none;
-}
-
-.msg-bubble__honor {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.msg-bubble__eq {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 1.5px;
-  height: 9px;
-  flex-shrink: 0;
-}
-
-.msg-bubble__eq i {
-  display: block;
-  width: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  opacity: 0.82;
-}
-
-.msg-bubble__eq i:nth-child(1) {
-  height: 5px;
-}
-
-.msg-bubble__eq i:nth-child(2) {
-  height: 9px;
-}
-
-.msg-bubble__eq i:nth-child(3) {
-  height: 6px;
-}
-
-.msg-bubble--crowned .msg-bubble__body {
-  padding: 8px 13px 9px;
+  opacity: 0.7;
+  pointer-events: none;
 }
 
 article.is-mine .msg-bubble {
+  padding: 9px 13px;
   border-radius: 16px 6px 16px 16px;
   background: var(--accent);
   border-color: rgba(255, 255, 255, 0.22);
@@ -1296,14 +1769,22 @@ article.is-mine .msg-bubble {
   color: var(--accent-fg);
 }
 
-article.is-mine .msg-bubble--crowned {
-  border-color: rgba(254, 240, 138, 0.48);
+article.is-mine .msg-bubble.is-refined,
+article.is-mine .msg-bubble.is-prestige {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 91%, #ffffff) 0%,
+    var(--accent) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 4px 12px rgba(0, 0, 0, 0.12);
 }
 
-article.is-mine .msg-bubble__ribbon {
-  background: rgba(0, 0, 0, 0.18);
-  border-bottom-color: rgba(255, 255, 255, 0.18);
-  color: #fef3c7;
+article.is-mine .msg-bubble::before,
+article.is-mine .msg-bubble::after {
+  display: none;
 }
 
 article.mentions-me .msg-bubble {
@@ -1312,8 +1793,96 @@ article.mentions-me .msg-bubble {
 }
 
 article.newest .msg-bubble,
+article.newest .msg-media,
 article.newest .gift-card {
   animation: incoming-bubble 1.2s var(--ease-out);
+}
+
+.msg-bubble.has-media-above {
+  margin-top: 4px;
+}
+
+/* Liquid Glass Image Frame & 2-Column Photo Grid */
+.msg-media {
+  margin-top: 5px;
+  max-width: 100%;
+  border-radius: 15px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  box-shadow: var(--glass-specular);
+}
+
+.msg-media.is-single {
+  display: inline-flex;
+  border-radius: 6px 15px 15px 15px;
+}
+
+article.is-mine .msg-media.is-single {
+  border-radius: 15px 6px 15px 15px;
+}
+
+.msg-media.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  width: min(100%, 248px);
+  border-radius: 6px 16px 16px 16px;
+}
+
+article.is-mine .msg-media.is-grid {
+  border-radius: 16px 6px 16px 16px;
+}
+
+.msg-media__item {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.14);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.msg-media.is-grid .msg-media__item {
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+}
+
+.msg-media.is-count-3 .msg-media__item:first-child {
+  grid-column: span 2;
+  aspect-ratio: 16 / 10;
+}
+
+.msg-media__item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 180ms var(--ease-out);
+}
+
+.msg-media.is-single .msg-media__item img {
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.msg-media__item:hover img {
+  transform: scale(1.018);
+}
+
+.msg-media.is-single .msg-media__item:hover img {
+  transform: none;
+}
+
+.msg-media__item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  pointer-events: none;
 }
 
 @keyframes incoming-bubble {
@@ -1393,13 +1962,13 @@ article.newest .gift-card {
 }
 
 article.is-mine .mention-chip {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-fg);
+  background: color-mix(in srgb, var(--accent-fg) 16%, transparent);
 }
 
 article.is-mine .mention-chip.is-clickable:hover {
-  background: rgba(255, 255, 255, 0.32);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--accent-fg) 24%, transparent);
+  color: var(--accent-fg);
 }
 
 .mention-chip.is-me {
@@ -1685,6 +2254,305 @@ article.is-mine .mention-chip.is-clickable:hover {
 
 .send-pill:active:not(:disabled) {
   transform: scale(0.96);
+}
+
+/* Pending Screenshot / Image Strip inside Composer */
+.pending-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pending-strip__list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pending-thumb {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.pending-thumb.is-uploading {
+  opacity: 0.62;
+}
+
+.pending-thumb__preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-control);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.pending-thumb__preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pending-thumb__remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--glass-floating);
+  color: var(--fg-strong);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.pending-thumb__remove:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.pending-add-tile {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px dashed var(--glass-border-strong);
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition:
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out);
+}
+
+.pending-add-tile:hover {
+  border-color: var(--accent-border);
+  background: var(--glass-control);
+  color: var(--fg-strong);
+}
+
+.pending-strip__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pending-strip__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pending-strip__status.is-busy {
+  color: var(--highlight);
+}
+
+.pending-strip__clear {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pending-strip__clear:hover {
+  background: var(--glass-control);
+  color: var(--fg);
+}
+
+/* Drag & Drop Glass Overlay */
+.chat-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 8;
+  border-radius: 18px;
+  border: 1.5px dashed var(--accent-border);
+  background: color-mix(in srgb, var(--glass-floating) 86%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.chat-drop-overlay__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 22px;
+  text-align: center;
+  color: var(--fg-strong);
+}
+
+.chat-drop-overlay__card strong {
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.chat-drop-overlay__card small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Full-Screen HD Image Lightbox */
+.chat-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 10, 14, 0.86);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  color: #f4f5f8;
+  animation: lightbox-fade 150ms var(--ease-out);
+}
+
+@keyframes lightbox-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.chat-lightbox__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+  flex: none;
+}
+
+.chat-lightbox__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-lightbox__meta strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f4f5f8;
+}
+
+.chat-lightbox__count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(244, 245, 248, 0.84);
+}
+
+.chat-lightbox__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-lightbox__btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f4f5f8;
+  display: grid;
+  place-items: center;
+}
+
+.chat-lightbox__btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.chat-lightbox__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 18px max(18px, env(safe-area-inset-bottom));
+  overflow: auto;
+}
+
+.chat-lightbox__stage.is-zoomed {
+  align-items: flex-start;
+}
+
+.chat-lightbox__img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(92vw, 1320px);
+  max-height: calc(100dvh - 96px);
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  cursor: zoom-in;
+  user-select: none;
+}
+
+.chat-lightbox__img.is-zoomed {
+  max-width: min(1600px, 180vw);
+  max-height: none;
+  margin: auto;
+  cursor: zoom-out;
+}
+
+.chat-lightbox__nav {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(18, 20, 26, 0.68);
+  color: #f4f5f8;
+  display: grid;
+  place-items: center;
+}
+
+.chat-lightbox__nav:hover {
+  background: rgba(34, 38, 48, 0.88);
+}
+
+.chat-lightbox__nav.is-prev {
+  left: 16px;
+}
+
+.chat-lightbox__nav.is-next {
+  right: 16px;
 }
 
 @media (max-width: 760px) {

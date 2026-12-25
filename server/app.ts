@@ -6,6 +6,8 @@ import { isSharedAudio, playlistRoutes } from "./playlists.js";
 import { sharedFileSource } from "../shared/playlists.js";
 import { allowedHost, isLocal } from "./access.js";
 import { readSharedAudio, sharedAudioInfo, uploadAudio } from "./room-audio.js";
+import { readChatImage, uploadChatImage } from "./room-image.js";
+import { readRoomWallpaper, uploadRoomWallpaper } from "./room-wallpaper.js";
 import { callLrclib } from "./lrclib.js";
 import { checkMedia } from "./check-media.js";
 import { menuLyricsState } from "./menu-lyrics-state.js";
@@ -87,6 +89,16 @@ app.get("/api/song-leaderboard", (c) => {
 app.put("/api/room/audio", (c) => uploadAudio(c.req.raw));
 app.get("/api/room/audio/:id", (c) => readSharedAudio(c.req.param("id"), c.req.header("range")));
 app.get("/api/room/audio/:id/info", async (c) => c.json(await sharedAudioInfo(c.req.param("id")) ?? {}));
+app.post("/api/room/image", (c) => {
+  const session = getSession(c.req.header("cookie"))!;
+  return uploadChatImage(c.req.raw, session.owner);
+});
+app.get("/api/room/image/:id", (c) => readChatImage(c.req.param("id")));
+app.put("/api/room/wallpaper", (c) => {
+  const session = getSession(c.req.header("cookie"))!;
+  return uploadRoomWallpaper(c.req.raw, session.owner);
+});
+app.get("/api/room/wallpaper/:key", (c) => readRoomWallpaper(c.req.param("key")));
 app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024 }));
 app.onError((error, c) => c.json({ error: publicError(error) }, 502));
 app.post("/api/lyrics/lrclib", async (c) => {
@@ -394,6 +406,11 @@ app.post("/api/play-url", async (c) => {
       result = await requestContext.run(AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20000)]), () =>
         provider.plugin.getMediaSource(item, pluginQuality),
       );
+      if (result?.needMatch) {
+        const matched = await matchRecording(item, quality, c.req.raw.signal);
+        finish({ state: "ok", message: `已自动匹配 ${matched.service} 原唱音源` });
+        return c.json(matched);
+      }
     }
     const playback = registerChoices(source, result);
     finish({ state: "ok", message: "已取得地址，等待浏览器播放" });

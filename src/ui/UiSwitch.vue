@@ -121,6 +121,10 @@ function toggle() {
   border-color: transparent;
 }
 
+.ui-switch.is-checked .ui-switch__thumb {
+  background: var(--accent-fg, #ffffff);
+}
+
 .ui-switch.is-checked:hover:not(:disabled) .ui-switch__track {
   background: var(--accent-hover);
 }

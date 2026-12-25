@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from "vue";
-import { historyLimit, maxAudioBytes, songRequestLifetime, type ChatMessage, type Listener, type Profile,
-  type GiftMessage, type RoomCommand, type RoomEvent, type SongVote, type StudioEntryNotice } from "../shared/room";
+import { historyLimit, maxAudioBytes, maxChatImages, songRequestLifetime, type ChatImage, type ChatMessage, type Listener, type Profile,
+  type GiftMessage, type RoomCommand, type RoomEvent, type SongVote, type StudioEntryNotice, type StudioInviteMessage } from "../shared/room";
 import type { ListeningSongInput, PlayableTrackSnapshot } from "../shared/listening-stats";
 import { hasMentionForMe } from "../shared/mentions";
 import { findGift, type GiftId } from "../shared/gifts";
@@ -10,7 +10,13 @@ import { audio, broadcastSource, current, currentIndex, following, lyric, lyricO
   playTrack, playing, playbackSnapshot, restorePlayback, receiveBroadcast, receiveClock, roomTrack, leaveRoom, stop } from "./player";
 import { bindAvatarRoomContext } from "./avatar-inspector";
 import { clearReload, readReload, saveReload } from "./reload";
-import { createChatKeys } from "./chat-crypto";
+import { createChatKeys, type RichChatPayload } from "./chat-crypto";
+import {
+  prepareChatImage,
+  revokePendingChatImage,
+  uploadPreparedChatImage,
+  type PendingChatImage,
+} from "./chat-image";
 import { library, notify } from "./store";
 import { useRoomAlerts } from "./room-alerts";
 import { api } from "./api";
@@ -20,6 +26,13 @@ import { sheetSources, sourceDefinitions } from "../shared/sources";
 import { useStudio } from "./studio";
 import { sharedFileSource } from "../shared/playlists";
 import { giftAnimationEnabled } from "./exp-float";
+import {
+  customTheme,
+  customWallpaperBlob,
+  ensureRoomWallpaperUploaded,
+  invalidateUploadedRoomWallpaper,
+} from "./custom-theme";
+import { buildMyStudioBackdrop, currentTheme, setFollowedBackdrop } from "./theme";
 
 export function useRoom<View>(openChat: () => void, view: { save: () => View; restore: (state: View) => void }) {
   const alerts = useRoomAlerts(openChat);
@@ -32,9 +45,13 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   const messages = ref<ChatMessage[]>([]);
   const giftQueue = ref<GiftMessage[]>([]);
   const studioEntryQueue = ref<StudioEntryNotice[]>([]);
+  const inviteCooling = ref(false);
+  let inviteCooldownTimer = 0;
   const combo = shallowRef<GiftMessage>();
   const status = ref("连接中");
   const draft = ref("");
+  const pendingImages = ref<PendingChatImage[]>([]);
+  const sendingChat = ref(false);
   const hideTitle = ref(false);
   const studio = useStudio(hideTitle, send, sendFile);
   const hideLyrics = ref(false);
@@ -58,6 +75,52 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   }
   function give(kind: GiftId, targetId: string | null) {
     if (!chatReady.value || !send({ type: "gift", kind, targetId })) notify("聊天室正在重连，请稍后再送");
+  }
+  function inviteStudio(): boolean {
+    if (!chatReady.value) {
+      notify("聊天室正在连接，请稍候再试");
+      return false;
+    }
+    if (following.value) {
+      notify("当前正在跟听他人演播厅");
+      return false;
+    }
+    if (!broadcastSource.value && !self.value?.title) {
+      notify("请先播放一首歌曲开启演播厅，再发起邀请");
+      return false;
+    }
+    if (self.value?.uploading) {
+      notify("本地音频正在上传准备中，请稍候再发邀请");
+      return false;
+    }
+    if (inviteCooling.value) {
+      notify("刚刚已发送过邀请，请稍后再试");
+      return false;
+    }
+    if (!send({ type: "studio-invite" })) {
+      notify("聊天室正在重连，请稍后再试");
+      return false;
+    }
+    return true;
+  }
+  function receiveStudioInvite(event: StudioInviteMessage) {
+    const { invite, author } = event;
+    const text =
+      invite.hideTitle || !invite.title
+        ? "邀请大家进入演播厅同步听歌"
+        : `邀请一起听 · ${invite.title}`;
+    const message: ChatMessage = { ...event, text };
+    messages.value = [...messages.value, message].slice(-historyLimit);
+    if (author.id === me.value?.id) {
+      inviteCooling.value = true;
+      window.clearTimeout(inviteCooldownTimer);
+      inviteCooldownTimer = window.setTimeout(() => {
+        inviteCooling.value = false;
+      }, 15_000);
+      notify("已在聊天室发送演播厅跟听邀请");
+    } else {
+      alerts.incoming(message);
+    }
   }
   function receiveGift(event: GiftMessage) {
     const { gift, author, id } = event;
@@ -90,14 +153,88 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     return Object.fromEntries(users.value.filter(user => user.publicKey)
       .map(user => [user.id, sender.seal(text, user.publicKey)]));
   }
-  function chat() {
+  function sealGroupRich(payload: RichChatPayload) {
+    const sender = keys!;
+    return Object.fromEntries(
+      users.value
+        .filter((user) => user.publicKey)
+        .map((user) => [user.id, sender.sealRich(payload, user.publicKey)]),
+    );
+  }
+  async function addChatImages(files: Iterable<File | Blob>): Promise<number> {
+    const incoming = Array.from(files);
+    if (!incoming.length) return 0;
+    const remain = maxChatImages - pendingImages.value.length;
+    if (remain <= 0) {
+      notify(`单条消息最多附加 ${maxChatImages} 张图片`);
+      return 0;
+    }
+    if (incoming.length > remain) {
+      notify(`单条消息最多附加 ${maxChatImages} 张图片，已选取前 ${remain} 张`);
+    }
+    const slice = incoming.slice(0, remain);
+    let added = 0;
+    for (const file of slice) {
+      try {
+        const prepared = await prepareChatImage(file);
+        if (pendingImages.value.length >= maxChatImages) {
+          revokePendingChatImage(prepared);
+          break;
+        }
+        pendingImages.value = [...pendingImages.value, prepared];
+        added++;
+      } catch (err) {
+        notify((err as Error).message || "无法读取该图片");
+      }
+    }
+    return added;
+  }
+  function removeChatImage(id: string) {
+    const target = pendingImages.value.find((item) => item.id === id);
+    if (!target) return;
+    revokePendingChatImage(target);
+    pendingImages.value = pendingImages.value.filter((item) => item.id !== id);
+  }
+  function clearChatImages() {
+    for (const item of pendingImages.value) revokePendingChatImage(item);
+    pendingImages.value = [];
+  }
+  async function chat() {
     const text = draft.value.trim();
-    if (!text || !keys || !chatReady.value) return;
+    const pendingList = [...pendingImages.value];
+    if ((!text && !pendingList.length) || !keys || !chatReady.value || sendingChat.value) return;
     if (Date.now() - lastMessage < 400) return notify("发送太快，请稍后再试");
-    const boxes = sealGroup(text);
-    if (send({ type: "chat", boxes })) {
+    if (!pendingList.length) {
+      const boxes = sealGroup(text);
+      if (send({ type: "chat", boxes })) {
+        lastMessage = Date.now();
+        draft.value = "";
+      }
+      return;
+    }
+    sendingChat.value = true;
+    try {
+      const uploadedImages: ChatImage[] = await Promise.all(
+        pendingList.map((item) => uploadPreparedChatImage(item)),
+      );
+      if (!keys || !chatReady.value) {
+        throw new Error("聊天室连接已断开，请稍后重试");
+      }
+      const boxes = sealGroupRich({ text, images: uploadedImages });
+      if (!send({ type: "chat", boxes })) {
+        throw new Error("聊天室正在重连，请稍后重试");
+      }
       lastMessage = Date.now();
       draft.value = "";
+      const sentIds = new Set(pendingList.map((item) => item.id));
+      for (const item of pendingImages.value) {
+        if (sentIds.has(item.id)) revokePendingChatImage(item);
+      }
+      pendingImages.value = pendingImages.value.filter((item) => !sentIds.has(item.id));
+    } catch (err) {
+      notify((err as Error).message || "图片发送失败，请稍后重试");
+    } finally {
+      sendingChat.value = false;
     }
   }
   const requesting = ref("");
@@ -202,26 +339,45 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
   let measuring = false;
   let lastReportedSong: ListeningSongInput | undefined;
   const clientTzOffset = new Date().getTimezoneOffset();
+  const EXTRA_TRACK_KEYS = [
+    "bvid",
+    "cid",
+    "aid",
+    "songmid",
+    "hash",
+    "TSID",
+    "songId",
+    "songType",
+    "mvhash",
+    "album",
+    "duration",
+    "interval",
+  ] as const;
+  function extractPlayableSnapshot(track: Track | null): PlayableTrackSnapshot | undefined {
+    if (!track || !track.title || track.title === "歌名已隐藏") return undefined;
+    if (track.source === "local" || track.source === "request" || track.source === "room") {
+      return undefined;
+    }
+    const artwork = studioArtwork(track);
+    const copy: PlayableTrackSnapshot = {
+      source: track.source,
+      id: track.id,
+      title: track.title.slice(0, 200),
+      artist: String(track.artist || "").slice(0, 100),
+      ...(artwork ? { artwork } : {}),
+    };
+    for (const extra of EXTRA_TRACK_KEYS) {
+      const val = (track as Record<string, unknown>)[extra];
+      if (typeof val === "string" || typeof val === "number") copy[extra] = val;
+    }
+    return copy;
+  }
   function buildCurrentStatsSong(): ListeningSongInput | undefined {
     if (following.value) return undefined;
     const track = current.value;
     if (!track || !track.title || track.title === "歌名已隐藏") return undefined;
     const artwork = studioArtwork(track);
-    let snapshotTrack: PlayableTrackSnapshot | undefined;
-    if (track.source !== "local" && track.source !== "request" && track.source !== "room") {
-      const copy: PlayableTrackSnapshot = {
-        source: track.source,
-        id: track.id,
-        title: track.title.slice(0, 200),
-        artist: String(track.artist || "").slice(0, 100),
-        ...(artwork ? { artwork } : {}),
-      };
-      for (const extra of ["bvid", "cid", "aid", "songmid", "hash", "album", "duration", "interval"] as const) {
-        const val = (track as Record<string, unknown>)[extra];
-        if (typeof val === "string" || typeof val === "number") copy[extra] = val;
-      }
-      snapshotTrack = copy;
-    }
+    const snapshotTrack = extractPlayableSnapshot(track);
     return {
       source: track.source,
       id: track.id,
@@ -279,12 +435,14 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
       .map(item => item.title.slice(0, 200));
     const initial = clock();
     if (studio.independent.value && studio.playing()) initial.playing = true;
+    const originSnapshot = hideTitle.value ? undefined : extractPlayableSnapshot(track);
     send({ type: "publish", studio: studio.options(track), track: {
       id: source.id, hls: source.hls,
       url: typeof source.media === "string" ? source.media : "local",
       title: hideTitle.value ? "" : track.title.slice(0, 200),
       artist: hideTitle.value ? "" : String(track.artist || "").slice(0, 100),
       artwork: hideTitle.value ? undefined : studioArtwork(track),
+      ...(originSnapshot ? { track: originSnapshot } : {}),
       hideTitle: hideTitle.value, hideLyrics: hideLyrics.value,
       lyrics: hideLyrics.value ? "" : lyric.value, offset: lyricOffset.value,
       index, total, queueStart, queue, ...initial,
@@ -301,6 +459,62 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     () => hideTitle.value ? "" : library.queue.map((track) => track.title).join("\0")], publish);
   watch(playing, (active) => { if (!active) tick(); });
   watch(broadcastSource, source => { if (source) measure(); });
+
+  let backdropSyncTimer = 0;
+  let backdropSyncSeq = 0;
+  async function publishMyBackdrop() {
+    if (!me.value || socket?.readyState !== WebSocket.OPEN) return;
+    const seq = ++backdropSyncSeq;
+    let wpUrl = "";
+    if (currentTheme.value === "custom" && customWallpaperBlob.value) {
+      wpUrl = await ensureRoomWallpaperUploaded();
+      if (seq !== backdropSyncSeq || !me.value || socket?.readyState !== WebSocket.OPEN) return;
+    }
+    send({ type: "backdrop", backdrop: buildMyStudioBackdrop(wpUrl || undefined) });
+  }
+  function scheduleBackdropSync(delayMs = 140) {
+    window.clearTimeout(backdropSyncTimer);
+    backdropSyncTimer = window.setTimeout(() => {
+      void publishMyBackdrop();
+    }, delayMs);
+  }
+  watch(
+    [
+      currentTheme,
+      () => customTheme.accent,
+      () => customTheme.canvasColor,
+      () => customTheme.mode,
+      () => customTheme.glassOpacity,
+      () => customTheme.wallpaperMode,
+      () => customTheme.blurAmount,
+      () => customTheme.dimAmount,
+      customWallpaperBlob,
+    ],
+    () => {
+      if (!me.value) return;
+      scheduleBackdropSync(140);
+    },
+  );
+  watch(
+    [() => following.value?.id, users],
+    ([hostId, list]) => {
+      if (!hostId) {
+        setFollowedBackdrop(null);
+        return;
+      }
+      const liveHost = list.find((user) => user.id === hostId);
+      if (liveHost?.backdrop) {
+        setFollowedBackdrop({
+          hostId: liveHost.id,
+          hostName: liveHost.name,
+          backdrop: liveHost.backdrop,
+        });
+      } else if (!liveHost) {
+        setFollowedBackdrop(null);
+      }
+    },
+    { immediate: true },
+  );
 
   async function sendFile(file: Blob, token: string, signal: AbortSignal, nameHint?: string) {
     const response = await fetch("/api/room/audio", {
@@ -387,6 +601,8 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         me.value = event.me;
         keys = createChatKeys();
         send({ type: "key", publicKey: keys.publicKey });
+        invalidateUploadedRoomWallpaper();
+        void publishMyBackdrop();
         status.value = "已连接";
         delay = 1000;
         uploadError.value = "";
@@ -441,6 +657,7 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         studio.receive(event);
         break;
       case "gift": receiveGift(event.message); break;
+      case "studio-invite": receiveStudioInvite(event.message); break;
       case "studio-entry":
         if (giftAnimationEnabled.value) {
           studioEntryQueue.value = [...studioEntryQueue.value, event.entry].slice(-6);
@@ -453,45 +670,56 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
         if (song) song.votes = event.votes;
         break;
       }
-      case "hidden-song":
-      case "song":
       case "message": {
+        const mine = event.message.author.id === me.value?.id;
+        const sender = users.value.find((user) => user.id === event.message.author.id);
+        const opened = sender ? keys?.openRich(event.box, sender.publicKey) : null;
+        if (!opened) return;
+        const message: ChatMessage = {
+          ...event.message,
+          text: opened.text,
+          ...(opened.images?.length ? { images: opened.images } : {}),
+        };
+        if (!mine && opened.text) {
+          const myNames = [me.value?.name || "", nickname.value].filter(Boolean);
+          const known = users.value.map((u) => u.name);
+          if (myNames.length && hasMentionForMe(opened.text, known, myNames)) {
+            message.mentionedMe = true;
+          }
+        }
+        messages.value = [...messages.value, message].slice(-historyLimit);
+        if (!mine) alerts.incoming(message, false);
+        break;
+      }
+      case "hidden-song":
+      case "song": {
         const mine = event.message.author.id === me.value?.id;
         const sender = users.value.find((user) => user.id === event.message.author.id);
         const text = event.type === "hidden-song" ? "点歌 · 歌名已隐藏" : sender && keys?.open(event.box, sender.publicKey);
         if (!text) return;
         const message: ChatMessage = { ...event.message, text };
-        if (event.type === "message" && !mine) {
-          const myNames = [me.value?.name || "", nickname.value].filter(Boolean);
-          const known = users.value.map((u) => u.name);
-          if (myNames.length && hasMentionForMe(text, known, myNames)) {
-            message.mentionedMe = true;
-          }
+        const song: NonNullable<ChatMessage["song"]> = {
+          title: "", artist: "", source: "", hostId: event.host.id, hostName: event.host.name,
+          url: "", hls: false, votes: { up: 0, down: 0, mine: null }, expires: Date.now() + songRequestLifetime,
+        };
+        if (event.type === "song") {
+          try {
+            const { title, artist, source, artwork } = JSON.parse(text);
+            if (!title || ![title, artist, source].every(v => typeof v === "string") ||
+                (event.host.id === me.value?.id && !/^\/api\/(media|room\/audio)\/[a-f0-9-]+$/.test(event.url))) return;
+            song.title = title.slice(0, 160);
+            song.artist = artist.slice(0, 80);
+            song.artwork = studioArtwork({ artwork });
+            song.source = source.slice(0, 24);
+            song.url = event.url;
+            song.hls = event.hls;
+            message.text = "点歌 · " + song.title;
+          } catch { return; }
         }
-        if (event.type !== "message") {
-          const song: NonNullable<ChatMessage["song"]> = {
-            title: "", artist: "", source: "", hostId: event.host.id, hostName: event.host.name,
-            url: "", hls: false, votes: { up: 0, down: 0, mine: null }, expires: Date.now() + songRequestLifetime,
-          };
-          if (event.type === "song") {
-            try {
-              const { title, artist, source, artwork } = JSON.parse(text);
-              if (!title || ![title, artist, source].every(v => typeof v === "string") ||
-                  (event.host.id === me.value?.id && !/^\/api\/(media|room\/audio)\/[a-f0-9-]+$/.test(event.url))) return;
-              song.title = title.slice(0, 160);
-              song.artist = artist.slice(0, 80);
-              song.artwork = studioArtwork({ artwork });
-              song.source = source.slice(0, 24);
-              song.url = event.url;
-              song.hls = event.hls;
-              message.text = "点歌 · " + song.title;
-            } catch { return; }
-          }
-          message.song = song;
-          if (mine) {
-            clearRequest();
-            notify("已在群聊向 " + event.host.name + " 点歌");
-          }
+        message.song = song;
+        if (mine) {
+          clearRequest();
+          notify("已在群聊向 " + event.host.name + " 点歌");
         }
         messages.value = [...messages.value, message].slice(-historyLimit);
         if (!mine) alerts.incoming(message, message.song?.hostId === me.value?.id);
@@ -603,9 +831,13 @@ export function useRoom<View>(openChat: () => void, view: { save: () => View; re
     window.removeEventListener("pagehide", suspend);
     window.removeEventListener("pageshow", connect);
     unbindAvatarContext();
+    window.clearTimeout(inviteCooldownTimer);
+    window.clearTimeout(backdropSyncTimer);
+    setFollowedBackdrop(null);
+    clearChatImages();
     disconnect();
   });
-  return reactive({ me, nickname, listenedMs, expMultiplier, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, studioEntryQueue, combo, give, ...alerts, requesting, requestSong, playSong, vote, status, draft, hideTitle, hideLyrics,
+  return reactive({ me, nickname, listenedMs, expMultiplier, playlistRevision, chatReady, self, others, users, hiddenHosts, messages, giftQueue, studioEntryQueue, inviteCooling, combo, give, inviteStudio, ...alerts, requesting, requestSong, playSong, vote, status, draft, pendingImages, sendingChat, addChatImages, removeChatImage, clearChatImages, hideTitle, hideLyrics,
     independent: studio.independent, unattended: studio.unattended, prepared: studio.prepared, studioError: studio.failure,
     uploadError, retryUpload() { uploadError.value = ""; publish(); }, chat, join, leave });
 }

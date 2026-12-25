@@ -5,7 +5,7 @@ import { trackKey } from "./library";
 import { displayTitle } from "./presentation";
 import { lyricSourceNames } from "./lyric-matching";
 import {
-  chooseLyricCandidate, current, following, formatTime, lyricError, previewLyricCandidate,
+  chooseLyricCandidate, current, following, formatTime, lyricError, previewLyricCandidate, roomTrack,
 } from "./player";
 import type { Track } from "./types";
 import { UiButton } from "./ui";
@@ -17,7 +17,11 @@ const raw = ref("");
 const expanded = ref(false);
 const error = ref("");
 const action = ref<"preview" | "associate" | null>(null);
-const target = computed(() => !following.value && current.value ? trackKey(current.value) : "");
+const target = computed(() =>
+  current.value && !(following.value && (roomTrack.value?.hideLyrics || roomTrack.value?.hideTitle))
+    ? trackKey(current.value)
+    : "",
+);
 let request: AbortController | undefined;
 function reset() {
   request?.abort();
@@ -88,11 +92,11 @@ async function select(item: Track, associate = false) {
           v-if="target"
           variant="subtle"
           size="sm"
-          :aria-label="'关联 ' + item.title + ' 到 ' + current?.title"
+          :aria-label="(following ? '使用 ' : '关联 ') + item.title + ' 到 ' + current?.title"
           :loading="selected === trackKey(item) && action === 'associate'"
-          @click="select(item, true)"
+          @click="select(item, !following)"
         >
-          <Link2 v-if="!(selected === trackKey(item) && action === 'associate')" :size="14" />关联
+          <Link2 v-if="!following && !(selected === trackKey(item) && action === 'associate')" :size="14" />{{ following ? "使用" : "关联" }}
         </UiButton>
       </div>
       <template v-if="selected === trackKey(item)">

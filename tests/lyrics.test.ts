@@ -213,3 +213,90 @@ test("国内歌词源拒绝非白名单外部歌词链接", async () => {
   const kw = await providers["kuwo-lyric"].plugin.getLyric({ id: "not-a-number" });
   assert.equal(kw.rawLrc, "");
 });
+
+test("歌单影视/游戏主题曲剥离括号附注《作品名》，准确提取真实歌名并自动匹配歌词", async () => {
+  const sheetSong = {
+    source: "netease-sheet",
+    id: "1901371647",
+    title: "孤勇者 (《英雄联盟：双城之战》动画剧集中文主题曲)",
+    artist: "陈奕迅 (Eason Chan)",
+    duration: 256,
+  };
+  assert.equal(lyricQuery(sheetSong), "孤勇者");
+  const result = await resolveLyrics(
+    sheetSong,
+    async (_source, method) => {
+      if (method === "search") {
+        return {
+          data: [
+            { id: "1", title: "孤勇者", artist: "陈奕迅", duration: 256, synced: true },
+          ],
+        };
+      }
+      return { rawLrc: "[00:12.00]都 是勇敢的" };
+    },
+    { native: false, sources: ["qq-lyric"] },
+  );
+  assert.equal(result.matched, true);
+  assert.equal(result.raw, "[00:12.00]都 是勇敢的");
+});
+
+test("歌单合集与跟听模式优先对时间再匹配名字，支持 UP 主频道名与同曲不同时长版本区分", async () => {
+  // 1. 李荣浩翻唱版 (269s) vs 孙燕姿原版 (318s)：优先按时长锁定 269s 的版本
+  const coverVideo = {
+    source: "bili-list",
+    id: "1001",
+    title: "李荣浩《我不难过》百万豪装录音棚大声听",
+    artist: "JLRS-LeoFM",
+    duration: 269,
+  };
+  assert.equal(lyricQuery(coverVideo), "我不难过");
+  const pickedIds: string[] = [];
+  const coverRes = await resolveLyrics(
+    coverVideo,
+    async (_source, method, args) => {
+      if (method === "search") {
+        return {
+          data: [
+            { id: "orig-318", title: "我不难过", artist: "孙燕姿", duration: 318, synced: true },
+            { id: "live-269", title: "我不难过 (Live)", artist: "李荣浩", duration: 269, synced: true },
+          ],
+        };
+      }
+      pickedIds.push(String(args[0].id));
+      return { rawLrc: "[00:15.00]我真的不难过" };
+    },
+    { native: false, sources: ["qq-lyric"] },
+  );
+  assert.deepEqual(pickedIds, ["live-269"]);
+  assert.equal(coverRes.matched, true);
+
+  // 2. 跟听模式 (source: "room") 且歌手字段为 UP 主昵称时，凭精确时长 + 歌名自动命中歌词
+  const roomFollowing = {
+    source: "room",
+    id: "room-track-1",
+    title: "【Hi-Res·无损音质】《开不了口》",
+    artist: "维登音乐",
+    duration: 285,
+  };
+  assert.equal(lyricQuery(roomFollowing), "开不了口");
+  const roomPicked: string[] = [];
+  const roomRes = await resolveLyrics(
+    roomFollowing,
+    async (_source, method, args) => {
+      if (method === "search") {
+        return {
+          data: [
+            { id: "wrong-dur", title: "开不了口", artist: "周杰伦", duration: 292, synced: true },
+            { id: "exact-dur", title: "开不了口", artist: "周杰伦", duration: 285, synced: true },
+          ],
+        };
+      }
+      roomPicked.push(String(args[0].id));
+      return { rawLrc: "[00:22.00]就是开不了口让她知道" };
+    },
+    { native: false, sources: ["kugou-lyric"] },
+  );
+  assert.deepEqual(roomPicked, ["exact-dur"]);
+  assert.equal(roomRes.matched, true);
+});

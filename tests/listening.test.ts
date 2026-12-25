@@ -7,10 +7,10 @@ import {
   levelInterval,
   levelRemainingExp,
   levelTitles,
+  listeningBubbleTier,
   listeningChapter,
   listeningEntryKicker,
   listeningExp,
-  listeningHonorRibbon,
   listeningLevel,
   listeningTier,
   listeningTierName,
@@ -153,15 +153,15 @@ test("五大篇章色盘、双层冠冕气泡特权顶栏与演播厅迎宾丝�
   assert.equal(listeningTierTint(85), "#f472b6");
   assert.equal(listeningTierTint(150), "#ff647c");
 
-  // 2C 双层冠冕气泡：Lv.1–15 不展示顶栏，Lv.16 起逐篇解锁专属荣誉席位顶栏
-  assert.equal(listeningHonorRibbon(1), null);
-  assert.equal(listeningHonorRibbon(15), null);
-  assert.equal(listeningHonorRibbon(16), "· 拾音同行 · 寻音席位");
-  assert.equal(listeningHonorRibbon(25), "· 拾音同行 · 发烧席位");
-  assert.equal(listeningHonorRibbon(65), "♪ 创作首席 · 殿堂铭牌");
-  assert.equal(listeningHonorRibbon(85), "✦ 荣耀殿堂 · 天王巨星");
-  assert.equal(listeningHonorRibbon(120), "❖ 知音雅集 · 绝响琴席");
-  assert.equal(listeningHonorRibbon(150), "👑 永恒神境 · 永恒席位");
+  // 克制单层气泡质感等级递进：Lv.1–15 base，Lv.16–50 tinted，Lv.51–95 refined，Lv.96+ prestige
+  assert.equal(listeningBubbleTier(1), "base");
+  assert.equal(listeningBubbleTier(15), "base");
+  assert.equal(listeningBubbleTier(16), "tinted");
+  assert.equal(listeningBubbleTier(50), "tinted");
+  assert.equal(listeningBubbleTier(51), "refined");
+  assert.equal(listeningBubbleTier(95), "refined");
+  assert.equal(listeningBubbleTier(96), "prestige");
+  assert.equal(listeningBubbleTier(150), "prestige");
 
   // 3B 演播厅迎宾丝带眉标分层
   assert.equal(listeningEntryKicker(10), "♪ 同步跟听 · LIVE STUDIO");

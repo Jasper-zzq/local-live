@@ -80,6 +80,8 @@ import AvatarInspector from "./AvatarInspector.vue";
 import { openAvatarLightbox } from "./avatar-inspector";
 import { giftAnimationEnabled } from "./exp-float";
 import { THEME_OPTIONS, currentTheme, setTheme } from "./theme";
+import { customTheme, customWallpaperUrl, followedBackdrop } from "./custom-theme";
+import CustomThemeStudio from "./CustomThemeStudio.vue";
 import ListeningLevel from "./ListeningLevel.vue";
 import StudioEntryRibbon from "./StudioEntryRibbon.vue";
 import ListeningStats from "./ListeningStats.vue";
@@ -134,6 +136,7 @@ import {
 import {
   current,
   following,
+  roomTrack,
   queueHidden,
   lyric,
   playing,
@@ -159,15 +162,22 @@ const page = ref("search");
 const room = useRoom(() => { immersive.value = false; openPanel("chat"); }, {
   save: () => ({
     view: snapshot(), input: keyword.value, panel: detailPanel.value, open: panelOpen.value,
-    roster: rosterOpen.value, studio: studio.value, immersive: immersive.value,
+    studio: studio.value, immersive: immersive.value,
   }),
-  restore(saved) {
+  restore(saved: {
+    view: ReturnType<typeof snapshot>;
+    input: string;
+    panel: string;
+    open: boolean;
+    roster?: boolean;
+    studio: boolean;
+    immersive: boolean;
+  }) {
     for (const state of saved.view.states) state.loading = false;
     restore(saved.view);
     keyword.value = saved.input;
     panelOpen.value = saved.open;
-    detailPanel.value = saved.panel;
-    rosterOpen.value = saved.roster;
+    detailPanel.value = saved.roster ? "online" : saved.panel;
     studio.value = saved.studio;
     immersive.value = saved.immersive;
   },
@@ -181,7 +191,6 @@ async function logout() {
     notify("退出登录失败，请检查网络后重试");
   }
 }
-const rosterOpen = ref(false);
 const activePlaylistId = ref("favorites");
 const activePlaylist = computed(() => library.playlists.find((p) => p.id === activePlaylistId.value));
 const keyword = ref("");
@@ -529,6 +538,7 @@ function openLevelLeaderboard() {
 }
 const panelTabItems = computed<TabItem[]>(() => [
   { value: "chat", label: "聊天室", badge: room.unread || undefined },
+  { value: "online", label: room.me ? `在线 · ${room.users.length}` : "在线" },
   ...(!queueHidden.value ? [{ value: "queue", label: "队列" }] : []),
   { value: "lyrics", label: "歌词" },
   ...(currentProvider.value?.capabilities.includes("getMusicComments")
@@ -577,6 +587,7 @@ function onSearchTabChange(type: string) {
 }
 function onPanelTabChange(tab: string) {
   if (tab === "chat") room.showMessages();
+  else if (tab === "online") openMembers(false);
   else openPanel(tab);
 }
 const results = ref<any[]>([]);
@@ -828,62 +839,167 @@ function sourceLabel(id: string) {
 }
 const rankPending = ref<Track[]>([]);
 const rankChecking = ref(false);
+const rankPaused = ref(false);
 const rankChecked = ref(0);
 const rankFailed = ref(0);
 const rankNotice = ref("");
 let rankAbort: AbortController | null = null;
+const AUTO_SHEET_CHECK_CAP = 300;
+
 function clearRankChecks() {
   rankAbort?.abort();
   rankAbort = null;
   rankChecking.value = false;
+  rankPaused.value = false;
   rankPending.value = [];
   rankChecked.value = 0;
   rankFailed.value = 0;
   rankNotice.value = "";
 }
-async function checkNextRankBatch() {
-  if (rankChecking.value || !rankPending.value.length) return;
+
+function pauseRankChecks() {
+  rankPaused.value = true;
+  rankAbort?.abort();
+  rankAbort = null;
+  rankChecking.value = false;
+  rankNotice.value = "已暂停后台可听检测，列表内歌曲可直接播放。";
+}
+
+function resumeRankChecks() {
+  rankPaused.value = false;
+  if (rankPending.value.length) {
+    void checkNextRankBatch(true);
+  } else if (!isEnd.value && request.value?.method === "getMusicSheetInfo") {
+    void more();
+  }
+}
+
+async function checkNextRankBatch(allowAutoPage = false) {
+  if (rankChecking.value) return;
+  rankPaused.value = false;
+  if (!rankPending.value.length) {
+    if (allowAutoPage && !isEnd.value && request.value?.method === "getMusicSheetInfo") {
+      await more();
+    }
+    return;
+  }
   const ticket = browseGeneration;
   const controller = new AbortController();
   rankAbort = controller;
   rankChecking.value = true;
   const valid = () => ticket === browseGeneration && !controller.signal.aborted;
+  const autoPageLimit = allowAutoPage
+    ? rankChecked.value + AUTO_SHEET_CHECK_CAP
+    : Math.max(AUTO_SHEET_CHECK_CAP, rankChecked.value + rankPending.value.length);
+
   try {
-    let rounds = 0;
-    do {
-      const batch = rankPending.value.splice(0, 20);
-      const previous = [...results.value];
-      const checkedBefore = rankChecked.value,
-        failedBefore = rankFailed.value;
-      await verifyRanking(
-        batch,
-        (track) =>
-          api(
-            "check-track",
-            {
-              source: track.source,
-              item: track,
-              quality: library.quality,
-            },
-            controller.signal,
-          ),
-        valid,
-        (passed, checked, failed) => {
-          results.value = uniqueTracks([...previous, ...passed]);
-          rankChecked.value = checkedBefore + checked;
-          rankFailed.value = failedBefore + failed;
-        },
-      );
-      rounds++;
-    } while (valid() && !results.value.length && rankPending.value.length && rounds < 2);
-    if (valid())
+    while (valid() && !rankPaused.value) {
+      while (valid() && !rankPaused.value && rankPending.value.length) {
+        const batch = rankPending.value.slice(0, 24);
+        const tail = rankPending.value.slice(batch.length);
+        const settled = new Set<Track>();
+        const previous = [...results.value];
+        const checkedBefore = rankChecked.value;
+        const failedBefore = rankFailed.value;
+
+        await verifyRanking(
+          batch,
+          async (track) => {
+            try {
+              return await api(
+                "check-track",
+                {
+                  source: track.source,
+                  item: track,
+                  quality: library.quality,
+                },
+                controller.signal,
+              );
+            } finally {
+              if (valid()) settled.add(track);
+            }
+          },
+          valid,
+          (passed, checked, failed) => {
+            results.value = uniqueTracks([...previous, ...passed]);
+            rankChecked.value = checkedBefore + checked;
+            rankFailed.value = failedBefore + failed;
+            rankPending.value = [...batch.filter((t) => !settled.has(t)), ...tail];
+          },
+          4,
+        );
+
+        if (valid()) {
+          rankPending.value = [...batch.filter((t) => !settled.has(t)), ...tail];
+        }
+        if (valid() && !rankPaused.value && rankPending.value.length) {
+          await new Promise((resolve) => setTimeout(resolve, 35));
+        }
+      }
+
+      // Automatically fetch & verify subsequent pages for multi-page playlists (up to autoPageLimit).
+      if (
+        valid() &&
+        !rankPaused.value &&
+        !rankPending.value.length &&
+        !isEnd.value &&
+        request.value?.method === "getMusicSheetInfo" &&
+        rankChecked.value < autoPageLimit
+      ) {
+        const r = request.value;
+        const nextPage = pageNo.value + 1;
+        const nextArgs = [...r.args];
+        nextArgs[1] = nextPage;
+        try {
+          const nextRes = await call(r.source, r.method, nextArgs, controller.signal);
+          if (!valid()) break;
+          const items = Array.isArray(nextRes) ? nextRes : nextRes.musicList || nextRes.data || [];
+          const normalized = normalize(items, r.source === "bili-list" ? "bilibili" : r.source);
+          if (nextRes._trackIds) {
+            r.args[0] = { ...r.args[0], _trackIds: nextRes._trackIds };
+          }
+          pageNo.value = nextPage;
+          isEnd.value = typeof nextRes.isEnd === "boolean" ? nextRes.isEnd : !normalized.length;
+          if (normalized.length) {
+            rankPending.value = normalized;
+            continue;
+          }
+        } catch {
+          break;
+        }
+      }
+      break;
+    }
+
+    if (valid()) {
       rankNotice.value = results.value.length
         ? "已自动移除不可听曲目，列表仅保留通过播放检测的歌曲。"
-        : rankPending.value.length
-          ? "本批歌曲未通过播放检查，可继续检查后续歌曲。"
+        : rankPending.value.length || !isEnd.value
+          ? "已检测曲目暂不可播放，可继续检测后续歌曲。"
           : "当前列表未找到可播放歌曲，可切换其他歌单或榜单。";
+    }
   } finally {
+    if (rankAbort === controller) rankAbort = null;
     if (valid()) rankChecking.value = false;
+  }
+}
+
+function onMainScroll(event: Event) {
+  if (
+    busy.value ||
+    rankChecking.value ||
+    rankPaused.value ||
+    error.value ||
+    request.value?.method !== "getMusicSheetInfo"
+  ) {
+    return;
+  }
+  if (!rankPending.value.length && isEnd.value) return;
+  const el = event.currentTarget as HTMLElement | null;
+  if (!el) return;
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 280) {
+    if (rankPending.value.length) void checkNextRankBatch(true);
+    else void more();
   }
 }
 const mainView = ref<HTMLElement>();
@@ -981,16 +1097,14 @@ watch(
   { immediate: true },
 );
 watch(
-  [detailPanel, panelOpen, rosterOpen],
+  [detailPanel, panelOpen],
   () => {
-    if (!panelOpen.value) rosterOpen.value = false;
-    room.open = panelOpen.value && detailPanel.value === "chat" && !rosterOpen.value;
+    room.open = panelOpen.value && detailPanel.value === "chat";
   },
   { immediate: true },
 );
 watch(() => following.value?.id, (host) => {
   if (host) {
-    rosterOpen.value = false;
     studio.value = false;
   }
   if (!host && !current.value) immersive.value = false;
@@ -1000,7 +1114,7 @@ function mediaChanged() {
   mobile.value = phone.matches;
   syncViewport();
   panelOpen.value = wide.value;
-  rosterOpen.value = mobileNav.value = false;
+  mobileNav.value = false;
 }
 function closeLayers() {
   mobileNav.value = false;
@@ -1010,7 +1124,6 @@ function closeLayers() {
 }
 function openPanel(tab: string) {
   mobileNav.value = false;
-  rosterOpen.value = false;
   panelOpen.value = true;
   showPanel(tab);
 }
@@ -1029,16 +1142,20 @@ function pickSong() {
   });
 }
 function openMembers(showStudio = false) {
-  openPanel("chat");
   studio.value = showStudio && !following.value;
-  rosterOpen.value = true;
+  openPanel("online");
 }
 function togglePlayer() {
   if (!immersive.value && !current.value) return;
   immersive.value = !immersive.value;
   mobileNav.value = false;
   if (!wide.value) panelOpen.value = false;
-  else if (immersive.value && panelOpen.value && !rosterOpen.value && detailPanel.value !== "comments")
+  else if (
+    immersive.value &&
+    panelOpen.value &&
+    detailPanel.value !== "online" &&
+    detailPanel.value !== "comments"
+  )
     openPanel("queue");
 }
 let gesture: { x: number; y: number } | null = null;
@@ -1120,11 +1237,12 @@ function snapshot() {
     run: searchRun.value,
     sourceFilter: resultSourceFilter.value,
     rankPending: rankPending.value,
+    rankPaused: rankPaused.value,
     rankChecked: rankChecked.value,
     rankFailed: rankFailed.value,
     rankNotice: rankNotice.value,
     preview: lyricPreview.value,
-    pending: busy.value || rankChecking.value,
+    pending: busy.value || (rankChecking.value && !results.value.length),
   };
 }
 type View = ReturnType<typeof snapshot>;
@@ -1197,11 +1315,19 @@ function restore(view: View) {
   searchRun.value = view.run;
   resultSourceFilter.value = view.sourceFilter;
   rankPending.value = view.rankPending;
+  rankPaused.value = Boolean(view.rankPaused);
   rankChecked.value = view.rankChecked;
   rankFailed.value = view.rankFailed;
   rankNotice.value = view.rankNotice;
   if (view.page === "lyric-preview") lyricPreview.value = view.preview;
   scrollTo(view.scroll);
+  if (
+    view.request?.method === "getMusicSheetInfo" &&
+    view.rankPending.length &&
+    !view.rankPaused
+  ) {
+    void checkNextRankBatch();
+  }
 }
 function travel(back: boolean) {
   if (immersive.value) {
@@ -1271,11 +1397,10 @@ function expandTrack(track: Track) {
   if (current.value && trackKey(current.value) === trackKey(track) && !immersive.value) togglePlayer();
 }
 function onKeyboard(event: KeyboardEvent) {
-  if (event.isComposing || document.querySelector("dialog[open]")) return;
+  if (event.isComposing || document.querySelector("dialog[open], .chat-lightbox")) return;
   if (event.key === "Escape") {
     if (document.fullscreenElement) return;
-    if (rosterOpen.value) rosterOpen.value = false;
-    else if (sourcePicker.value) sourcePicker.value = false;
+    if (sourcePicker.value) sourcePicker.value = false;
     else if (mobileNav.value) mobileNav.value = false;
     else if (panelOpen.value && !wide.value) panelOpen.value = false;
     else if (immersive.value) togglePlayer();
@@ -1316,6 +1441,7 @@ async function browse(
 ) {
   rankAbort?.abort();
   rankChecking.value = false;
+  rankPaused.value = false;
   rankPending.value = [];
   if (!append) {
     rankChecked.value = 0;
@@ -1346,7 +1472,7 @@ async function browse(
       if (!append) results.value = [];
       isEnd.value = typeof result.isEnd === "boolean" ? result.isEnd : true;
       busy.value = false;
-      await checkNextRankBatch();
+      await checkNextRankBatch(!append);
       return;
     }
     results.value = append ? [...results.value, ...normalized] : normalized;
@@ -1938,7 +2064,10 @@ async function refreshInfo() {
   }
 }
 watch(
-  () => current.value && trackKey(current.value),
+  [
+    () => current.value && trackKey(current.value),
+    () => Boolean(following.value && (roomTrack.value?.hideLyrics || roomTrack.value?.hideTitle)),
+  ],
   () => {
     if (!current.value) return;
     comments.value = [];
@@ -1948,9 +2077,13 @@ watch(
       detailPanel.value === "comments"
     )
       detailPanel.value = "queue";
-    if (!following.value && !lyric.value) reloadLyrics(true);
+    const roomConcealed = Boolean(
+      following.value && (roomTrack.value?.hideLyrics || roomTrack.value?.hideTitle),
+    );
+    if (!roomConcealed && !lyric.value) reloadLyrics(true);
     if (detailPanel.value === "comments") void loadComments();
   },
+  { immediate: true },
 );
 function reloadLyrics(defer = false) {
   void fetchLyric({
@@ -2042,7 +2175,7 @@ watch(playbackError, (value) => {
       'with-panel': panelOpen,
       'compact-rows': compactRows,
       'mobile-menu-open': mobileNav,
-      'studio-open': panelOpen && rosterOpen && studio,
+      'studio-open': panelOpen && detailPanel === 'online' && studio,
       'chat-following': room.open && following,
       'composer-focused': composerFocused,
     }"
@@ -2290,6 +2423,7 @@ watch(playbackError, (value) => {
         v-show="!immersive"
         class="browse-view"
         :class="{ 'is-search-view': isSearch }"
+        @scroll.passive="onMainScroll"
       >
         <template v-if="page === 'sources'">
           <div class="page-heading">
@@ -2621,7 +2755,10 @@ watch(playbackError, (value) => {
             <div class="theme-picker-block" role="radiogroup" aria-label="界面主题">
               <div class="theme-picker-head">
                 <strong>界面主题</strong>
-                <small>默认深空钛灰液态玻璃，点击即可实时切换并自动保存</small>
+                <small v-if="followedBackdrop" class="following-backdrop-hint">
+                  正在跟听「{{ followedBackdrop.hostName }}」· 当前同步显示房主背景，退出跟听后自动恢复你的主题
+                </small>
+                <small v-else>默认深空钛灰液态玻璃，点击即可实时切换并自动保存</small>
               </div>
               <div class="theme-picker-grid">
                 <button
@@ -2636,10 +2773,27 @@ watch(playbackError, (value) => {
                 >
                   <span
                     class="theme-preview"
-                    :class="`theme-preview--${item.id}`"
-                    :style="{ '--preview-accent': item.swatches[2] }"
+                    :class="[
+                      `theme-preview--${item.id}`,
+                      item.id === 'custom' ? `is-custom-${customTheme.mode}` : '',
+                    ]"
+                    :style="
+                      item.id === 'custom'
+                        ? {
+                            '--preview-accent': customTheme.accent,
+                            '--preview-canvas': customTheme.canvasColor,
+                          }
+                        : { '--preview-accent': item.swatches[2] }
+                    "
                     aria-hidden="true"
                   >
+                    <img
+                      v-if="item.id === 'custom' && customWallpaperUrl"
+                      :src="customWallpaperUrl"
+                      alt=""
+                      class="theme-preview__wp"
+                      :class="{ 'is-blur': customTheme.wallpaperMode === 'blur' }"
+                    />
                     <span class="theme-preview__rail">
                       <span class="theme-preview__pill"></span>
                       <span class="theme-preview__lines"><i></i><i></i></span>
@@ -2663,6 +2817,7 @@ watch(playbackError, (value) => {
                   </span>
                 </button>
               </div>
+              <CustomThemeStudio v-if="currentTheme === 'custom'" />
             </div>
             <div class="setting-row">
               <span>紧凑歌曲列表</span>
@@ -2945,19 +3100,31 @@ watch(playbackError, (value) => {
             role="status"
           >
             <LoaderCircle v-if="rankChecking" class="spin" :size="16" />
-            <span
-              >{{ rankChecking ? `正在检查可听性：已测 ${rankChecked} 首，已移除 ${rankFailed} 首不可听` : rankNotice
-              }}<small v-if="!rankChecking && rankChecked">
-                · 已检查 {{ rankChecked }} 首，已移除 {{ rankFailed }} 首不可听</small
-              ></span
-            >
+            <span>{{
+              rankChecking
+                ? `正在自动检测可听曲目：已测 ${rankChecked} / ${rankChecked + rankPending.length}${!isEnd ? "+" : ""} 首，已移除 ${rankFailed} 首不可听`
+                : rankNotice
+            }}<small v-if="!rankChecking && rankChecked">
+              · 共检查 {{ rankChecked }} 首，已移除 {{ rankFailed }} 首不可听</small
+            ></span>
             <UiButton
-              v-if="rankPending.length"
+              v-if="rankChecking && (rankPending.length || !isEnd)"
               size="xs"
-              :loading="rankChecking"
-              @click="checkNextRankBatch"
+              variant="ghost"
+              @click="pauseRankChecks"
             >
-              检查接下来 {{ Math.min(20, rankPending.length) }} 首
+              暂停检测
+            </UiButton>
+            <UiButton
+              v-else-if="!rankChecking && (rankPending.length || !isEnd)"
+              size="xs"
+              @click="resumeRankChecks"
+            >
+              {{
+                rankPending.length
+                  ? `继续全部检测（剩余 ${rankPending.length}${!isEnd ? "+" : ""} 首）`
+                  : "继续加载并检测后续歌曲"
+              }}
             </UiButton>
           </div>
           <UiTabs
@@ -3428,20 +3595,20 @@ watch(playbackError, (value) => {
           </template>
         </UiTabs>
       </div>
-      <RoomMembers
-        v-if="rosterOpen"
-        :key="String(studio)"
-        :room="room"
-        :studio="studio"
-        @switch="studio = !studio"
-        @close="rosterOpen = false"
-      />
       <ChatRoom
-        v-else-if="detailPanel === 'chat'"
+        v-if="detailPanel === 'chat'"
         :room="room"
         @roster="openMembers()"
         @studio="openMembers(true)"
         @pick="pickSong"
+      />
+      <RoomMembers
+        v-else-if="detailPanel === 'online'"
+        :key="String(studio)"
+        :room="room"
+        :studio="studio"
+        @switch="studio = !studio"
+        @close="openPanel('chat')"
       />
       <PlayQueue v-else-if="detailPanel === 'queue' && !queueHidden" />
       <LyricsView v-else-if="detailPanel === 'lyrics'" compact @reload="reloadLyrics" />
@@ -3520,7 +3687,7 @@ watch(playbackError, (value) => {
         :entry="room.studioEntryQueue[0]"
         :my-id="room.me?.id"
         :waiting="room.studioEntryQueue.length - 1"
-        :placement="detailPanel === 'chat' && !rosterOpen ? 'chat' : 'panel'"
+        :placement="detailPanel === 'chat' ? 'chat' : 'panel'"
         @done="room.studioEntryQueue.shift()"
       />
     </aside>
@@ -3580,9 +3747,9 @@ watch(playbackError, (value) => {
         <RoomAvatar :avatar="room.banner.author.avatar" :src="room.banner.author.avatarUrl" :user="room.banner.author" />
         <span>
           <strong class="truncate">
-            <span v-if="room.banner.mentionedMe" class="mention-alert-pill">@你</span>{{ room.banner.author.name }}{{ room.banner.song ? (room.banner.song.hostId === room.me?.id ? ' 向你点歌' : ' 向 ' + room.banner.song.hostName + ' 点歌') : room.banner.mentionedMe ? ' 在聊天室提到了你' : ' 发来新消息' }}
+            <span v-if="room.banner.mentionedMe" class="mention-alert-pill">@你</span>{{ room.banner.author.name }}{{ room.banner.song ? (room.banner.song.hostId === room.me?.id ? ' 向你点歌' : ' 向 ' + room.banner.song.hostName + ' 点歌') : room.banner.mentionedMe ? ' 在聊天室提到了你' : room.banner.images?.length && !room.banner.text ? ' 发来图片' : ' 发来新消息' }}
           </strong>
-          <small class="truncate">{{ room.banner.song && room.hiddenHosts.has(room.banner.song.hostId) ? "点歌 · 歌名已隐藏" : room.banner.song ? "点歌 · " + displayTitle(room.banner.song.title) : room.banner.text }}</small>
+          <small class="truncate">{{ room.banner.song && room.hiddenHosts.has(room.banner.song.hostId) ? "点歌 · 歌名已隐藏" : room.banner.song ? "点歌 · " + displayTitle(room.banner.song.title) : room.banner.images?.length ? (room.banner.images.length > 1 ? `[图片 ×${room.banner.images.length}]` : "[图片]") + (room.banner.text ? " " + room.banner.text : "") : room.banner.text }}</small>
         </span>
         <span class="unread">{{ room.unread }}</span>
       </button>

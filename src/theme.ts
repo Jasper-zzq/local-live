@@ -1,6 +1,21 @@
 import { ref } from "vue";
+import type { StudioBackdrop } from "../shared/room";
+import {
+  CUSTOM_THEME_STORAGE_KEY,
+  DEFAULT_CUSTOM_THEME,
+  applyCustomThemeVarsToElement,
+  backdropToCustomConfig,
+  clearCustomThemeVarsFromElement,
+  customTheme,
+  followedBackdrop,
+  loadSavedWallpaper,
+  normalizeCustomThemeConfig,
+  persistCustomTheme,
+  reloadStoredCustomTheme,
+  type CustomThemeConfig,
+} from "./custom-theme";
 
-export type ThemeId = "titanium" | "frost" | "sky";
+export type ThemeId = "titanium" | "frost" | "sky" | "mono" | "custom";
 
 export const DEFAULT_THEME: ThemeId = "titanium";
 export const THEME_STORAGE_KEY = "music-web:theme";
@@ -39,6 +54,22 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
     swatches: ["#e9eff6", "#ffffff", "#007aff"],
     themeColor: "#e9eff6",
   },
+  {
+    id: "mono",
+    name: "曜黑素白",
+    subtitle: "极简黑白 · 纯深底色与素白高反差撞色",
+    mode: "dark",
+    swatches: ["#0c0d10", "#1c1e24", "#f4f5f7"],
+    themeColor: "#0c0d10",
+  },
+  {
+    id: "custom",
+    name: "流光自定",
+    subtitle: "自由色板取色 · 原图与流光模糊壁纸",
+    mode: "dark",
+    swatches: ["#1d1830", "#352b54", "#8b5cf6"],
+    themeColor: "#1d1830",
+  },
 ] as const;
 
 const validThemes = new Set<string>(THEME_OPTIONS.map((item) => item.id));
@@ -48,7 +79,16 @@ export function normalizeTheme(value: unknown): ThemeId {
 }
 
 export function getThemeOption(id: ThemeId): ThemeOption {
-  return THEME_OPTIONS.find((item) => item.id === id) ?? THEME_OPTIONS[0];
+  const base = THEME_OPTIONS.find((item) => item.id === id) ?? THEME_OPTIONS[0];
+  if (id === "custom") {
+    return {
+      ...base,
+      mode: customTheme.mode,
+      swatches: [customTheme.canvasColor, customTheme.canvasColor, customTheme.accent],
+      themeColor: customTheme.canvasColor,
+    };
+  }
+  return base;
 }
 
 function readStoredTheme(): ThemeId {
@@ -60,14 +100,63 @@ function readStoredTheme(): ThemeId {
   }
 }
 
-export function applyThemeDom(id: ThemeId) {
+export function applyThemeDom(id: ThemeId = currentTheme.value) {
   if (typeof document === "undefined") return;
-  const opt = getThemeOption(id);
+  const hostBackdrop = followedBackdrop.value?.backdrop ?? null;
+  const effectiveId: ThemeId = hostBackdrop ? normalizeTheme(hostBackdrop.theme) : id;
+  const effectiveCustomCfg =
+    hostBackdrop && effectiveId === "custom" ? backdropToCustomConfig(hostBackdrop) : customTheme;
+  const opt = THEME_OPTIONS.find((item) => item.id === effectiveId) ?? THEME_OPTIONS[0];
   const root = document.documentElement;
-  root.dataset.theme = opt.id;
-  root.style.colorScheme = opt.mode;
+  root.dataset.theme = effectiveId;
+  const activeMode = effectiveId === "custom" ? effectiveCustomCfg.mode : opt.mode;
+  root.dataset.themeMode = activeMode;
+  root.style.colorScheme = activeMode;
+
+  let themeColor = opt.themeColor;
+  if (effectiveId === "custom") {
+    themeColor = applyCustomThemeVarsToElement(root, effectiveCustomCfg);
+  } else {
+    clearCustomThemeVarsFromElement(root);
+  }
+
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = opt.themeColor;
+  if (meta) meta.content = themeColor;
+}
+
+export function setFollowedBackdrop(
+  next: { hostId: string; hostName: string; backdrop: StudioBackdrop } | null,
+) {
+  const prev = followedBackdrop.value;
+  if (!prev && !next) return;
+  if (
+    prev &&
+    next &&
+    prev.hostId === next.hostId &&
+    prev.hostName === next.hostName &&
+    JSON.stringify(prev.backdrop) === JSON.stringify(next.backdrop)
+  ) {
+    return;
+  }
+  followedBackdrop.value = next;
+  applyThemeDom(currentTheme.value);
+}
+
+export function buildMyStudioBackdrop(uploadedWallpaperUrl?: string): StudioBackdrop {
+  if (currentTheme.value !== "custom") {
+    return { theme: currentTheme.value };
+  }
+  return {
+    theme: "custom",
+    accent: customTheme.accent,
+    canvasColor: customTheme.canvasColor,
+    mode: customTheme.mode,
+    glassOpacity: customTheme.glassOpacity,
+    wallpaperMode: customTheme.wallpaperMode,
+    blurAmount: customTheme.blurAmount,
+    dimAmount: customTheme.dimAmount,
+    ...(uploadedWallpaperUrl ? { wallpaperUrl: uploadedWallpaperUrl } : {}),
+  };
 }
 
 export const currentTheme = ref<ThemeId>(readStoredTheme());
@@ -86,16 +175,40 @@ export function setTheme(next: unknown): ThemeId {
   return resolved;
 }
 
+export function updateCustomTheme(patch: Partial<CustomThemeConfig>) {
+  const merged = normalizeCustomThemeConfig({ ...customTheme, ...patch });
+  Object.assign(customTheme, merged);
+  persistCustomTheme();
+  if (currentTheme.value === "custom" || followedBackdrop.value) {
+    applyThemeDom(currentTheme.value);
+  }
+}
+
+export function resetCustomTheme() {
+  updateCustomTheme({
+    ...DEFAULT_CUSTOM_THEME,
+    hasWallpaper: customTheme.hasWallpaper,
+  });
+}
+
+let listenerRegistered = false;
+
 export function initTheme() {
+  reloadStoredCustomTheme();
   const active = readStoredTheme();
   currentTheme.value = active;
   applyThemeDom(active);
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  void loadSavedWallpaper();
+  if (!listenerRegistered && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    listenerRegistered = true;
     window.addEventListener("storage", (event) => {
       if (event.key === THEME_STORAGE_KEY) {
         const synced = normalizeTheme(event.newValue);
         currentTheme.value = synced;
         applyThemeDom(synced);
+      } else if (event.key === CUSTOM_THEME_STORAGE_KEY) {
+        reloadStoredCustomTheme();
+        if (currentTheme.value === "custom") applyThemeDom("custom");
       }
     });
   }

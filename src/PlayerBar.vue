@@ -41,7 +41,13 @@ import {
   studioClock,
   toggleStudio,
 } from "./player";
-import { checkingLike, library, liked, toggleLike } from "./store";
+import { library } from "./store";
+import {
+  canLikeCurrent,
+  isCurrentCheckingLike,
+  isCurrentLiked,
+  toggleCurrentLike,
+} from "./current-like";
 import { modeLabels, modes, modeIcons, artwork, displayTitle } from "./presentation";
 import { matchedStream, streamQuality } from "./stream-quality";
 import { needsMatch } from "../shared/sources";
@@ -65,8 +71,6 @@ const formattedPosition = computed(() =>
   formatTime(preview.value !== undefined ? preview.value : wholeSecond.value),
 );
 const formattedDuration = computed(() => formatTime(wholeDuration.value));
-const currentLiked = computed(() => (current.value ? liked(current.value) : false));
-const currentCheckingLike = computed(() => (current.value ? checkingLike(current.value) : false));
 const currentDisplayTitle = computed(() =>
   current.value ? displayTitle(current.value.title) : following.value ? "等待房主播放" : "选择一首音乐",
 );
@@ -131,8 +135,9 @@ watch(current, () => {
         matchedStream,
         loading,
         quality,
-        currentLiked,
-        currentCheckingLike,
+        canLikeCurrent,
+        isCurrentLiked,
+        isCurrentCheckingLike,
       ]"
       class="player-track"
     >
@@ -156,20 +161,21 @@ watch(current, () => {
         </span>
       </button>
       <UiButton
-        v-if="!following && current && current.source !== 'request'"
+        v-if="canLikeCurrent"
         variant="icon"
         size="md"
         class="favorite"
-        :disabled="currentCheckingLike"
-        :active="currentLiked"
-        aria-label="收藏当前歌曲"
-        :class="{ loved: currentLiked }"
-        @click="toggleLike(current)"
+        :disabled="isCurrentCheckingLike"
+        :active="isCurrentLiked"
+        :aria-label="isCurrentLiked ? '取消喜欢当前歌曲' : '加入我喜欢的音乐'"
+        :title="isCurrentLiked ? '取消喜欢' : '加入我喜欢的音乐'"
+        :class="{ loved: isCurrentLiked }"
+        @click="toggleCurrentLike()"
       >
-        <LoaderCircle v-if="currentCheckingLike" class="spin" :size="19" /><Heart
+        <LoaderCircle v-if="isCurrentCheckingLike" class="spin" :size="19" /><Heart
           v-else
           :size="19"
-          :fill="currentLiked ? 'currentColor' : 'none'"
+          :fill="isCurrentLiked ? 'currentColor' : 'none'"
         />
       </UiButton>
     </div>
